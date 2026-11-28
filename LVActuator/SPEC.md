@@ -155,15 +155,27 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2).
 | Disengaged feedback | Bool |
 | Mid feedback | Bool |
 
-**Outputs**
+**Outputs: the DLL returns arrays, one element per Actuator ID (index = ID, length 256)**
 
-| Output | Type |
+| Output array | Element type | Meaning |
+|---|---|---|
+| Engage[] | Bool | Engage solenoid output |
+| Disengage[] | Bool | Disengage solenoid output |
+| TaskOver[] | Bool | Task Over feedback (section 7) |
+| SolenoidTimer[] | U32 (ms) | Elapsed solenoid on-time of the running activity (0 when idle) |
+| FeedbackTimer[] | U32 (ms) | Elapsed feedback delay time of the running activity (0 when idle) |
+| FaultID[] | U8 | Active fault code (0 = no fault, see below) |
+
+**Fault ID codes**
+
+| FaultID | Meaning |
 |---|---|
-| Engage solenoid | Bool |
-| Disengage solenoid | Bool |
-| Task Over | Bool |
-| Fault bits (engage / disengage / mid) | U8 bitmask |
-| Current position | Enum: Unknown, Disengaged, Engaged, Mid, Moving |
+| 0 | No fault |
+| 1 | Engage feedback timeout |
+| 2 | Disengage feedback timeout |
+| 3 | Mid feedback timeout |
+
+Current position is available through `GetStatus(ID)`.
 
 ## 10. Timing Diagrams
 
@@ -210,7 +222,7 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 |---|---|---|
 | `Init()` | Once at start | Create the library instance for 256 actuators |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, inputs[], outputs[])` | Every loop | Run all configured actuators in one call |
+| `Execute(time_ms, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `GetStatus(ID)` | Any time | Position, active fault, running timers |
 | `Close()` | At shutdown | Release the library instance |
