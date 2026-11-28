@@ -12,11 +12,16 @@ lists, fenced code, paragraphs, rules, inline code, bold, italic and links.
 import html
 import os
 import re
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "LVActuator_Guide.md")
 VISUALS = os.path.join(HERE, "guide_visuals.html")
 OUTPUT = os.path.join(HERE, "LVActuator_Guide.html")
+
+# --artifact <path>: page body for the claude.ai artifact viewer (no document
+# wrapper, no theme button, repository links shown as plain text).
+ARTIFACT = "--artifact" in sys.argv
 
 
 # ---------------------------------------------------------------------------
@@ -51,6 +56,8 @@ def link(match):
     label, target = match.group(1), match.group(2)
     if target.endswith("LVActuator_Guide.html"):
         target = "#top"
+    elif ARTIFACT and not target.startswith(("http", "#")):
+        return label  # repository file: not part of the published page
     return f'<a href="{target}">{label}</a>'
 
 
@@ -170,11 +177,13 @@ pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overfl
   border: 1px solid var(--line); line-height: 1.45; }
 pre code { background: none; padding: 0; }
 a { color: var(--accent); }
-header.top { background: var(--panel); border-bottom: 1px solid var(--line); padding: 18px 24px; }
+header.top { background: var(--panel); border-bottom: 1px solid var(--line); padding-block: 18px;
+  padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
 header.top h1 { margin: 0; font-size: 22px; }
 header.top p { margin: 4px 0 0; color: var(--muted); }
 .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 32px;
-  max-width: 1280px; margin: 0 auto; padding: 24px; }
+  max-width: 1280px; margin: 0 auto; padding-block: 24px;
+  padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
 nav.toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto;
   font-size: 14px; }
 nav.toc a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
@@ -275,12 +284,14 @@ figcaption { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .theme-toggle { float: right; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
 @media (max-width: 860px) {
-  .layout { grid-template-columns: 1fr; padding: 16px; gap: 8px; }
+  .layout { grid-template-columns: 1fr; padding-block: 16px; gap: 8px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   nav.toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px; }
   nav.toc a { padding: 4px 8px; background: var(--panel-2); }
   .clfn-layout { grid-template-columns: 1fr; }
   .clfn-detail { position: static; }
-  header.top { padding: 14px 16px; }
+  header.top { padding-block: 14px; padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 }
 @media print {
   nav.toc, .theme-toggle { display: none; }
@@ -302,7 +313,7 @@ SCRIPT = r"""
 
   // ---------------- Theme toggle ----------------
   const toggle = document.getElementById("theme-toggle");
-  toggle.addEventListener("click", () => {
+  if (toggle) toggle.addEventListener("click", () => {
     const dark = document.documentElement.dataset.theme === "dark" ||
       (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.dataset.theme = dark ? "light" : "dark";
@@ -533,19 +544,10 @@ def build():
     title = title_match.group(1) if title_match else "LVActuator Guide"
     toc_html = "".join(f'<a href="#{anchor}">{html.escape(text)}</a>' for anchor, text in toc
                        if anchor != "contents")
-    page = f"""<!doctype html>
-<html lang="en" id="top">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LVActuator Integration Guide</title>
-<style>{STYLE}</style>
-</head>
-<body>
-<header class="top">
-  <button class="theme-toggle" id="theme-toggle" type="button">Light / dark</button>
+    content = f"""<header class="top" id="top">
+  {"" if ARTIFACT else '<button class="theme-toggle" id="theme-toggle" type="button">Light / dark</button>'}
   <h1>{html.escape(title)}</h1>
-  <p>Generated from docs/LVActuator_Guide.md by docs/build_guide.py. Edit the Markdown, then rebuild.</p>
+  <p>DLL version 1.4.0 · API usage, LabVIEW integration and diagrams. Source: docs/LVActuator_Guide.md.</p>
 </header>
 <div class="layout">
   <nav class="toc" aria-label="Contents">{toc_html}</nav>
@@ -553,12 +555,31 @@ def build():
 {body}
   </main>
 </div>
-<script>{SCRIPT}</script>
+<script>{SCRIPT}</script>"""
+    if ARTIFACT:
+        page = f"""<title>LVActuator Integration Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>{STYLE}</style>
+{content}
+"""
+        output = sys.argv[sys.argv.index("--artifact") + 1]
+    else:
+        page = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LVActuator Integration Guide</title>
+<style>{STYLE}</style>
+</head>
+<body>
+{content}
 </body>
 </html>
 """
-    open(OUTPUT, "w", encoding="utf-8").write(page)
-    print(f"Written {OUTPUT}")
+        output = OUTPUT
+    open(output, "w", encoding="utf-8").write(page)
+    print(f"Written {output}")
 
 
 if __name__ == "__main__":
