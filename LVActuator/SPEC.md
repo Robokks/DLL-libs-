@@ -267,7 +267,7 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 |---|---|---|
 | `Init()` | Once at start | Create the library instance for 256 actuators |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
+| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], FaultReset[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `ResetAll()` | On operator request | Clear latched faults on all actuators |
 | `GetVersion()` | Any time | Return the DLL version (e.g. 1.0.0) |
