@@ -150,7 +150,6 @@ struct ExecutePointers {
     engaged_feedback: *const u8,
     disengaged_feedback: *const u8,
     mid_feedback: *const u8,
-    fault_reset: *const u8,
     interlock: *const u8,
     permissive: *const u8,
     engage: *mut u8,
@@ -181,6 +180,7 @@ struct SensorPointers {
 unsafe fn execute(
     time_ms: u32,
     system_health: u8,
+    fault_reset: u8,
     count: i32,
     p: ExecutePointers,
     sensor: Option<SensorPointers>,
@@ -212,7 +212,7 @@ unsafe fn execute(
             engaged_feedback: input_array(p.engaged_feedback, length)?,
             disengaged_feedback: input_array(p.disengaged_feedback, length)?,
             mid_feedback: input_array(p.mid_feedback, length)?,
-            fault_reset: input_array(p.fault_reset, length)?,
+            fault_reset: fault_reset != 0,
             interlock: input_array(p.interlock, length)?,
             permissive: input_array(p.permissive, length)?,
             position_raw,
@@ -245,13 +245,13 @@ unsafe fn execute(
 pub unsafe extern "C" fn LVA_Execute(
     time_ms: u32,
     system_health: u8,
+    fault_reset: u8,
     count: i32,
     // Inputs
     command: *const i8,
     engaged_feedback: *const u8,
     disengaged_feedback: *const u8,
     mid_feedback: *const u8,
-    fault_reset: *const u8,
     interlock: *const u8,
     permissive: *const u8,
     // Outputs
@@ -272,7 +272,6 @@ pub unsafe extern "C" fn LVA_Execute(
         engaged_feedback,
         disengaged_feedback,
         mid_feedback,
-        fault_reset,
         interlock,
         permissive,
         engage,
@@ -287,7 +286,7 @@ pub unsafe extern "C" fn LVA_Execute(
         command_error,
         first_out_fault_id,
     };
-    execute(time_ms, system_health, count, pointers, None)
+    execute(time_ms, system_health, fault_reset, count, pointers, None)
 }
 
 /// Same as `LVA_Execute`, plus the position sensor arrays (SPEC.md 15.6).
@@ -298,13 +297,13 @@ pub unsafe extern "C" fn LVA_Execute(
 pub unsafe extern "C" fn LVA_ExecuteSensor(
     time_ms: u32,
     system_health: u8,
+    fault_reset: u8,
     count: i32,
     // Inputs
     command: *const i8,
     engaged_feedback: *const u8,
     disengaged_feedback: *const u8,
     mid_feedback: *const u8,
-    fault_reset: *const u8,
     interlock: *const u8,
     permissive: *const u8,
     position_raw: *const f32,
@@ -329,7 +328,6 @@ pub unsafe extern "C" fn LVA_ExecuteSensor(
         engaged_feedback,
         disengaged_feedback,
         mid_feedback,
-        fault_reset,
         interlock,
         permissive,
         engage,
@@ -350,7 +348,14 @@ pub unsafe extern "C" fn LVA_ExecuteSensor(
         speed_pct_per_s,
         sensor_fault,
     };
-    execute(time_ms, system_health, count, pointers, Some(sensor))
+    execute(
+        time_ms,
+        system_health,
+        fault_reset,
+        count,
+        pointers,
+        Some(sensor),
+    )
 }
 
 /// Clears the latched fault of one actuator.

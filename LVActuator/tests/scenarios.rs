@@ -76,7 +76,7 @@ struct Rig {
     engaged: Vec<u8>,
     disengaged: Vec<u8>,
     mid: Vec<u8>,
-    reset: Vec<u8>,
+    reset: bool,
     interlock: Vec<u8>,
     permissive: Vec<u8>,
     position_raw: Vec<f32>,
@@ -112,7 +112,7 @@ impl Rig {
             engaged: vec![0; count],
             disengaged: vec![u8::from(config.feedback_count > 0); count],
             mid: vec![0; count],
-            reset: vec![0; count],
+            reset: false,
             interlock: vec![1; count],
             permissive: vec![1; count],
             position_raw: vec![SENSOR_RAW_DISENGAGED; count],
@@ -145,7 +145,7 @@ impl Rig {
             engaged_feedback: &self.engaged,
             disengaged_feedback: &self.disengaged,
             mid_feedback: &self.mid,
-            fault_reset: &self.reset,
+            fault_reset: self.reset,
             interlock: &self.interlock,
             permissive: &self.permissive,
             position_raw: Some(&self.position_raw),
@@ -462,10 +462,10 @@ fn timeout_latches_fault_turns_solenoids_off_and_ignores_commands() {
     rig.command(0, DISENGAGE);
     assert!(!rig.disengage_out(0), "commands ignored while faulted");
 
-    rig.reset[0] = 1;
+    rig.reset = true;
     rig.advance(10);
     assert_eq!(rig.fault(0), 0);
-    rig.reset[0] = 0;
+    rig.reset = false;
     rig.command(0, ENGAGE);
     assert!(
         rig.engage_out(0),
@@ -859,7 +859,7 @@ fn broken_wire_raises_out_of_range_after_delay() {
     assert!(!rig.engage_out(0), "commands ignored while sensor faulted");
 
     rig.sensor_at(0.0);
-    rig.reset[0] = 1;
+    rig.reset = true;
     rig.advance(10);
     assert_eq!(rig.sensor_fault[0], 0);
 }
@@ -1228,4 +1228,22 @@ fn continuous_mid_with_unknown_position_is_still_rejected() {
     rig.command(0, MID);
     assert_eq!(rig.error(0), ErrorCode::PositionUnknown as u8);
     assert!(!rig.disengage_out(0) && !rig.engage_out(0));
+}
+
+#[test]
+fn common_fault_reset_clears_all_actuators() {
+    let mut rig = Rig::new(3, config(DOUBLE, 2, FEEDBACK_ONLY));
+    for id in [0, 2] {
+        rig.command[id] = ENGAGE;
+        rig.feedback(id, false, false, false);
+    }
+    rig.run();
+    rig.advance(DELAY);
+    assert_eq!(rig.fault(0), fault_id(0, 1));
+    assert_eq!(rig.fault(2), fault_id(2, 1));
+    rig.reset = true;
+    rig.advance(10);
+    assert_eq!((rig.fault(0), rig.fault(2)), (0, 0));
+    rig.reset = false;
+    rig.advance(10);
 }

@@ -53,9 +53,10 @@ Use one **Call Library Function Node** per function, calling convention **C**.
 |---|---|---|
 | `time_ms` | U32 (Tick Count ms) | Value |
 | `system_health` | U8 (Boolean) | Value |
+| `fault_reset` | U8 (Boolean) | Value. Common: rising edge resets all actuators (since 1.3.0) |
 | `count` | I32 | Value |
 | `command` | I8 array | Array data pointer |
-| feedback, reset, interlock, permissive | U8 (Boolean) arrays | Array data pointer |
+| feedback, interlock, permissive | U8 (Boolean) arrays | Array data pointer |
 | `engage`, `disengage`, `task_over`, `position`, `command_error` | U8 arrays | Array data pointer (pre-allocated, `count` elements) |
 | timers, `travel_time_ms`, `cycle_count` | U32 arrays | Array data pointer (pre-allocated) |
 | `fault_id` | U16 array | Array data pointer (pre-allocated) |

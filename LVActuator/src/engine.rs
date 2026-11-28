@@ -12,14 +12,15 @@ use crate::types::Feedback;
 /// Maximum number of actuators in one engine.
 pub const MAX_ACTUATORS: usize = 256;
 
-/// Input arrays of `execute`, indexed by actuator ID.
+/// Inputs of `execute`: arrays indexed by actuator ID, plus common values.
 /// Booleans are LabVIEW Booleans (0 = FALSE, any other value = TRUE).
 pub struct ExecuteInputs<'a> {
     pub command: &'a [i8],
     pub engaged_feedback: &'a [u8],
     pub disengaged_feedback: &'a [u8],
     pub mid_feedback: &'a [u8],
-    pub fault_reset: &'a [u8],
+    /// Common fault reset: rising edge clears the faults of all actuators.
+    pub fault_reset: bool,
     pub interlock: &'a [u8],
     pub permissive: &'a [u8],
     /// Raw position sensor values; `None` when called through `LVA_Execute`.
@@ -33,7 +34,6 @@ impl ExecuteInputs<'_> {
                 self.engaged_feedback,
                 self.disengaged_feedback,
                 self.mid_feedback,
-                self.fault_reset,
                 self.interlock,
                 self.permissive,
             ]
@@ -50,7 +50,7 @@ impl ExecuteInputs<'_> {
                 engaged: self.engaged_feedback[index] != 0,
                 mid: self.mid_feedback[index] != 0,
             },
-            fault_reset: self.fault_reset[index] != 0,
+            fault_reset: self.fault_reset,
             interlock_ok: self.interlock[index] != 0,
             permissive: self.permissive[index] != 0,
             position_raw: self.position_raw.map_or(0.0, |array| array[index]),

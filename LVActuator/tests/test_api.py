@@ -63,13 +63,13 @@ F32P = C.POINTER(C.c_float)
 init = declare("LVA_Init", C.c_int32)
 close = declare("LVA_Close")
 configure = declare("LVA_Configure", C.c_int32, C.POINTER(ActuatorConfig))
-execute = declare("LVA_Execute", C.c_uint32, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
-                  U8P, U8P, U8P, U8P, U8P, U8P,
+execute = declare("LVA_Execute", C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
+                  U8P, U8P, U8P, U8P, U8P,
                   U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P, U16P)
 configure_sensor = declare("LVA_ConfigureSensor", C.c_int32, C.POINTER(ActuatorConfig),
                            C.POINTER(SensorConfig))
-execute_sensor = declare("LVA_ExecuteSensor", C.c_uint32, C.c_uint8, C.c_int32,
-                         C.POINTER(C.c_int8), U8P, U8P, U8P, U8P, U8P, U8P, F32P,
+execute_sensor = declare("LVA_ExecuteSensor", C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32,
+                         C.POINTER(C.c_int8), U8P, U8P, U8P, U8P, U8P, F32P,
                          U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P,
                          F32P, F32P, U8P, U16P)
 reset = declare("LVA_Reset", C.c_int32)
@@ -98,7 +98,7 @@ class Arrays:
         self.engaged = (C.c_uint8 * count)()
         self.disengaged = (C.c_uint8 * count)(*([1] * count))
         self.mid = (C.c_uint8 * count)()
-        self.reset = (C.c_uint8 * count)()
+        self.reset = 0   # common fault reset
         self.interlock = (C.c_uint8 * count)(*([1] * count))
         self.permissive = (C.c_uint8 * count)(*([1] * count))
         self.engage = (C.c_uint8 * count)()
@@ -118,16 +118,16 @@ class Arrays:
         self.sensor_fault = (C.c_uint8 * count)()
 
     def run(self, time_ms, count=None, healthy=1):
-        return execute(time_ms, healthy, self.count if count is None else count,
-                       self.command, self.engaged, self.disengaged, self.mid, self.reset,
+        return execute(time_ms, healthy, self.reset, self.count if count is None else count,
+                       self.command, self.engaged, self.disengaged, self.mid,
                        self.interlock, self.permissive, self.engage, self.disengage,
                        self.task_over, self.solenoid_timer, self.feedback_timer, self.position,
                        self.travel_time, self.cycle_count, self.fault_id, self.command_error,
                        C.byref(self.first_out))
 
     def run_sensor(self, time_ms):
-        return execute_sensor(time_ms, 1, self.count,
-                              self.command, self.engaged, self.disengaged, self.mid, self.reset,
+        return execute_sensor(time_ms, 1, self.reset, self.count,
+                              self.command, self.engaged, self.disengaged, self.mid,
                               self.interlock, self.permissive, self.position_raw,
                               self.engage, self.disengage, self.task_over, self.solenoid_timer,
                               self.feedback_timer, self.position, self.travel_time,
@@ -149,7 +149,7 @@ class ApiTests(unittest.TestCase):
     def test_version(self):
         major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
         self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
-        self.assertEqual((major.value, minor.value, patch.value), (1, 2, 0))
+        self.assertEqual((major.value, minor.value, patch.value), (1, 3, 0))
         self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
 
     def test_not_initialized(self):

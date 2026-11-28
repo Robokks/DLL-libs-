@@ -1,7 +1,7 @@
 # LVActuator DLL — Specification
 
-**Version:** 1.2
-**Status:** Approved and implemented in DLL version 1.2.0 (section 15 position sensor added in 1.1.0, section 16 momentary feedback in 1.2.0). C names of all functions are in `lvactuator.h`.
+**Version:** 1.3
+**Status:** Approved and implemented in DLL version 1.3.0 (section 15 position sensor added in 1.1.0, section 16 momentary feedback in 1.2.0, common fault reset in 1.3.0). C names of all functions are in `lvactuator.h`.
 
 ---
 
@@ -194,9 +194,15 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | Engaged feedback | Bool |
 | Disengaged feedback | Bool |
 | Mid feedback | Bool |
-| Fault reset | Bool (rising edge clears that actuator's latched fault) |
 | Interlock | Bool (TRUE = OK; FALSE = force solenoids OFF, see 14.1) |
 | Permissive | Bool (TRUE = new commands allowed, see 14.1) |
+
+**Common inputs (one value for all actuators)**
+
+| Input | Type | Meaning |
+|---|---|---|
+| SystemHealth | Bool | Section 6A |
+| FaultReset | Bool | Rising edge clears the latched faults of **all** actuators (since 1.3.0; was an array). Single actuator: `Reset(ID)` |
 
 **Outputs: the DLL returns arrays, one element per Actuator ID (index = ID, length 256)**
 
@@ -284,7 +290,7 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 |---|---|---|
 | `Init(count)` | Once at start | Create the library instance for `count` actuators (1–256) |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], FaultReset[], Interlock[], Permissive[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], CycleCount[], FaultID[], CommandError[], FirstOutFaultID)` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID, length = count. Unconfigured actuators output 0. |
+| `Execute(time_ms, SystemHealth, FaultReset, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Interlock[], Permissive[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], CycleCount[], FaultID[], CommandError[], FirstOutFaultID)` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID, length = count. Unconfigured actuators output 0. |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `ResetAll()` | On operator request | Clear latched faults on all actuators |
 | `GetVersion()` | Any time | Return the DLL version (e.g. 1.0.0) |

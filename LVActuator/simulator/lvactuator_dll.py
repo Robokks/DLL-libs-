@@ -152,13 +152,13 @@ class LVActuatorDll:
             "LVA_Init": [C.c_int32],
             "LVA_Close": [],
             "LVA_Configure": [C.c_int32, C.POINTER(ActuatorConfig)],
-            "LVA_Execute": [C.c_uint32, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
-                            u8p, u8p, u8p, u8p, u8p, u8p,
+            "LVA_Execute": [C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
+                            u8p, u8p, u8p, u8p, u8p,
                             u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p, u16p],
             "LVA_ConfigureSensor": [C.c_int32, C.POINTER(ActuatorConfig),
                                     C.POINTER(SensorConfig)],
-            "LVA_ExecuteSensor": [C.c_uint32, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
-                                  u8p, u8p, u8p, u8p, u8p, u8p, f32p,
+            "LVA_ExecuteSensor": [C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32,
+                                  C.POINTER(C.c_int8), u8p, u8p, u8p, u8p, u8p, f32p,
                                   u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p,
                                   f32p, f32p, u8p, u16p],
             "LVA_Reset": [C.c_int32],
@@ -177,7 +177,7 @@ class LVActuatorDll:
         self.engaged_feedback = (C.c_uint8 * n)()
         self.disengaged_feedback = (C.c_uint8 * n)()
         self.mid_feedback = (C.c_uint8 * n)()
-        self.fault_reset = (C.c_uint8 * n)()
+        self.fault_reset = 0   # common fault reset (U8)
         self.interlock = (C.c_uint8 * n)(*([1] * n))
         self.permissive = (C.c_uint8 * n)(*([1] * n))
         self.position_raw = (C.c_float * n)()
@@ -214,9 +214,9 @@ class LVActuatorDll:
     def execute(self, time_ms, system_health=True):
         """Runs LVA_ExecuteSensor (works for actuators with and without sensor)."""
         self._check("LVA_ExecuteSensor", self.lib.LVA_ExecuteSensor(
-            time_ms & 0xFFFFFFFF, int(system_health), self.count,
+            time_ms & 0xFFFFFFFF, int(system_health), self.fault_reset, self.count,
             self.command, self.engaged_feedback, self.disengaged_feedback, self.mid_feedback,
-            self.fault_reset, self.interlock, self.permissive, self.position_raw,
+            self.interlock, self.permissive, self.position_raw,
             self.engage, self.disengage, self.task_over,
             self.solenoid_timer_ms, self.feedback_timer_ms, self.position,
             self.travel_time_ms, self.cycle_count, self.fault_id, self.command_error,

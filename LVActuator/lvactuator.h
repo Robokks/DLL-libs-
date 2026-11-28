@@ -123,13 +123,14 @@ int32_t LVA_Init(int32_t count);   /* 1..256 actuators */
 int32_t LVA_Close(void);
 int32_t LVA_Configure(int32_t id, const LvaActuatorConfig *config);
 
-/* One call per loop. Every array has `count` elements, index = actuator ID. */
+/* One call per loop. Every array has `count` elements, index = actuator ID.
+   fault_reset is common: a rising edge clears the faults of all actuators. */
 int32_t LVA_Execute(
-    uint32_t time_ms, uint8_t system_health, int32_t count,
+    uint32_t time_ms, uint8_t system_health, uint8_t fault_reset, int32_t count,
     /* inputs */
     const int8_t *command,
     const uint8_t *engaged_feedback, const uint8_t *disengaged_feedback,
-    const uint8_t *mid_feedback, const uint8_t *fault_reset,
+    const uint8_t *mid_feedback,
     const uint8_t *interlock, const uint8_t *permissive,
     /* outputs */
     uint8_t *engage, uint8_t *disengage, uint8_t *task_over,
@@ -144,11 +145,11 @@ int32_t LVA_ConfigureSensor(int32_t id, const LvaActuatorConfig *config,
                             const LvaSensorConfig *sensor);
 
 int32_t LVA_ExecuteSensor(
-    uint32_t time_ms, uint8_t system_health, int32_t count,
+    uint32_t time_ms, uint8_t system_health, uint8_t fault_reset, int32_t count,
     /* inputs */
     const int8_t *command,
     const uint8_t *engaged_feedback, const uint8_t *disengaged_feedback,
-    const uint8_t *mid_feedback, const uint8_t *fault_reset,
+    const uint8_t *mid_feedback,
     const uint8_t *interlock, const uint8_t *permissive,
     const float *position_raw,
     /* outputs */
