@@ -1,7 +1,7 @@
 # LVActuator DLL — Specification
 
-**Version:** 1.0
-**Status:** Approved and implemented in DLL version 1.0.0. C names of all functions are in `lvactuator.h`.
+**Version:** 1.1 (draft)
+**Status:** Sections 1–14 approved and implemented in DLL version 1.0.0. Section 15 (position sensor) is a draft for review, planned for DLL version 1.1.0. C names of all functions are in `lvactuator.h`.
 
 ---
 
@@ -366,6 +366,120 @@ CycleCount[] increments by 1 each time an **engage** activity completes. The DLL
 ### 14.8 Simulation mode
 
 With `SetSimulation(TRUE)`, the DLL ignores the feedback input arrays and generates the feedback itself: the commanded feedback becomes TRUE after the Simulated Travel Time for that command and the previous feedback goes FALSE. All other logic (timers, faults, Task Over) works as normal, so LabVIEW code can be tested without hardware. Simulated Travel Time longer than Feedback Delay Time produces a timeout fault, which can be used to test fault handling.
+
+## 15. Position Sensor (draft, DLL 1.1.0)
+
+Actuators can have an analog **position sensor** (e.g. 4–20 mA or 0–10 V
+transmitter). It is supported in the **same DLL** through **two additional
+functions**. All existing functions stay unchanged.
+
+### 15.1 Functions
+
+| Function | Purpose |
+|---|---|
+| `ConfigureSensor(ID, settings, sensor settings)` | Same as `Configure`, plus the sensor settings (15.3) |
+| `ExecuteSensor(...)` | Same as `Execute`, plus the sensor input and outputs (15.6). Can be used for all actuators, with or without sensor. |
+
+`Init`, `Reset`, `ResetAll`, `GetStatus`, `SetCycleCount`, `SetSimulation`,
+`GetVersion` and `Close` are shared. Calling `Configure` on an actuator removes
+its sensor settings. Actuators without a sensor ignore `PositionRaw[]`.
+
+### 15.2 Feedback source (per actuator)
+
+| Source | Logic uses | Sensor used for |
+|---|---|---|
+| 0 Switches only | Limit switches (as sections 1–14) | Nothing (sensor ignored) |
+| 1 Sensor only | Signals derived from the sensor (15.4) | Logic, display, sensor faults |
+| 2 Sensor + switches | **Limit switches** (primary) | Display, sensor faults and switch/sensor disagreement check |
+
+With source 1 or 2, Feedback count must be 2 or 3 (3 = mid position exists).
+
+### 15.3 Sensor settings
+
+All values are 32-bit: SGL (float) for analog values, U32 for the others.
+
+| Parameter | Type | Example | Notes |
+|---|---|---|---|
+| Feedback Source | U32 | 1 | 0, 1 or 2 (15.2) |
+| Raw at Disengaged | SGL | 4.0 | Raw value (mA / V) at 0 % stroke |
+| Raw at Engaged | SGL | 20.0 | Raw value at 100 % stroke. May be lower than Raw at Disengaged (reversed sensor). Must differ. |
+| Disengaged Limit | SGL % | 2.0 | Disengaged signal TRUE at or below this |
+| Engaged Limit | SGL % | 98.0 | Engaged signal TRUE at or above this |
+| Mid Center | SGL % | 50.0 | 3-position actuators only |
+| Mid Window | SGL % | 3.0 | Mid signal TRUE within Mid Center ± Mid Window |
+| Range Low | SGL % | -5.0 | Below this: sensor out of range (e.g. broken wire < 3.6 mA) |
+| Range High | SGL % | 105.0 | Above this: sensor out of range |
+| Out of Range Delay | U32 ms | 200 | Out of range must last this long before the fault |
+| No Movement Distance | SGL % | 2.0 | Minimum movement expected ... |
+| No Movement Time | U32 ms | 500 | ... within this time while a solenoid is ON. 0 = check disabled |
+| Disagreement Delay | U32 ms | 300 | Source 2: switches and sensor must disagree this long before the fault |
+| Sensor Fault Enable | U32 mask | 7 | Bit 0 out of range, bit 1 no movement, bit 2 disagreement |
+
+**Validation (`INVALID_CONFIG`):** Raw at Disengaged = Raw at Engaged;
+0 ≤ Disengaged Limit < Engaged Limit ≤ 100; for 3-position actuators the mid
+window must lie between the two limits; Range Low < 0 and Range High > 100;
+Feedback Source 1 or 2 with Feedback count 0.
+
+### 15.4 Position and derived signals
+
+```
+Position % = (Raw - Raw at Disengaged) / (Raw at Engaged - Raw at Disengaged) x 100
+```
+
+| Derived signal | TRUE when |
+|---|---|
+| Disengaged | Position ≤ Disengaged Limit |
+| Engaged | Position ≥ Engaged Limit |
+| Mid (3-position only) | \|Position − Mid Center\| ≤ Mid Window |
+
+While the sensor is out of range, all derived signals are FALSE and
+Position[] shows Unknown. With source 1 the derived signals replace the limit
+switch inputs, so all rules of sections 3–14 (feedback modes, timeouts,
+mismatch, position lost, Task Over) apply unchanged.
+
+### 15.5 Sensor faults
+
+Reported in the new `SensorFault[]` output array. **FaultID numbering (section 9)
+does not change.**
+
+| SensorFault | Name | Condition |
+|---|---|---|
+| 0 | None | — |
+| 1 | Out of range | Position outside Range Low … Range High for Out of Range Delay |
+| 2 | No movement | During an activity, a solenoid is ON and the position moves less than No Movement Distance within No Movement Time (detects a jam before the feedback timeout) |
+| 3 | Disagreement | Source 2 only: a limit switch and the matching derived signal differ for Disagreement Delay |
+
+Behavior: same as other faults (section 6.3): **latched**, all solenoids of that
+actuator **OFF**, Task Over FALSE, commands ignored until `Reset(ID)` /
+`ResetAll` / fault reset input. Generated only if the bit in Sensor Fault Enable
+is ON. Only that actuator is affected. `FirstOutFaultID` covers section 9 faults
+only.
+
+### 15.6 Additional inputs and outputs of `ExecuteSensor`
+
+| Array | Direction | Type | Meaning |
+|---|---|---|---|
+| PositionRaw[] | Input | SGL | Raw sensor value (mA / V) |
+| ActualPosition[] | Output | SGL % | Scaled position (0 when no sensor) |
+| Speed[] | Output | SGL %/s | Position change per second, averaged over about 100 ms (+ toward engaged) |
+| SensorFault[] | Output | U8 | Sensor fault code (15.5) |
+
+New error code: none required (`INVALID_CONFIG`, `ARRAY_SIZE` and
+`NULL_POINTER` cover the new functions).
+
+### 15.7 Simulator
+
+The plant model gets a sensor output (configurable range, noise) and new
+injectable faults: sensor broken wire (out of range) and sensor stuck. The
+dashboard shows Actual Position and Speed; new scenarios cover each sensor
+fault.
+
+### 15.8 Decisions
+
+- Same DLL, separate functions; existing functions and FaultID numbering unchanged.
+- Feedback source configurable per actuator: switches, sensor, or both with disagreement check.
+- No setpoint positioning (only disengage / engage / mid). Can be added later as another function.
+- Scaling from raw mA / V is done by the DLL.
 
 ## 13. Decisions and Open Points
 
