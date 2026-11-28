@@ -49,11 +49,16 @@ Close Python Session
 |---|---|---|
 | `labview_create` | count (I32), double_acting (I32 0/1), travel_time_ms (DBL), feedback_count (I32) | count (I32) |
 | `labview_step` | dt_ms (DBL), engage (U8 array), disengage (U8 array) | 2D I32 array: rows disengaged, engaged, mid |
+| `labview_sensor_raw` | – | DBL array: position sensor mA per actuator, for `LVA_ExecuteSensor` |
 | `labview_inject_fault` | actuator_id (I32), fault (string), value (DBL) | 0 |
 
 Fault names: `jam`, `slow` (value = factor), `stuck_engaged`, `stuck_disengaged`,
 `stuck_mid` (value 1 = stuck ON, 0 = stuck OFF), `broken_engage`,
-`broken_disengage`, `clear`.
+`broken_disengage`, `sensor_broken`, `sensor_stuck`, `clear`.
+
+For actuators with a position sensor, use `LVA_ConfigureSensor` /
+`LVA_ExecuteSensor` and wire `labview_sensor_raw()` (converted to SGL) to
+`position_raw`.
 
 Convert the I32 feedback rows to U8 arrays before wiring them to `LVA_Execute`.
 Use the same `dt_ms` as your loop period.

@@ -28,12 +28,14 @@ Requirements: Python 3.9+, no extra packages. Build the DLL first:
 ```
 python server.py
 ```
-Open <http://localhost:8080>. Five demo actuators (one of each kind):
+Open <http://localhost:8080>. Seven demo actuators (one of each kind):
 
 - Buttons for Disengage / Engage / Mid / No activity and Reset per actuator
 - Interlock and Permissive switches, System health, Reset all, First-out fault
 - **Inject plant fault**: jammed, slow (low pressure), stuck switch, broken solenoid
 - Animated cylinder, solenoid and switch lamps, timers, travel time, cycle count
+- Two actuators with a **4-20 mA position sensor** (sensor only, and sensor + switches):
+  sensor mA, actual position, speed, sensor faults; inject *sensor wire broken* or *sensor stuck*
 - Live timing diagram of the selected actuator (last 15 s) and an event log
 
 Options: `--port 8080`, `--library path/to/lvactuator.dll` (to test a Windows build).
@@ -56,6 +58,10 @@ python run_scenarios.py --report scenario_report.html
 | Low pressure | Slow travel → timeout |
 | Interlock | Solenoid OFF, latched fault 8 |
 | Coil protection | Max solenoid ON time fault |
+| Position sensor: engage and mid | Signals from the sensor, actual position, speed |
+| Sensor wire broken | Sensor fault 1 (out of range) |
+| Jam detected by the sensor | Sensor fault 2 (no movement), before the feedback timeout |
+| Switch / sensor disagreement | Sensor fault 3 |
 
 The report shows PASS / FAIL per check and a timing diagram per scenario.
 Exit code 1 when a check fails, so it also runs in CI. Add scenarios in
@@ -68,3 +74,4 @@ Exit code 1 when a check fails, so it also runs in CI. Add scenarios in
 - **Double acting, 3 feedbacks**: closed-centre valve, the piston moves only while a
   solenoid is ON (use Solenoid Mode "Hold until feedback").
 - Limit switches: disengaged ≤ 2 %, engaged ≥ 98 %, mid 47–53 % of the stroke.
+- Position sensor: 4–20 mA over the stroke with small noise (σ 0.2 %).

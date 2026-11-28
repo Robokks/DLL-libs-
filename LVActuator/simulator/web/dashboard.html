@@ -47,6 +47,8 @@ const PLANT_FAULTS = [
   ["stuck_disengaged", "Disengaged switch stuck ON"],
   ["broken_engage", "Engage solenoid broken"],
   ["broken_disengage", "Disengage solenoid broken"],
+  ["sensor_broken", "Position sensor wire broken", "sensor"],
+  ["sensor_stuck", "Position sensor stuck", "sensor"],
   ["clear", "Clear plant faults"],
 ];
 
@@ -83,7 +85,7 @@ function createCard(actuator) {
   root.innerHTML = `
     <div class="row space">
       <div><h2>${actuator.id}. ${actuator.name}</h2>
-        <div class="sub">${actuator.medium} · ${actuator.acting} acting · ${actuator.feedback_count} feedbacks</div></div>
+        <div class="sub">${actuator.medium} · ${actuator.acting} acting · ${actuator.feedback_count} positions · ${actuator.feedback_source}</div></div>
       <span class="lamp" data-lamp="task">Task Over</span>
     </div>
     ${cylinderSvg()}
@@ -101,6 +103,10 @@ function createCard(actuator) {
       <div>Solenoid timer<b data-field="solenoid_timer_ms"></b></div>
       <div>Feedback timer<b data-field="feedback_timer_ms"></b></div>
       <div>Travel time<b data-field="travel_time_ms"></b></div>
+      ${actuator.has_sensor ? `
+      <div>Sensor<b data-field="sensor_raw"></b></div>
+      <div>Actual position<b data-field="actual_position"></b></div>
+      <div>Speed<b data-field="speed"></b></div>` : ""}
     </div>
     <div data-field="fault"></div>
     <div class="row" style="margin-top:8px">
@@ -113,7 +119,9 @@ function createCard(actuator) {
     <div class="row" style="margin-top:8px">
       <label class="toggle"><input type="checkbox" data-input="interlock" checked> Interlock OK</label>
       <label class="toggle"><input type="checkbox" data-input="permissive" checked> Permissive</label>
-      <select data-plant-fault>${PLANT_FAULTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
+      <select data-plant-fault>${PLANT_FAULTS
+        .filter(([, , needs]) => needs !== "sensor" || actuator.has_sensor)
+        .map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
     </div>`;
 
   root.addEventListener("click", () => selectActuator(actuator.id));
@@ -146,7 +154,7 @@ function setLamp(root, name, on, kind) {
 
 function updateCard(a) {
   const root = cards[a.id];
-  root.classList.toggle("faulted", a.fault_id !== 0);
+  root.classList.toggle("faulted", a.fault_id !== 0 || a.sensor_fault !== 0);
   root.classList.toggle("selected", a.id === selectedId);
 
   setLamp(root, "task", a.task_over, "done");
@@ -173,11 +181,19 @@ function updateCard(a) {
   field("solenoid_timer_ms", a.solenoid_timer_ms + " ms");
   field("feedback_timer_ms", a.feedback_timer_ms + " ms");
   field("travel_time_ms", a.travel_time_ms + " ms");
+  if (a.has_sensor) {
+    field("sensor_raw", a.sensor_raw.toFixed(2) + " mA");
+    field("actual_position", a.actual_position.toFixed(1) + " %");
+    field("speed", a.speed.toFixed(0) + " %/s");
+  }
 
   const faultBox = root.querySelector('[data-field="fault"]');
   if (a.fault_id) {
     faultBox.className = "fault-box";
     faultBox.textContent = `Fault ${a.fault_id} · ${a.fault_text}`;
+  } else if (a.sensor_fault) {
+    faultBox.className = "fault-box";
+    faultBox.textContent = `Sensor fault ${a.sensor_fault} · ${a.sensor_fault_text}`;
   } else if (a.command_error !== "OK") {
     faultBox.className = "fault-box";
     faultBox.textContent = `Command error: ${a.command_error}`;
@@ -211,7 +227,8 @@ async function refreshTiming(state) {
   const actuator = state.actuators[selectedId];
   document.getElementById("timing-title").textContent = `Timing diagram · ${actuator.id}. ${actuator.name}`;
   drawTiming(document.getElementById("timing"), rows,
-             { showMid: actuator.feedback_count === 3, windowMs: WINDOW_MS });
+             { showMid: actuator.feedback_count === 3, showSensor: actuator.has_sensor,
+               windowMs: WINDOW_MS });
 }
 
 // ---------------------------------------------------------------- main loop
@@ -224,7 +241,7 @@ function render(state) {
   document.getElementById("first-out").textContent =
     state.first_out_fault_id ? `${state.first_out_fault_id} · ${state.first_out_text}` : "No fault";
   document.getElementById("events").innerHTML = state.events.slice().reverse().map((e) =>
-    `<div class="${e.text.startsWith("FAULT") ? "fault" : ""}">${(e.time_ms / 1000).toFixed(2)} s  ${e.text}</div>`).join("");
+    `<div class="${/^(SENSOR )?FAULT/.test(e.text) ? "fault" : ""}">${(e.time_ms / 1000).toFixed(2)} s  ${e.text}</div>`).join("");
 }
 
 async function poll() {

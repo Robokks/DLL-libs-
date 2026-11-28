@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from lvactuator_dll import (BYPASS, DOUBLE_ACTING, FEEDBACK_AND_TIME, FEEDBACK_ONLY,
-                            HOLD_UNTIL_FEEDBACK, SINGLE_ACTING)
+                            HOLD_UNTIL_FEEDBACK, SENSOR_AND_SWITCHES, SENSOR_ONLY, SINGLE_ACTING)
 from simulator import ActuatorSetup, Simulator
 
 WEB_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -40,6 +40,14 @@ DEMO_ACTUATORS = [
     ActuatorSetup("Damper (no feedback)", travel_time_ms=1000,
                   acting_type=DOUBLE_ACTING, feedback_count=0, feedback_mode=BYPASS,
                   solenoid_on_time_ms=1000),
+    ActuatorSetup("Process valve (4-20 mA sensor)", travel_time_ms=2500,
+                  sensor={"feedback_source": SENSOR_ONLY},
+                  acting_type=DOUBLE_ACTING, feedback_count=3, feedback_mode=FEEDBACK_ONLY,
+                  solenoid_mode=HOLD_UNTIL_FEEDBACK, feedback_delay_ms=4000),
+    ActuatorSetup("Press (sensor + switches)", travel_time_ms=1500, medium=0,
+                  sensor={"feedback_source": SENSOR_AND_SWITCHES},
+                  acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDBACK_ONLY,
+                  solenoid_mode=HOLD_UNTIL_FEEDBACK, feedback_delay_ms=2500),
 ]
 
 

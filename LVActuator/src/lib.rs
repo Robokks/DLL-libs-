@@ -12,6 +12,7 @@
 //! | `timer`    | Roll-over safe millisecond timer                     |
 //! | `actuator` | State machine of one actuator                        |
 //! | `engine`   | All actuators, executed with one call                |
+//! | `sensor`   | Analog position sensor (scaling, signals, faults)    |
 //! | `ffi`      | C functions exported to LabVIEW (only unsafe code)   |
 //! | `error`    | Error codes                                          |
 
@@ -20,5 +21,6 @@ pub mod config;
 pub mod engine;
 pub mod error;
 pub mod ffi;
+pub mod sensor;
 pub mod timer;
 pub mod types;

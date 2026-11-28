@@ -15,7 +15,8 @@ import os
 import sys
 
 from lvactuator_dll import (DISENGAGE, DOUBLE_ACTING, ENGAGE, FEEDBACK_AND_TIME, FEEDBACK_ONLY,
-                            HOLD_UNTIL_FEEDBACK, MID, SINGLE_ACTING, describe_fault)
+                            HOLD_UNTIL_FEEDBACK, MID, SENSOR_AND_SWITCHES, SENSOR_ONLY,
+                            SINGLE_ACTING)
 from simulator import ActuatorSetup, Simulator
 
 WEB_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -70,6 +71,7 @@ class Scenario:
                 "passed": all(result["passed"] for result in results),
                 "rows": [[row[0] - start_ms] + row[1:] for row in sim.history[0]],
                 "show_mid": self.setup.config.feedback_count == 3,
+                "show_sensor": self.setup.sensor is not None,
                 "events": [{"time_ms": e["time_ms"] - start_ms, "text": e["text"]} for e in sim.events],
             }
         finally:
@@ -77,8 +79,11 @@ class Scenario:
 
 
 def summary(state):
-    return (f"position {state['position']}, task over {state['task_over']}, "
+    text = (f"position {state['position']}, task over {state['task_over']}, "
             f"fault {state['fault_id']}, engage {state['engage']}, disengage {state['disengage']}")
+    if state["has_sensor"]:
+        text += f", actual {state['actual_position']} %, sensor fault {state['sensor_fault']}"
+    return text
 
 
 def command(value):
@@ -201,6 +206,64 @@ def build_scenarios():
         .expect(3000, "Still ON", lambda s: s["engage"] == 1)
         .expect(3400, "Max ON time (fault 7), solenoid OFF", lambda s: s["fault_id"] == 7 and not s["engage"]))
 
+    # -- Position sensor (SPEC.md section 15) ---------------------------------
+
+    def sensor_valve(**sensor):
+        values = {"feedback_source": SENSOR_ONLY}
+        values.update(sensor)
+        return ActuatorSetup("Sensor valve", travel_time_ms=2000, sensor=values,
+                             acting_type=DOUBLE_ACTING, feedback_count=3,
+                             feedback_mode=FEEDBACK_ONLY, solenoid_mode=HOLD_UNTIL_FEEDBACK,
+                             feedback_delay_ms=3000)
+
+    scenarios.append(
+        Scenario("Position sensor: engage and mid",
+                 "4-20 mA sensor only, no limit switches. Signals derived from the position.",
+                 sensor_valve(), 5000)
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(1200, "Moving, actual position about 50 %",
+                lambda s: s["position"] == "Moving" and 40 <= s["actual_position"] <= 60)
+        .expect(1200, "Speed about 50 %/s", lambda s: 40 <= s["speed"] <= 60)
+        .expect(2400, "Engaged (sensor ≥ 98 %)", lambda s: s["position"] == "Engaged" and s["task_over"])
+        .at(2600, "Command Mid", command(MID))
+        .expect(3400, "Disengage solenoid drives back", lambda s: s["disengage"] == 1)
+        .expect(4000, "At mid (50 ± 3 %)", lambda s: s["position"] == "Mid" and not s["disengage"])
+        .expect(4000, "No sensor fault", lambda s: s["sensor_fault"] == 0))
+
+    scenarios.append(
+        Scenario("Sensor wire broken", "Sensor drops to 0 mA: out of range after 200 ms.",
+                 sensor_valve(), 2500)
+        .at(200, "Command Engage", command(ENGAGE))
+        .at(800, "Plant fault: sensor wire broken", plant_fault("sensor_broken"))
+        .expect(950, "Not yet (200 ms delay)", lambda s: s["sensor_fault"] == 0)
+        .expect(1100, "Sensor fault 1, solenoid OFF",
+                lambda s: s["sensor_fault"] == 1 and not s["engage"]))
+
+    scenarios.append(
+        Scenario("Jam detected by the sensor",
+                 "Jammed actuator: no movement after 500 ms, long before the 3000 ms timeout.",
+                 sensor_valve(), 4000)
+        .at(100, "Plant fault: jammed", plant_fault("jam"))
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(600, "No fault yet", lambda s: s["sensor_fault"] == 0)
+        .expect(800, "No movement (sensor fault 2), solenoid OFF",
+                lambda s: s["sensor_fault"] == 2 and not s["engage"])
+        .expect(3500, "No engage timeout fault", lambda s: s["fault_id"] == 0))
+
+    scenarios.append(
+        Scenario("Switch / sensor disagreement",
+                 "Sensor + switches: engaged switch fails, the sensor shows 100 %.",
+                 ActuatorSetup("Press", travel_time_ms=1500,
+                               sensor={"feedback_source": SENSOR_AND_SWITCHES},
+                               acting_type=DOUBLE_ACTING, feedback_count=2,
+                               feedback_mode=FEEDBACK_ONLY, solenoid_mode=HOLD_UNTIL_FEEDBACK,
+                               feedback_delay_ms=2500), 3000)
+        .at(100, "Plant fault: engaged switch stuck OFF", plant_fault("stuck_engaged", 0))
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(1750, "Sensor at the end, switch OFF: no fault yet",
+                lambda s: s["actual_position"] >= 98 and s["sensor_fault"] == 0)
+        .expect(2100, "Disagreement (sensor fault 3)", lambda s: s["sensor_fault"] == 3))
+
     return scenarios
 
 
@@ -235,7 +298,8 @@ def build_report(results):
   <table class="checks">{rows}</table>
 </section>""")
 
-    data = json.dumps([{"rows": r["rows"], "show_mid": r["show_mid"]} for r in results],
+    data = json.dumps([{"rows": r["rows"], "show_mid": r["show_mid"],
+                        "show_sensor": r["show_sensor"]} for r in results],
                       separators=(",", ":"))
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -253,7 +317,7 @@ const SCENARIOS = {data};
 function drawAll() {{
   document.querySelectorAll(".timing-host").forEach((host) => {{
     const scenario = SCENARIOS[Number(host.dataset.index)];
-    drawTiming(host, scenario.rows, {{ showMid: scenario.show_mid }});
+    drawTiming(host, scenario.rows, {{ showMid: scenario.show_mid, showSensor: scenario.show_sensor }});
   }});
 }}
 drawAll();

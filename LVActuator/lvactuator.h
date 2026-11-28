@@ -51,6 +51,15 @@ extern "C" {
 #define LVA_FAULT_MAX_ON_TIME       7
 #define LVA_FAULT_INTERLOCK         8
 
+/* ---------- Position sensor (SPEC.md section 15) ---------- */
+#define LVA_SOURCE_SWITCHES            0
+#define LVA_SOURCE_SENSOR              1
+#define LVA_SOURCE_SENSOR_AND_SWITCHES 2   /* switches drive the logic */
+
+#define LVA_SENSOR_FAULT_OUT_OF_RANGE  1   /* SensorFault[] codes */
+#define LVA_SENSOR_FAULT_NO_MOVEMENT   2
+#define LVA_SENSOR_FAULT_DISAGREEMENT  3
+
 /* ---------- Configuration ---------- */
 
 /* Settings for one command. Index in commands[]: 0 disengage, 1 engage, 2 mid. */
@@ -73,6 +82,24 @@ typedef struct {
     uint32_t interlock_latch;     /* 1 = interlock trip latched as fault 8 */
     LvaCommandSettings commands[3];
 } LvaActuatorConfig;
+
+/* Position sensor settings (LabVIEW: SGL for float, U32 for the others). */
+typedef struct {
+    uint32_t feedback_source;          /* LVA_SOURCE_*                        */
+    float    raw_at_disengaged;        /* raw mA / V at 0 % stroke            */
+    float    raw_at_engaged;           /* raw mA / V at 100 % stroke          */
+    float    disengaged_limit_pct;     /* e.g. 2                              */
+    float    engaged_limit_pct;        /* e.g. 98                             */
+    float    mid_center_pct;           /* e.g. 50 (3-position only)           */
+    float    mid_window_pct;           /* e.g. 3                              */
+    float    range_low_pct;            /* e.g. -5, below = out of range       */
+    float    range_high_pct;           /* e.g. 105, above = out of range      */
+    uint32_t out_of_range_delay_ms;    /* e.g. 200                            */
+    float    no_movement_distance_pct; /* e.g. 2                              */
+    uint32_t no_movement_time_ms;      /* e.g. 500, 0 = check disabled        */
+    uint32_t disagreement_delay_ms;    /* e.g. 300 (source 2 only)            */
+    uint32_t sensor_fault_enable;      /* bit 0 range, 1 movement, 2 disagree */
+} LvaSensorConfig;
 
 /* Status as of the last LVA_Execute. */
 typedef struct {
@@ -108,6 +135,27 @@ int32_t LVA_Execute(
     uint32_t *solenoid_timer_ms, uint32_t *feedback_timer_ms,
     uint8_t *position, uint32_t *travel_time_ms, uint32_t *cycle_count,
     uint16_t *fault_id, uint8_t *command_error,
+    uint16_t *first_out_fault_id);
+
+/* Position sensor functions (SPEC.md section 15). LVA_ExecuteSensor works for
+   all actuators; actuators without sensor ignore position_raw. */
+int32_t LVA_ConfigureSensor(int32_t id, const LvaActuatorConfig *config,
+                            const LvaSensorConfig *sensor);
+
+int32_t LVA_ExecuteSensor(
+    uint32_t time_ms, uint8_t system_health, int32_t count,
+    /* inputs */
+    const int8_t *command,
+    const uint8_t *engaged_feedback, const uint8_t *disengaged_feedback,
+    const uint8_t *mid_feedback, const uint8_t *fault_reset,
+    const uint8_t *interlock, const uint8_t *permissive,
+    const float *position_raw,
+    /* outputs */
+    uint8_t *engage, uint8_t *disengage, uint8_t *task_over,
+    uint32_t *solenoid_timer_ms, uint32_t *feedback_timer_ms,
+    uint8_t *position, uint32_t *travel_time_ms, uint32_t *cycle_count,
+    uint16_t *fault_id, uint8_t *command_error,
+    float *actual_position_pct, float *speed_pct_per_s, uint8_t *sensor_fault,
     uint16_t *first_out_fault_id);
 
 int32_t LVA_Reset(int32_t id);

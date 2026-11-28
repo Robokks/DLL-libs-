@@ -2,13 +2,14 @@
  * Timing diagram renderer (SVG), shared by the live dashboard and the report.
  *
  * rows: [[time_ms, command, engage, disengage, fb_dis, fb_eng, fb_mid,
- *         task_over, fault_id, stroke], ...]   (see simulator.py SIGNALS)
+ *         task_over, fault_id, stroke, sensor_fault], ...]   (see simulator.py SIGNALS)
  */
 (function () {
   "use strict";
 
   const COLUMN = { time: 0, command: 1, engage: 2, disengage: 3, fbDis: 4, fbEng: 5,
-                   fbMid: 6, taskOver: 7, fault: 8, stroke: 9 };
+                   fbMid: 6, taskOver: 7, fault: 8, stroke: 9, sensorFault: 10 };
+  const SENSOR_FAULT_TEXT = { 1: "Out of range", 2: "No movement", 3: "Disagreement" };
   const COMMAND_TEXT = { "-1": "No activity", "0": "Disengage", "1": "Engage", "2": "Mid" };
 
   const LEFT = 132, RIGHT = 12, TOP = 8, LANE = 26, DIGITAL_HIGH = 15, ANALOG = 70;
@@ -43,7 +44,7 @@
 
   /**
    * Draws the diagram into `container`.
-   * options: { showMid: bool, windowMs: number|null (last N ms only) }
+   * options: { showMid: bool, showSensor: bool, windowMs: number|null (last N ms only) }
    */
   function drawTiming(container, allRows, options) {
     options = options || {};
@@ -74,7 +75,8 @@
     const commandY = TOP;
     const laneTop = commandY + LANE + 6;
     const faultY = laneTop + lanes.length * LANE;
-    const analogTop = faultY + LANE + 8;
+    const sensorFaultY = faultY + LANE;
+    const analogTop = (options.showSensor ? sensorFaultY + LANE : sensorFaultY) + 8;
     const axisY = analogTop + ANALOG + 6;
     const height = axisY + 22;
 
@@ -106,6 +108,17 @@
       const x1 = x(seg.start), x2 = Math.max(x(seg.end), x1 + 2);
       parts.push(`<rect class="fault-band" x="${x1}" y="${faultY}" width="${x2 - x1}" height="${LANE - 6}" rx="3"/>`);
       parts.push(`<text class="fault-text" x="${x1 + 5}" y="${faultY + 14}">${escapeText(seg.value)}</text>`);
+    }
+
+    // Sensor fault band
+    if (options.showSensor) {
+      parts.push(`<text class="lane-label" x="${LEFT - 8}" y="${sensorFaultY + 15}">Sensor fault</text>`);
+      for (const seg of segments(rows, COLUMN.sensorFault)) {
+        if (!seg.value) continue;
+        const x1 = x(seg.start), x2 = Math.max(x(seg.end), x1 + 2);
+        parts.push(`<rect class="fault-band" x="${x1}" y="${sensorFaultY}" width="${x2 - x1}" height="${LANE - 6}" rx="3"/>`);
+        parts.push(`<text class="fault-text" x="${x1 + 5}" y="${sensorFaultY + 14}">${SENSOR_FAULT_TEXT[seg.value] || seg.value}</text>`);
+      }
     }
 
     // Stroke (analog)

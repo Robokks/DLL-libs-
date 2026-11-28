@@ -11,24 +11,30 @@ Used by `server.py` (live dashboard) and `run_scenarios.py` (HTML report).
 
 from collections import deque
 
-from lvactuator_dll import (COMMAND_NAMES, ERROR_NAMES, POSITION_NAMES, LVActuatorDll,
-                            describe_fault, make_config)
+from lvactuator_dll import (COMMAND_NAMES, ERROR_NAMES, POSITION_NAMES, SENSOR_FAULT_NAMES,
+                            LVActuatorDll, describe_fault, make_config, make_sensor_config)
 from plant import ActuatorPlant, apply_fault
 
 # Signals recorded every cycle (order used by timing.js).
 SIGNALS = ["command", "engage", "disengage", "fb_disengaged", "fb_engaged", "fb_mid",
-           "task_over", "fault_id", "stroke"]
+           "task_over", "fault_id", "stroke", "sensor_fault"]
+
+SOURCE_NAMES = {0: "Limit switches", 1: "Position sensor", 2: "Sensor + switches"}
 
 
 class ActuatorSetup:
-    """Description of one simulated actuator: DLL configuration + plant."""
+    """Description of one simulated actuator: DLL configuration + plant.
 
-    def __init__(self, name, travel_time_ms=1000, start_percent=0.0, **config):
+    sensor: None (limit switches only) or a dict of `make_sensor_config` values.
+    """
+
+    def __init__(self, name, travel_time_ms=1000, start_percent=0.0, sensor=None, **config):
         self.name = name
         self.travel_time_ms = travel_time_ms
         self.start_percent = start_percent
         self.config_values = config
         self.config = make_config(**config)
+        self.sensor = make_sensor_config(**sensor) if sensor is not None else None
 
 
 class Simulator:
@@ -42,18 +48,26 @@ class Simulator:
         self.dll = LVActuatorDll(len(setups), library_path)
         self.plants = []
         for actuator_id, setup in enumerate(setups):
-            self.dll.configure(actuator_id, setup.config)
+            if setup.sensor is None:
+                self.dll.configure(actuator_id, setup.config)
+                raw_range = (4.0, 20.0)
+            else:
+                self.dll.configure_sensor(actuator_id, setup.config, setup.sensor)
+                raw_range = (setup.sensor.raw_at_disengaged, setup.sensor.raw_at_engaged)
             self.plants.append(ActuatorPlant(
                 double_acting=bool(setup.config.acting_type),
                 travel_time_ms=setup.travel_time_ms,
                 feedback_count=setup.config.feedback_count,
                 start_percent=setup.start_percent,
+                sensor_raw_range=raw_range,
+                seed=actuator_id + 1,
             ))
 
         # One history per actuator: deque of [time_ms, *SIGNALS].
         self.history = [deque(maxlen=history_cycles) for _ in setups]
         self.events = deque(maxlen=200)
         self._last_fault = [0] * len(setups)
+        self._last_sensor_fault = [0] * len(setups)
         self._write_feedback()
         self.step()  # start-up cycle: the DLL reads the initial positions
 
@@ -79,6 +93,7 @@ class Simulator:
             self.dll.disengaged_feedback[actuator_id] = int(feedback["disengaged"])
             self.dll.engaged_feedback[actuator_id] = int(feedback["engaged"])
             self.dll.mid_feedback[actuator_id] = int(feedback["mid"])
+            self.dll.position_raw[actuator_id] = plant.sensor_raw()
 
     def _record(self):
         dll = self.dll
@@ -89,11 +104,18 @@ class Simulator:
                 dll.disengage[actuator_id], dll.disengaged_feedback[actuator_id],
                 dll.engaged_feedback[actuator_id], dll.mid_feedback[actuator_id],
                 dll.task_over[actuator_id], fault_id, round(plant.position_percent, 1),
+                dll.sensor_fault[actuator_id],
             ])
             if fault_id != self._last_fault[actuator_id]:
                 if fault_id:
                     self.log(f"FAULT {fault_id}: {describe_fault(fault_id)}")
                 self._last_fault[actuator_id] = fault_id
+            sensor_fault = dll.sensor_fault[actuator_id]
+            if sensor_fault != self._last_sensor_fault[actuator_id]:
+                if sensor_fault:
+                    self.log(f"SENSOR FAULT {sensor_fault}: {self.setups[actuator_id].name}: "
+                             f"{SENSOR_FAULT_NAMES[sensor_fault]}")
+                self._last_sensor_fault[actuator_id] = sensor_fault
 
     def log(self, text):
         self.events.append({"time_ms": self.now_ms, "text": text})
@@ -154,9 +176,18 @@ class Simulator:
             "interlock": dll.interlock[actuator_id],
             "permissive": dll.permissive[actuator_id],
             "stroke": round(plant.position_percent, 1),
+            "has_sensor": setup.sensor is not None,
+            "feedback_source": SOURCE_NAMES[setup.sensor.feedback_source if setup.sensor else 0],
+            "sensor_raw": round(dll.position_raw[actuator_id], 2),
+            "actual_position": round(dll.actual_position[actuator_id], 1),
+            "speed": round(dll.speed[actuator_id], 1),
+            "sensor_fault": dll.sensor_fault[actuator_id],
+            "sensor_fault_text": SENSOR_FAULT_NAMES[dll.sensor_fault[actuator_id]],
             "plant_faults": {
                 "jammed": plant.jammed, "slow_factor": plant.slow_factor,
                 "stuck": plant.stuck_switches, "broken_solenoid": plant.broken_solenoid,
+                "sensor_broken": plant.sensor_broken,
+                "sensor_stuck": plant.sensor_stuck_at is not None,
             },
         }
 

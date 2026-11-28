@@ -33,6 +33,16 @@ class ActuatorConfig(C.Structure):
         "fault_type_enable", "interlock_latch")] + [("commands", CommandSettings * 3)]
 
 
+class SensorConfig(C.Structure):
+    _fields_ = [("feedback_source", C.c_uint32), ("raw_at_disengaged", C.c_float),
+                ("raw_at_engaged", C.c_float), ("disengaged_limit_pct", C.c_float),
+                ("engaged_limit_pct", C.c_float), ("mid_center_pct", C.c_float),
+                ("mid_window_pct", C.c_float), ("range_low_pct", C.c_float),
+                ("range_high_pct", C.c_float), ("out_of_range_delay_ms", C.c_uint32),
+                ("no_movement_distance_pct", C.c_float), ("no_movement_time_ms", C.c_uint32),
+                ("disagreement_delay_ms", C.c_uint32), ("sensor_fault_enable", C.c_uint32)]
+
+
 class Status(C.Structure):
     _fields_ = [("last_command", C.c_int32)] + [(name, C.c_uint32) for name in (
         "position", "task_over", "engage", "disengage", "solenoid_timer_ms",
@@ -47,6 +57,7 @@ def declare(name, *argument_types):
 
 
 U8P, U16P, U32P = C.POINTER(C.c_uint8), C.POINTER(C.c_uint16), C.POINTER(C.c_uint32)
+F32P = C.POINTER(C.c_float)
 
 init = declare("LVA_Init", C.c_int32)
 close = declare("LVA_Close")
@@ -54,6 +65,12 @@ configure = declare("LVA_Configure", C.c_int32, C.POINTER(ActuatorConfig))
 execute = declare("LVA_Execute", C.c_uint32, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
                   U8P, U8P, U8P, U8P, U8P, U8P,
                   U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P, U16P)
+configure_sensor = declare("LVA_ConfigureSensor", C.c_int32, C.POINTER(ActuatorConfig),
+                           C.POINTER(SensorConfig))
+execute_sensor = declare("LVA_ExecuteSensor", C.c_uint32, C.c_uint8, C.c_int32,
+                         C.POINTER(C.c_int8), U8P, U8P, U8P, U8P, U8P, U8P, F32P,
+                         U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P,
+                         F32P, F32P, U8P, U16P)
 reset = declare("LVA_Reset", C.c_int32)
 reset_all = declare("LVA_ResetAll")
 get_status = declare("LVA_GetStatus", C.c_int32, C.POINTER(Status))
@@ -94,6 +111,10 @@ class Arrays:
         self.fault_id = (C.c_uint16 * count)()
         self.command_error = (C.c_uint8 * count)()
         self.first_out = C.c_uint16()
+        self.position_raw = (C.c_float * count)(*([4.0] * count))
+        self.actual_position = (C.c_float * count)()
+        self.speed = (C.c_float * count)()
+        self.sensor_fault = (C.c_uint8 * count)()
 
     def run(self, time_ms, count=None, healthy=1):
         return execute(time_ms, healthy, self.count if count is None else count,
@@ -102,6 +123,16 @@ class Arrays:
                        self.task_over, self.solenoid_timer, self.feedback_timer, self.position,
                        self.travel_time, self.cycle_count, self.fault_id, self.command_error,
                        C.byref(self.first_out))
+
+    def run_sensor(self, time_ms):
+        return execute_sensor(time_ms, 1, self.count,
+                              self.command, self.engaged, self.disengaged, self.mid, self.reset,
+                              self.interlock, self.permissive, self.position_raw,
+                              self.engage, self.disengage, self.task_over, self.solenoid_timer,
+                              self.feedback_timer, self.position, self.travel_time,
+                              self.cycle_count, self.fault_id, self.command_error,
+                              self.actual_position, self.speed, self.sensor_fault,
+                              C.byref(self.first_out))
 
 
 class ApiTests(unittest.TestCase):
@@ -112,11 +143,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(C.sizeof(CommandSettings), 28)
         self.assertEqual(C.sizeof(ActuatorConfig), 6 * 4 + 3 * 28)
         self.assertEqual(C.sizeof(Status), 11 * 4)
+        self.assertEqual(C.sizeof(SensorConfig), 14 * 4)
 
     def test_version(self):
         major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
         self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
-        self.assertEqual((major.value, minor.value, patch.value), (1, 0, 0))
+        self.assertEqual((major.value, minor.value, patch.value), (1, 1, 0))
         self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
 
     def test_not_initialized(self):
@@ -186,6 +218,45 @@ class ApiTests(unittest.TestCase):
         arrays = Arrays(1)
         arrays.permissive = None
         self.assertEqual(arrays.run(0), NULL_POINTER)
+
+
+    def test_position_sensor(self):
+        self.assertEqual(init(2), OK)
+        sensor = SensorConfig(feedback_source=1, raw_at_disengaged=4.0, raw_at_engaged=20.0,
+                              disengaged_limit_pct=2.0, engaged_limit_pct=98.0,
+                              mid_center_pct=50.0, mid_window_pct=3.0, range_low_pct=-5.0,
+                              range_high_pct=105.0, out_of_range_delay_ms=200,
+                              no_movement_distance_pct=2.0, no_movement_time_ms=500,
+                              disagreement_delay_ms=300, sensor_fault_enable=7)
+        config = double_acting_config()
+        self.assertEqual(configure_sensor(1, C.byref(config), C.byref(sensor)), OK)
+        self.assertEqual(configure(0, C.byref(config)), OK)
+        self.assertEqual(configure_sensor(0, C.byref(config), None), NULL_POINTER)
+
+        arrays = Arrays(2)
+        arrays.disengaged[1] = 0           # switches ignored: sensor only
+        self.assertEqual(arrays.run_sensor(0), OK)
+        self.assertEqual(arrays.position[1], POSITION_DISENGAGED)
+
+        arrays.command[1] = ENGAGE
+        arrays.run_sensor(10)
+        arrays.position_raw[1] = 12.0      # 50 %
+        arrays.run_sensor(20)
+        self.assertAlmostEqual(arrays.actual_position[1], 50.0, places=3)
+        arrays.position_raw[1] = 20.0      # 100 %
+        arrays.run_sensor(30)
+        self.assertEqual(arrays.position[1], POSITION_ENGAGED)
+        self.assertGreater(arrays.speed[1], 0.0)
+
+        arrays.position_raw[1] = 0.0       # broken wire
+        arrays.run_sensor(40)
+        arrays.run_sensor(300)
+        self.assertEqual(arrays.sensor_fault[1], 1)
+        self.assertEqual(arrays.sensor_fault[0], 0)
+        self.assertEqual(arrays.actual_position[0], 0.0)
+
+        sensor.raw_at_engaged = 4.0
+        self.assertEqual(configure_sensor(1, C.byref(config), C.byref(sensor)), INVALID_CONFIG)
 
 
 if __name__ == "__main__":

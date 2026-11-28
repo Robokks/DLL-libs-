@@ -12,8 +12,9 @@ use std::slice;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::config::LvaActuatorConfig;
-use crate::engine::{Engine, ExecuteInputs, ExecuteOutputs};
+use crate::engine::{Engine, ExecuteInputs, ExecuteOutputs, SensorOutputs};
 use crate::error::{to_code, ErrorCode};
+use crate::sensor::LvaSensorConfig;
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 
@@ -126,6 +127,116 @@ pub unsafe extern "C" fn LVA_Configure(id: i32, config: *const LvaActuatorConfig
     })
 }
 
+/// Configures one actuator with a position sensor (SPEC.md section 15).
+///
+/// # Safety
+/// `config` and `sensor` must point to valid structures.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_ConfigureSensor(
+    id: i32,
+    config: *const LvaActuatorConfig,
+    sensor: *const LvaSensorConfig,
+) -> i32 {
+    with_engine(|engine| {
+        let config = config.as_ref().ok_or(ErrorCode::NullPointer)?;
+        let sensor = sensor.as_ref().ok_or(ErrorCode::NullPointer)?;
+        engine.configure_sensor(to_index(id)?, config, sensor)
+    })
+}
+
+/// Pointers shared by `LVA_Execute` and `LVA_ExecuteSensor`.
+struct ExecutePointers {
+    command: *const i8,
+    engaged_feedback: *const u8,
+    disengaged_feedback: *const u8,
+    mid_feedback: *const u8,
+    fault_reset: *const u8,
+    interlock: *const u8,
+    permissive: *const u8,
+    engage: *mut u8,
+    disengage: *mut u8,
+    task_over: *mut u8,
+    solenoid_timer_ms: *mut u32,
+    feedback_timer_ms: *mut u32,
+    position: *mut u8,
+    travel_time_ms: *mut u32,
+    cycle_count: *mut u32,
+    fault_id: *mut u16,
+    command_error: *mut u8,
+    first_out_fault_id: *mut u16,
+}
+
+/// Additional pointers of `LVA_ExecuteSensor`.
+struct SensorPointers {
+    position_raw: *const f32,
+    actual_position_pct: *mut f32,
+    speed_pct_per_s: *mut f32,
+    sensor_fault: *mut u8,
+}
+
+/// Common body of `LVA_Execute` and `LVA_ExecuteSensor`.
+///
+/// # Safety
+/// Every pointer must point to an array of `count` elements of its type.
+unsafe fn execute(
+    time_ms: u32,
+    system_health: u8,
+    count: i32,
+    p: ExecutePointers,
+    sensor: Option<SensorPointers>,
+) -> i32 {
+    with_engine(|engine| {
+        let length = usize::try_from(count).map_err(|_| ErrorCode::ArraySize)?;
+        if length != engine.count() {
+            return Err(ErrorCode::ArraySize);
+        }
+        let first_out = p
+            .first_out_fault_id
+            .as_mut()
+            .ok_or(ErrorCode::NullPointer)?;
+
+        let (position_raw, sensor_outputs) = match sensor {
+            Some(sensor) => (
+                Some(input_array(sensor.position_raw, length)?),
+                Some(SensorOutputs {
+                    actual_position_pct: output_array(sensor.actual_position_pct, length)?,
+                    speed_pct_per_s: output_array(sensor.speed_pct_per_s, length)?,
+                    sensor_fault: output_array(sensor.sensor_fault, length)?,
+                }),
+            ),
+            None => (None, None),
+        };
+
+        let inputs = ExecuteInputs {
+            command: input_array(p.command, length)?,
+            engaged_feedback: input_array(p.engaged_feedback, length)?,
+            disengaged_feedback: input_array(p.disengaged_feedback, length)?,
+            mid_feedback: input_array(p.mid_feedback, length)?,
+            fault_reset: input_array(p.fault_reset, length)?,
+            interlock: input_array(p.interlock, length)?,
+            permissive: input_array(p.permissive, length)?,
+            position_raw,
+        };
+        let mut outputs = ExecuteOutputs {
+            engage: output_array(p.engage, length)?,
+            disengage: output_array(p.disengage, length)?,
+            task_over: output_array(p.task_over, length)?,
+            solenoid_timer_ms: output_array(p.solenoid_timer_ms, length)?,
+            feedback_timer_ms: output_array(p.feedback_timer_ms, length)?,
+            position: output_array(p.position, length)?,
+            travel_time_ms: output_array(p.travel_time_ms, length)?,
+            cycle_count: output_array(p.cycle_count, length)?,
+            fault_id: output_array(p.fault_id, length)?,
+            command_error: output_array(p.command_error, length)?,
+            sensor: sensor_outputs,
+        };
+
+        engine.execute(time_ms, system_health != 0, &inputs, &mut outputs)?;
+        *first_out = engine.first_out_fault_id();
+        Ok(())
+    })
+}
+
 /// Runs one cycle for all actuators. Every array has `count` elements.
 ///
 /// # Safety
@@ -156,39 +267,90 @@ pub unsafe extern "C" fn LVA_Execute(
     command_error: *mut u8,
     first_out_fault_id: *mut u16,
 ) -> i32 {
-    with_engine(|engine| {
-        let length = usize::try_from(count).map_err(|_| ErrorCode::ArraySize)?;
-        if length != engine.count() {
-            return Err(ErrorCode::ArraySize);
-        }
-        let first_out = first_out_fault_id.as_mut().ok_or(ErrorCode::NullPointer)?;
+    let pointers = ExecutePointers {
+        command,
+        engaged_feedback,
+        disengaged_feedback,
+        mid_feedback,
+        fault_reset,
+        interlock,
+        permissive,
+        engage,
+        disengage,
+        task_over,
+        solenoid_timer_ms,
+        feedback_timer_ms,
+        position,
+        travel_time_ms,
+        cycle_count,
+        fault_id,
+        command_error,
+        first_out_fault_id,
+    };
+    execute(time_ms, system_health, count, pointers, None)
+}
 
-        let inputs = ExecuteInputs {
-            command: input_array(command, length)?,
-            engaged_feedback: input_array(engaged_feedback, length)?,
-            disengaged_feedback: input_array(disengaged_feedback, length)?,
-            mid_feedback: input_array(mid_feedback, length)?,
-            fault_reset: input_array(fault_reset, length)?,
-            interlock: input_array(interlock, length)?,
-            permissive: input_array(permissive, length)?,
-        };
-        let mut outputs = ExecuteOutputs {
-            engage: output_array(engage, length)?,
-            disengage: output_array(disengage, length)?,
-            task_over: output_array(task_over, length)?,
-            solenoid_timer_ms: output_array(solenoid_timer_ms, length)?,
-            feedback_timer_ms: output_array(feedback_timer_ms, length)?,
-            position: output_array(position, length)?,
-            travel_time_ms: output_array(travel_time_ms, length)?,
-            cycle_count: output_array(cycle_count, length)?,
-            fault_id: output_array(fault_id, length)?,
-            command_error: output_array(command_error, length)?,
-        };
-
-        engine.execute(time_ms, system_health != 0, &inputs, &mut outputs)?;
-        *first_out = engine.first_out_fault_id();
-        Ok(())
-    })
+/// Same as `LVA_Execute`, plus the position sensor arrays (SPEC.md 15.6).
+///
+/// # Safety
+/// Every pointer must point to an array of `count` elements of its type.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_ExecuteSensor(
+    time_ms: u32,
+    system_health: u8,
+    count: i32,
+    // Inputs
+    command: *const i8,
+    engaged_feedback: *const u8,
+    disengaged_feedback: *const u8,
+    mid_feedback: *const u8,
+    fault_reset: *const u8,
+    interlock: *const u8,
+    permissive: *const u8,
+    position_raw: *const f32,
+    // Outputs
+    engage: *mut u8,
+    disengage: *mut u8,
+    task_over: *mut u8,
+    solenoid_timer_ms: *mut u32,
+    feedback_timer_ms: *mut u32,
+    position: *mut u8,
+    travel_time_ms: *mut u32,
+    cycle_count: *mut u32,
+    fault_id: *mut u16,
+    command_error: *mut u8,
+    actual_position_pct: *mut f32,
+    speed_pct_per_s: *mut f32,
+    sensor_fault: *mut u8,
+    first_out_fault_id: *mut u16,
+) -> i32 {
+    let pointers = ExecutePointers {
+        command,
+        engaged_feedback,
+        disengaged_feedback,
+        mid_feedback,
+        fault_reset,
+        interlock,
+        permissive,
+        engage,
+        disengage,
+        task_over,
+        solenoid_timer_ms,
+        feedback_timer_ms,
+        position,
+        travel_time_ms,
+        cycle_count,
+        fault_id,
+        command_error,
+        first_out_fault_id,
+    };
+    let sensor = SensorPointers {
+        position_raw,
+        actual_position_pct,
+        speed_pct_per_s,
+        sensor_fault,
+    };
+    execute(time_ms, system_health, count, pointers, Some(sensor))
 }
 
 /// Clears the latched fault of one actuator.

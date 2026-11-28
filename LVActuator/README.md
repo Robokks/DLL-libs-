@@ -37,6 +37,7 @@ Use one **Call Library Function Node** per function, calling convention **C**.
 | 1 | `LVA_Init(count)` | Once. `count` = number of actuators (1–256) |
 | 2 | `LVA_Configure(id, config)` | Once per actuator. `config` = cluster matching `LvaActuatorConfig` (all U32), passed by pointer |
 | 3 | `LVA_Execute(...)` | Every loop iteration. All arrays have `count` elements, index = actuator ID |
+| 2 / 3 | `LVA_ConfigureSensor` / `LVA_ExecuteSensor` | Instead of `LVA_Configure` / `LVA_Execute` for actuators with an analog **position sensor** (SPEC.md section 15). `LVA_ExecuteSensor` also works for actuators without a sensor. |
 | – | `LVA_Reset` / `LVA_ResetAll` | Operator fault reset |
 | – | `LVA_GetStatus`, `LVA_SetCycleCount`, `LVA_SetSimulation`, `LVA_GetVersion` | As needed |
 | last | `LVA_Close()` | At shutdown |
@@ -54,6 +55,11 @@ Use one **Call Library Function Node** per function, calling convention **C**.
 | timers, `travel_time_ms`, `cycle_count` | U32 arrays | Array data pointer (pre-allocated) |
 | `fault_id` | U16 array | Array data pointer (pre-allocated) |
 | `first_out_fault_id` | U16 | Pointer to value |
+
+`LVA_ExecuteSensor` adds `position_raw` (SGL array, mA / V) after `permissive`,
+and `actual_position_pct`, `speed_pct_per_s` (SGL arrays) and `sensor_fault`
+(U8 array) after `command_error`. The sensor settings cluster `LvaSensorConfig`
+mixes SGL and U32 fields, all 32-bit.
 
 Every function returns an I32 error code (0 = OK, see `lvactuator.h`).
 
@@ -73,6 +79,7 @@ See [`simulator/README.md`](simulator/README.md).
 | `src/config.rs` | Configuration layout and validation |
 | `src/timer.rs` | Roll-over safe millisecond timer |
 | `src/actuator.rs` | State machine of one actuator (processing order at the top of the file) |
+| `src/sensor.rs` | Position sensor: scaling, derived signals, speed, sensor faults |
 | `src/engine.rs` | All actuators, executed with one call; no allocation per cycle |
 | `src/ffi.rs` | Functions exported to LabVIEW; the only `unsafe` code; panics are caught |
 | `src/error.rs` | Error codes |

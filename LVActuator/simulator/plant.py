@@ -18,10 +18,17 @@ Fault injection (to test the DLL fault handling)
 - slow_factor:       travel takes N times longer (e.g. low pressure)
 - stuck_switches:    a switch forced ON or OFF ("engaged": True / False)
 - broken_solenoid:   a solenoid has no effect ("engage" / "disengage")
+- sensor_broken:     position sensor wire broken (0 mA, out of range)
+- sensor_stuck:      position sensor output frozen at its current value
+
+Position sensor: 4-20 mA by default (4 mA = disengaged, 20 mA = engaged), with
+a small random noise.
 
 This file has no dependencies, so it can also be called from the LabVIEW
 Python Node (see LABVIEW_TESTING.md and the `labview_*` functions below).
 """
+
+import random
 
 END_TOLERANCE = 2.0   # % of stroke: switch window at each end
 MID_WINDOW = 3.0      # % of stroke: mid switch window around 50 %
@@ -29,18 +36,24 @@ MID_WINDOW = 3.0      # % of stroke: mid switch window around 50 %
 
 class ActuatorPlant:
     def __init__(self, double_acting=True, travel_time_ms=1000, feedback_count=2,
-                 start_percent=0.0):
+                 start_percent=0.0, sensor_raw_range=(4.0, 20.0), sensor_noise_pct=0.2,
+                 seed=1):
         self.double_acting = double_acting
         self.travel_time_ms = travel_time_ms
         self.feedback_count = feedback_count
         self.position_percent = start_percent
         # Latching valve direction: +1 to engaged, -1 to disengaged, 0 stopped.
         self.direction = 0
+        self.sensor_raw_range = sensor_raw_range
+        self.sensor_noise_pct = sensor_noise_pct
+        self._random = random.Random(seed)
         # Fault injection
         self.jammed = False
         self.slow_factor = 1.0
         self.stuck_switches = {}
         self.broken_solenoid = None
+        self.sensor_broken = False
+        self.sensor_stuck_at = None   # frozen raw value, or None
 
     # -- one simulation step -----------------------------------------------
 
@@ -87,6 +100,16 @@ class ActuatorPlant:
     def _switch_mid(self):
         return self.feedback_count == 3 and abs(self.position_percent - 50.0) <= MID_WINDOW
 
+    def sensor_raw(self):
+        """Position sensor output in raw units (mA by default)."""
+        if self.sensor_broken:
+            return 0.0
+        if self.sensor_stuck_at is not None:
+            return self.sensor_stuck_at
+        noisy = self.position_percent + self._random.gauss(0.0, self.sensor_noise_pct)
+        low, high = self.sensor_raw_range
+        return low + (high - low) * noisy / 100.0
+
     def feedback(self):
         switches = {
             "disengaged": self.feedback_count > 0 and self._switch_disengaged(),
@@ -129,9 +152,15 @@ def labview_step(dt_ms, engage, disengage):
     return [disengaged, engaged, mid]
 
 
+def labview_sensor_raw():
+    """Position sensor raw values of all plants (DBL array, mA)."""
+    return [plant.sensor_raw() for plant in _labview_plants]
+
+
 def labview_inject_fault(actuator_id, fault, value):
     """fault: 'jam', 'slow', 'stuck_engaged', 'stuck_disengaged', 'stuck_mid',
-    'broken_engage', 'broken_disengage', 'clear'. value: 0/1 or slow factor."""
+    'broken_engage', 'broken_disengage', 'sensor_broken', 'sensor_stuck', 'clear'.
+    value: 0/1 or slow factor."""
     plant = _labview_plants[int(actuator_id)]
     apply_fault(plant, fault, value)
     return 0
@@ -142,6 +171,11 @@ def apply_fault(plant, fault, value=1):
     if fault == "clear":
         plant.jammed, plant.slow_factor = False, 1.0
         plant.stuck_switches, plant.broken_solenoid = {}, None
+        plant.sensor_broken, plant.sensor_stuck_at = False, None
+    elif fault == "sensor_broken":
+        plant.sensor_broken = bool(value)
+    elif fault == "sensor_stuck":
+        plant.sensor_stuck_at = plant.sensor_raw() if value else None
     elif fault == "jam":
         plant.jammed = bool(value)
     elif fault == "slow":

@@ -3,8 +3,8 @@
 //! Order of processing in every cycle (`Actuator::execute`):
 //!
 //!  1. System health FALSE -> stop, all solenoids OFF, nothing else.
-//!  2. Read feedback (real inputs or simulated).
-//!  3. Fault reset (rising edge of the reset input).
+//!  2. Fault reset (rising edge of the reset input).
+//!  3. Read feedback (switches, position sensor or simulated); sensor faults.
 //!  4. Latched fault -> ignore all commands.
 //!  5. Interlock FALSE -> stop, solenoids OFF (optional latched fault).
 //!  6. Start-up / after reset or interlock -> record the command, do not act.
@@ -16,6 +16,7 @@
 
 use crate::config::{ActuatorConfig, CommandSettings};
 use crate::error::ErrorCode;
+use crate::sensor::{ExpectedMotion, SensorConfig, SensorFault, SensorState};
 use crate::timer::Timer;
 use crate::types::{
     ActingType, Command, FaultType, Feedback, FeedbackCount, FeedbackMode, Position, SolenoidMode,
@@ -27,7 +28,7 @@ use crate::types::{
 // ---------------------------------------------------------------------------
 
 /// Inputs of one actuator for one cycle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActuatorInputs {
     /// Raw command: -1, 0, 1 or 2.
     pub command: i8,
@@ -38,6 +39,8 @@ pub struct ActuatorInputs {
     pub interlock_ok: bool,
     /// TRUE = new commands may start.
     pub permissive: bool,
+    /// Raw position sensor value (mA / V); ignored without sensor.
+    pub position_raw: f32,
 }
 
 impl Default for ActuatorInputs {
@@ -48,6 +51,7 @@ impl Default for ActuatorInputs {
             fault_reset: false,
             interlock_ok: true,
             permissive: true,
+            position_raw: 0.0,
         }
     }
 }
@@ -62,7 +66,7 @@ pub struct CycleContext {
 }
 
 /// Outputs of one actuator after one cycle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ActuatorOutputs {
     pub engage: bool,
     pub disengage: bool,
@@ -77,6 +81,12 @@ pub struct ActuatorOutputs {
     /// `ID x 8 + n`, 0 = no fault.
     pub fault_id: u16,
     pub command_error: ErrorCode,
+    /// Position sensor: scaled position in % (0 without sensor).
+    pub actual_position_pct: f32,
+    /// Position sensor: speed in %/s, + towards engaged.
+    pub speed_pct_per_s: f32,
+    /// Position sensor fault code (0 = none, SPEC.md 15.5).
+    pub sensor_fault: u8,
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +207,8 @@ pub struct Actuator {
     position: Position,
     task_over: bool,
     fault: Option<FaultType>,
+    sensor: Option<SensorState>,
+    sensor_fault: Option<SensorFault>,
     travel_time_ms: u32,
     cycle_count: u32,
     simulated: SimulatedFeedback,
@@ -221,6 +233,8 @@ impl Actuator {
             position: Position::Unknown,
             task_over: true,
             fault: None,
+            sensor: None,
+            sensor_fault: None,
             travel_time_ms: 0,
             cycle_count: 0,
             simulated: SimulatedFeedback::default(),
@@ -233,10 +247,11 @@ impl Actuator {
     // -----------------------------------------------------------------------
 
     /// Applies a new configuration and restarts the actuator (cycle count kept).
-    pub fn configure(&mut self, config: ActuatorConfig) {
+    pub fn configure(&mut self, config: ActuatorConfig, sensor: Option<SensorConfig>) {
         let cycle_count = self.cycle_count;
         *self = Actuator::new(self.id);
         self.config = Some(config);
+        self.sensor = sensor.map(SensorState::new);
         self.cycle_count = cycle_count;
     }
 
@@ -261,9 +276,18 @@ impl Actuator {
 
     /// Clears a latched fault. The actuator then waits for a command change.
     pub fn reset_fault(&mut self) {
-        if self.fault.take().is_some() {
+        let had_fault = self.fault.take().is_some();
+        let had_sensor_fault = self.sensor_fault.take().is_some();
+        if had_fault || had_sensor_fault {
             self.waiting_for_command_change = true;
+            if let Some(sensor) = self.sensor.as_mut() {
+                sensor.clear_checks();
+            }
         }
+    }
+
+    fn is_faulted(&self) -> bool {
+        self.fault.is_some() || self.sensor_fault.is_some()
     }
 
     /// Simulation switched on: start from the current known position.
@@ -298,19 +322,19 @@ impl Actuator {
             return self.outputs(now_ms);
         }
 
-        // 2. Feedback.
-        let feedback = self.read_feedback(&config, inputs.feedback, cycle);
-
-        // 3. Fault reset on rising edge.
+        // 2. Fault reset on rising edge.
         if inputs.fault_reset && !self.previous_fault_reset {
             self.reset_fault();
         }
         self.previous_fault_reset = inputs.fault_reset;
 
+        // 3. Feedback (switches, position sensor or simulated).
+        let feedback = self.read_feedback(&config, inputs, cycle);
+
         self.update_position(&config, feedback);
 
         // 4. Latched fault: ignore all commands until reset.
-        if self.fault.is_some() {
+        if self.is_faulted() {
             self.last_command = inputs.command;
             return self.outputs(now_ms);
         }
@@ -351,15 +375,39 @@ impl Actuator {
     fn read_feedback(
         &mut self,
         config: &ActuatorConfig,
-        inputs: Feedback,
+        inputs: &ActuatorInputs,
         cycle: &CycleContext,
     ) -> Feedback {
-        let feedback = if cycle.simulation {
-            self.simulated.update(cycle.now_ms)
-        } else {
-            inputs
+        // DLL simulation mode generates the feedback; sensor checks are skipped.
+        if cycle.simulation {
+            return self
+                .simulated
+                .update(cycle.now_ms)
+                .masked(config.feedback_count);
+        }
+
+        let switches = inputs.feedback.masked(config.feedback_count);
+        let motion = ExpectedMotion {
+            driving_towards: self.driving_towards(),
         };
-        feedback.masked(config.feedback_count)
+        let Some(sensor) = self.sensor.as_mut() else {
+            return switches;
+        };
+
+        let reading = sensor.update(inputs.position_raw, switches, motion, cycle.now_ms);
+        if let Some(fault) = reading.fault {
+            if !self.is_faulted() {
+                self.stop();
+                self.sensor_fault = Some(fault);
+            }
+        }
+        reading.feedback.masked(config.feedback_count)
+    }
+
+    /// Target a solenoid is currently driving towards (for the no-movement check).
+    fn driving_towards(&self) -> Option<Target> {
+        self.drive.active_solenoid()?;
+        self.activity.map(|activity| activity.target)
     }
 
     // -----------------------------------------------------------------------
@@ -589,7 +637,7 @@ impl Actuator {
             self.position_lost_timer = None;
             return;
         };
-        if self.activity.is_some() || self.fault.is_some() {
+        if self.activity.is_some() || self.is_faulted() {
             return;
         }
         let settings = *config.settings(target);
@@ -711,6 +759,13 @@ impl Actuator {
             cycle_count: self.cycle_count,
             fault_id: self.fault.map_or(0, |fault| fault.fault_id(self.id)),
             command_error: self.command_error,
+            actual_position_pct: self
+                .sensor
+                .map(|sensor| sensor.position_pct)
+                .filter(|position| position.is_finite())
+                .unwrap_or(0.0),
+            speed_pct_per_s: self.sensor.map_or(0.0, |sensor| sensor.speed_pct_per_s),
+            sensor_fault: self.sensor_fault.map_or(0, |fault| fault as u8),
         }
     }
 }

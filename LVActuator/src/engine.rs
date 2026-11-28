@@ -6,6 +6,7 @@
 use crate::actuator::{Actuator, ActuatorInputs, ActuatorOutputs, CycleContext};
 use crate::config::{ActuatorConfig, LvaActuatorConfig};
 use crate::error::ErrorCode;
+use crate::sensor::{LvaSensorConfig, SensorConfig};
 use crate::types::Feedback;
 
 /// Maximum number of actuators in one engine.
@@ -21,6 +22,8 @@ pub struct ExecuteInputs<'a> {
     pub fault_reset: &'a [u8],
     pub interlock: &'a [u8],
     pub permissive: &'a [u8],
+    /// Raw position sensor values; `None` when called through `LVA_Execute`.
+    pub position_raw: Option<&'a [f32]>,
 }
 
 impl ExecuteInputs<'_> {
@@ -36,6 +39,7 @@ impl ExecuteInputs<'_> {
             ]
             .iter()
             .all(|array| array.len() == count)
+            && self.position_raw.map_or(true, |array| array.len() == count)
     }
 
     fn for_actuator(&self, index: usize) -> ActuatorInputs {
@@ -49,6 +53,7 @@ impl ExecuteInputs<'_> {
             fault_reset: self.fault_reset[index] != 0,
             interlock_ok: self.interlock[index] != 0,
             permissive: self.permissive[index] != 0,
+            position_raw: self.position_raw.map_or(0.0, |array| array[index]),
         }
     }
 }
@@ -65,6 +70,15 @@ pub struct ExecuteOutputs<'a> {
     pub cycle_count: &'a mut [u32],
     pub fault_id: &'a mut [u16],
     pub command_error: &'a mut [u8],
+    /// Position sensor outputs; `None` when called through `LVA_Execute`.
+    pub sensor: Option<SensorOutputs<'a>>,
+}
+
+/// Additional output arrays of `LVA_ExecuteSensor` (SPEC.md 15.6).
+pub struct SensorOutputs<'a> {
+    pub actual_position_pct: &'a mut [f32],
+    pub speed_pct_per_s: &'a mut [f32],
+    pub sensor_fault: &'a mut [u8],
 }
 
 impl ExecuteOutputs<'_> {
@@ -83,6 +97,11 @@ impl ExecuteOutputs<'_> {
         ]
         .iter()
         .all(|&length| length == count)
+            && self.sensor.as_ref().map_or(true, |sensor| {
+                sensor.actual_position_pct.len() == count
+                    && sensor.speed_pct_per_s.len() == count
+                    && sensor.sensor_fault.len() == count
+            })
     }
 
     fn write(&mut self, index: usize, outputs: &ActuatorOutputs) {
@@ -96,11 +115,16 @@ impl ExecuteOutputs<'_> {
         self.cycle_count[index] = outputs.cycle_count;
         self.fault_id[index] = outputs.fault_id;
         self.command_error[index] = outputs.command_error as u8;
+        if let Some(sensor) = self.sensor.as_mut() {
+            sensor.actual_position_pct[index] = outputs.actual_position_pct;
+            sensor.speed_pct_per_s[index] = outputs.speed_pct_per_s;
+            sensor.sensor_fault[index] = outputs.sensor_fault;
+        }
     }
 }
 
 /// Status of one actuator as of the last `execute` call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActuatorStatus {
     pub last_command: i8,
     pub outputs: ActuatorOutputs,
@@ -132,10 +156,34 @@ impl Engine {
         self.actuators.len()
     }
 
+    /// Configures an actuator without position sensor (removes any sensor).
     pub fn configure(&mut self, id: usize, raw: &LvaActuatorConfig) -> Result<(), ErrorCode> {
+        self.configure_with_sensor(id, raw, None)
+    }
+
+    /// Configures an actuator with position sensor settings (SPEC.md 15).
+    pub fn configure_sensor(
+        &mut self,
+        id: usize,
+        raw: &LvaActuatorConfig,
+        sensor: &LvaSensorConfig,
+    ) -> Result<(), ErrorCode> {
+        self.configure_with_sensor(id, raw, Some(sensor))
+    }
+
+    fn configure_with_sensor(
+        &mut self,
+        id: usize,
+        raw: &LvaActuatorConfig,
+        sensor: Option<&LvaSensorConfig>,
+    ) -> Result<(), ErrorCode> {
         let config = ActuatorConfig::from_raw(raw)?;
+        let sensor = match sensor {
+            Some(sensor) => SensorConfig::from_raw(sensor, config.feedback_count)?,
+            None => None,
+        };
         let actuator = self.actuators.get_mut(id).ok_or(ErrorCode::InvalidId)?;
-        actuator.configure(config);
+        actuator.configure(config, sensor);
         if self.simulation {
             actuator.start_simulation();
         }

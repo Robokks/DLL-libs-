@@ -4,8 +4,9 @@
 //! reads like a timing diagram: set inputs, advance time, check outputs.
 
 use lvactuator::config::{LvaActuatorConfig, LvaCommandSettings};
-use lvactuator::engine::{Engine, ExecuteInputs, ExecuteOutputs};
+use lvactuator::engine::{Engine, ExecuteInputs, ExecuteOutputs, SensorOutputs};
 use lvactuator::error::ErrorCode;
+use lvactuator::sensor::LvaSensorConfig;
 use lvactuator::types::Position;
 
 // ---------------------------------------------------------------------------
@@ -74,6 +75,7 @@ struct Rig {
     reset: Vec<u8>,
     interlock: Vec<u8>,
     permissive: Vec<u8>,
+    position_raw: Vec<f32>,
     // Outputs
     engage: Vec<u8>,
     disengage: Vec<u8>,
@@ -85,6 +87,9 @@ struct Rig {
     cycle_count: Vec<u32>,
     fault_id: Vec<u16>,
     command_error: Vec<u8>,
+    actual_position: Vec<f32>,
+    speed: Vec<f32>,
+    sensor_fault: Vec<u8>,
 }
 
 impl Rig {
@@ -106,6 +111,7 @@ impl Rig {
             reset: vec![0; count],
             interlock: vec![1; count],
             permissive: vec![1; count],
+            position_raw: vec![SENSOR_RAW_DISENGAGED; count],
             engage: vec![0; count],
             disengage: vec![0; count],
             task_over: vec![0; count],
@@ -116,6 +122,9 @@ impl Rig {
             cycle_count: vec![0; count],
             fault_id: vec![0; count],
             command_error: vec![0; count],
+            actual_position: vec![0.0; count],
+            speed: vec![0.0; count],
+            sensor_fault: vec![0; count],
         };
         rig.run();
         rig
@@ -135,6 +144,7 @@ impl Rig {
             fault_reset: &self.reset,
             interlock: &self.interlock,
             permissive: &self.permissive,
+            position_raw: Some(&self.position_raw),
         };
         let mut outputs = ExecuteOutputs {
             engage: &mut self.engage,
@@ -147,6 +157,11 @@ impl Rig {
             cycle_count: &mut self.cycle_count,
             fault_id: &mut self.fault_id,
             command_error: &mut self.command_error,
+            sensor: Some(SensorOutputs {
+                actual_position_pct: &mut self.actual_position,
+                speed_pct_per_s: &mut self.speed,
+                sensor_fault: &mut self.sensor_fault,
+            }),
         };
         self.engine
             .execute(self.now_ms, self.system_healthy, &inputs, &mut outputs)
@@ -714,4 +729,294 @@ fn api_errors() {
         engine.configure(2, &config(DOUBLE, 2, FEEDBACK_ONLY)),
         Err(ErrorCode::InvalidId)
     );
+}
+
+// ---------------------------------------------------------------------------
+// Position sensor (SPEC.md section 15)
+// ---------------------------------------------------------------------------
+
+const SENSOR_RAW_DISENGAGED: f32 = 4.0; // mA at 0 %
+const SENSOR_RAW_ENGAGED: f32 = 20.0; // mA at 100 %
+
+const SWITCHES_ONLY: u32 = 0;
+const SENSOR_ONLY: u32 = 1;
+const SENSOR_AND_SWITCHES: u32 = 2;
+
+fn sensor_config(source: u32) -> LvaSensorConfig {
+    LvaSensorConfig {
+        feedback_source: source,
+        raw_at_disengaged: SENSOR_RAW_DISENGAGED,
+        raw_at_engaged: SENSOR_RAW_ENGAGED,
+        disengaged_limit_pct: 2.0,
+        engaged_limit_pct: 98.0,
+        mid_center_pct: 50.0,
+        mid_window_pct: 3.0,
+        range_low_pct: -5.0,
+        range_high_pct: 105.0,
+        out_of_range_delay_ms: 200,
+        no_movement_distance_pct: 2.0,
+        no_movement_time_ms: 500,
+        disagreement_delay_ms: 300,
+        sensor_fault_enable: 0b111,
+    }
+}
+
+/// Raw mA for a stroke position in %.
+fn milliamps(percent: f32) -> f32 {
+    SENSOR_RAW_DISENGAGED + (SENSOR_RAW_ENGAGED - SENSOR_RAW_DISENGAGED) * percent / 100.0
+}
+
+impl Rig {
+    fn with_sensor(config: LvaActuatorConfig, sensor: LvaSensorConfig) -> Rig {
+        let mut rig = Rig::single(config);
+        rig.engine.configure_sensor(0, &config, &sensor).unwrap();
+        rig.run();
+        rig
+    }
+
+    /// Sets the sensor to `percent` and switches off all limit switches.
+    fn sensor_at(&mut self, percent: f32) {
+        self.position_raw[0] = milliamps(percent);
+    }
+}
+
+#[test]
+fn sensor_only_engage_completes_at_engaged_limit() {
+    let mut rig = Rig::with_sensor(config(DOUBLE, 2, FEEDBACK_ONLY), sensor_config(SENSOR_ONLY));
+    rig.travelling(0); // switches are ignored with sensor only
+    assert_eq!(rig.position(0), Position::Disengaged as u8);
+    rig.command(0, ENGAGE);
+    for percent in [20.0, 40.0, 60.0, 80.0, 97.0] {
+        rig.sensor_at(percent);
+        rig.advance(100);
+        assert!(!rig.task_over(0));
+    }
+    rig.sensor_at(98.5);
+    rig.advance(100);
+    assert!(rig.task_over(0));
+    assert_eq!(rig.position(0), Position::Engaged as u8);
+    assert!((rig.actual_position[0] - 98.5).abs() < 0.01);
+    assert_eq!(rig.sensor_fault[0], 0);
+}
+
+#[test]
+fn sensor_mid_signal_on_three_position_actuator() {
+    let mut cfg = config(DOUBLE, 3, FEEDBACK_ONLY);
+    cfg.commands[2].solenoid_mode = HOLD;
+    let mut rig = Rig::with_sensor(cfg, sensor_config(SENSOR_ONLY));
+    rig.command(0, MID);
+    assert!(rig.engage_out(0));
+    rig.sensor_at(30.0);
+    rig.advance(300);
+    rig.sensor_at(48.0);
+    rig.advance(300);
+    assert!(!rig.engage_out(0));
+    assert_eq!(rig.position(0), Position::Mid as u8);
+}
+
+#[test]
+fn reversed_sensor_scaling() {
+    let mut sensor = sensor_config(SENSOR_ONLY);
+    sensor.raw_at_disengaged = 10.0; // volts
+    sensor.raw_at_engaged = 0.0;
+    let mut rig = Rig::with_sensor(config(DOUBLE, 2, FEEDBACK_ONLY), sensor);
+    rig.position_raw[0] = 2.5;
+    rig.advance(10);
+    assert!((rig.actual_position[0] - 75.0).abs() < 0.01);
+}
+
+#[test]
+fn speed_is_measured() {
+    let mut rig = Rig::with_sensor(config(DOUBLE, 2, FEEDBACK_ONLY), sensor_config(SENSOR_ONLY));
+    rig.command(0, ENGAGE);
+    for step in 1..=100 {
+        rig.sensor_at(step as f32 * 0.5); // 0.5 % per 10 ms = 50 %/s
+        rig.advance(10);
+    }
+    assert!((rig.speed[0] - 50.0).abs() < 1.0, "speed {}", rig.speed[0]);
+}
+
+#[test]
+fn broken_wire_raises_out_of_range_after_delay() {
+    let mut rig = Rig::with_sensor(config(DOUBLE, 2, FEEDBACK_ONLY), sensor_config(SENSOR_ONLY));
+    rig.position_raw[0] = 0.0; // 0 mA = -25 %
+    rig.advance(10);
+    assert_eq!(rig.position(0), Position::Unknown as u8);
+    assert_eq!(rig.sensor_fault[0], 0);
+    rig.advance(200);
+    assert_eq!(rig.sensor_fault[0], 1);
+    assert_eq!(
+        rig.fault(0),
+        0,
+        "FaultID numbering is not used for sensor faults"
+    );
+
+    rig.command(0, ENGAGE);
+    assert!(!rig.engage_out(0), "commands ignored while sensor faulted");
+
+    rig.sensor_at(0.0);
+    rig.reset[0] = 1;
+    rig.advance(10);
+    assert_eq!(rig.sensor_fault[0], 0);
+}
+
+#[test]
+fn no_movement_detects_jam_before_feedback_timeout() {
+    let mut cfg = config(DOUBLE, 2, FEEDBACK_ONLY);
+    cfg.commands[1].solenoid_mode = HOLD;
+    let mut rig = Rig::with_sensor(cfg, sensor_config(SENSOR_ONLY));
+    rig.command(0, ENGAGE);
+    rig.sensor_at(1.0); // jammed near the start
+    rig.advance(10); // first cycle with the solenoid ON: check starts
+    rig.advance(499);
+    assert_eq!(rig.sensor_fault[0], 0);
+    rig.advance(1);
+    assert_eq!(rig.sensor_fault[0], 2);
+    assert!(!rig.engage_out(0));
+    assert_eq!(
+        rig.fault(0),
+        0,
+        "no engage timeout: detected before the 2000 ms delay"
+    );
+}
+
+#[test]
+fn no_movement_not_raised_when_target_reached() {
+    // Feedback + Time keeps the solenoid ON at the end of stroke: not a jam.
+    let mut rig = Rig::with_sensor(
+        config(DOUBLE, 2, FEEDBACK_AND_TIME),
+        sensor_config(SENSOR_ONLY),
+    );
+    rig.command(0, ENGAGE);
+    rig.sensor_at(50.0);
+    rig.advance(300);
+    rig.sensor_at(100.0);
+    rig.advance(300);
+    rig.advance(1_000);
+    assert_eq!(rig.sensor_fault[0], 0);
+    rig.advance(500);
+    assert!(rig.task_over(0));
+}
+
+#[test]
+fn disagreement_between_switch_and_sensor() {
+    let mut rig = Rig::with_sensor(
+        config(DOUBLE, 2, FEEDBACK_ONLY),
+        sensor_config(SENSOR_AND_SWITCHES),
+    );
+    rig.sensor_at(0.0);
+    rig.at_disengaged(0);
+    rig.advance(10);
+    rig.sensor_at(50.0); // sensor says travelling, switch still says disengaged
+    rig.advance(10); // disagreement seen: timer starts
+    rig.advance(299);
+    assert_eq!(rig.sensor_fault[0], 0);
+    rig.advance(1);
+    assert_eq!(rig.sensor_fault[0], 3);
+}
+
+#[test]
+fn switches_drive_logic_with_sensor_and_switches() {
+    let mut rig = Rig::with_sensor(
+        config(DOUBLE, 2, FEEDBACK_ONLY),
+        sensor_config(SENSOR_AND_SWITCHES),
+    );
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.sensor_at(50.0);
+    rig.advance(100);
+    rig.at_engaged(0);
+    rig.sensor_at(100.0);
+    rig.advance(100);
+    assert!(rig.task_over(0));
+    assert_eq!(rig.sensor_fault[0], 0);
+}
+
+#[test]
+fn sensor_fault_enable_mask() {
+    let mut sensor = sensor_config(SENSOR_ONLY);
+    sensor.sensor_fault_enable = 0b110; // out of range disabled
+    let mut rig = Rig::with_sensor(config(DOUBLE, 2, FEEDBACK_ONLY), sensor);
+    rig.position_raw[0] = 0.0;
+    rig.advance(1_000);
+    assert_eq!(rig.sensor_fault[0], 0);
+    assert_eq!(rig.position(0), Position::Unknown as u8);
+}
+
+#[test]
+fn configure_without_sensor_removes_it() {
+    let cfg = config(DOUBLE, 2, FEEDBACK_ONLY);
+    let mut rig = Rig::with_sensor(cfg, sensor_config(SENSOR_ONLY));
+    rig.sensor_at(40.0);
+    rig.advance(10);
+    assert!(rig.actual_position[0] > 39.0);
+    rig.engine.configure(0, &cfg).unwrap();
+    rig.advance(10);
+    assert_eq!(rig.actual_position[0], 0.0);
+}
+
+#[test]
+fn invalid_sensor_configurations_are_rejected() {
+    let mut engine = Engine::new(1).unwrap();
+    let cfg = config(DOUBLE, 2, FEEDBACK_ONLY);
+    let reject = |engine: &mut Engine, sensor: LvaSensorConfig| {
+        assert_eq!(
+            engine.configure_sensor(0, &cfg, &sensor),
+            Err(ErrorCode::InvalidConfig)
+        );
+    };
+
+    let mut equal_raw = sensor_config(SENSOR_ONLY);
+    equal_raw.raw_at_engaged = equal_raw.raw_at_disengaged;
+    reject(&mut engine, equal_raw);
+
+    let mut limits_crossed = sensor_config(SENSOR_ONLY);
+    limits_crossed.disengaged_limit_pct = 99.0;
+    reject(&mut engine, limits_crossed);
+
+    let mut range = sensor_config(SENSOR_ONLY);
+    range.range_high_pct = 100.0;
+    reject(&mut engine, range);
+
+    let mut source = sensor_config(SENSOR_ONLY);
+    source.feedback_source = 3;
+    reject(&mut engine, source);
+
+    let mut nan = sensor_config(SENSOR_ONLY);
+    nan.mid_window_pct = f32::NAN;
+    reject(&mut engine, nan);
+
+    // Sensor needs at least 2 positions.
+    assert_eq!(
+        engine.configure_sensor(0, &config(DOUBLE, 0, BYPASS), &sensor_config(SENSOR_ONLY)),
+        Err(ErrorCode::InvalidConfig)
+    );
+    // Source 0 = switches only: accepted, sensor ignored.
+    assert_eq!(
+        engine.configure_sensor(0, &cfg, &sensor_config(SWITCHES_ONLY)),
+        Ok(())
+    );
+}
+
+#[test]
+fn derived_signal_has_hysteresis_against_noise() {
+    let mut rig = Rig::with_sensor(config(DOUBLE, 2, FEEDBACK_ONLY), sensor_config(SENSOR_ONLY));
+    rig.engage_completed_with_sensor();
+    for noisy in [97.5, 98.3, 97.2, 98.0, 97.1] {
+        rig.sensor_at(noisy); // within 1 % below the 98 % limit
+        rig.advance(10);
+        assert_eq!(rig.position(0), Position::Engaged as u8, "at {noisy} %");
+    }
+    rig.sensor_at(96.9);
+    rig.advance(10);
+    assert_eq!(rig.position(0), Position::Unknown as u8);
+}
+
+impl Rig {
+    fn engage_completed_with_sensor(&mut self) {
+        self.command(0, ENGAGE);
+        self.sensor_at(100.0);
+        self.advance(10);
+        assert!(self.task_over(0));
+    }
 }

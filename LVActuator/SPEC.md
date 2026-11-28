@@ -1,7 +1,7 @@
 # LVActuator DLL — Specification
 
-**Version:** 1.1 (draft)
-**Status:** Sections 1–14 approved and implemented in DLL version 1.0.0. Section 15 (position sensor) is a draft for review, planned for DLL version 1.1.0. C names of all functions are in `lvactuator.h`.
+**Version:** 1.1
+**Status:** Approved and implemented in DLL version 1.1.0 (section 15 position sensor added in 1.1.0). C names of all functions are in `lvactuator.h`.
 
 ---
 
@@ -367,7 +367,7 @@ CycleCount[] increments by 1 each time an **engage** activity completes. The DLL
 
 With `SetSimulation(TRUE)`, the DLL ignores the feedback input arrays and generates the feedback itself: the commanded feedback becomes TRUE after the Simulated Travel Time for that command and the previous feedback goes FALSE. All other logic (timers, faults, Task Over) works as normal, so LabVIEW code can be tested without hardware. Simulated Travel Time longer than Feedback Delay Time produces a timeout fault, which can be used to test fault handling.
 
-## 15. Position Sensor (draft, DLL 1.1.0)
+## 15. Position Sensor (DLL 1.1.0)
 
 Actuators can have an analog **position sensor** (e.g. 4–20 mA or 0–10 V
 transmitter). It is supported in the **same DLL** through **two additional
@@ -431,6 +431,11 @@ Position % = (Raw - Raw at Disengaged) / (Raw at Engaged - Raw at Disengaged) x 
 | Disengaged | Position ≤ Disengaged Limit |
 | Engaged | Position ≥ Engaged Limit |
 | Mid (3-position only) | \|Position − Mid Center\| ≤ Mid Window |
+
+**Hysteresis:** a derived signal that is TRUE stays TRUE until the position
+leaves its limit by more than **1 %** (e.g. Engaged turns ON at 98 % and OFF
+below 97 %). Without it, sensor noise makes the signal flicker when the
+actuator stops right at a limit (closed-centre valve held until feedback).
 
 While the sensor is out of range, all derived signals are FALSE and
 Position[] shows Unknown. With source 1 the derived signals replace the limit
