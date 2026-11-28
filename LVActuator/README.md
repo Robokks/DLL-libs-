@@ -47,6 +47,14 @@ Use one **Call Library Function Node** per function, calling convention **C**.
 
 Every function returns an I32 error code (0 = OK, see `lvactuator.h`).
 
+## Simulator and HTML dashboard
+
+`simulator/` tests the DLL without hardware: the real DLL drives a physical
+model of each actuator. It has a live HTML dashboard (`python simulator/server.py`),
+automatic scenarios with an HTML timing-diagram report
+(`python simulator/run_scenarios.py`) and a LabVIEW testing guide.
+See [`simulator/README.md`](simulator/README.md).
+
 ## Source structure
 
 | File | Purpose |

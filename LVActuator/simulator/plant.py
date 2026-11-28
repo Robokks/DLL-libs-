@@ -1,0 +1,154 @@
+"""Physical model of a hydraulic / pneumatic actuator ("the plant").
+
+The DLL drives the solenoids; this model moves the piston and produces the
+limit switch feedback, so the DLL can be tested without hardware.
+
+Stroke: 0 % = disengaged, 100 % = engaged, 50 % = mid.
+
+Valve behaviour
+- Single acting: solenoid ON -> moves to engaged; OFF -> spring returns it.
+- Double acting, 2 feedbacks: latching 2-position valve. A solenoid pulse
+  switches the valve; the piston keeps moving to the end after the pulse.
+- Double acting, 3 feedbacks: 3-position closed-centre valve. The piston moves
+  only while a solenoid is ON and stops where it is when both are OFF. Use
+  Solenoid Mode "Hold until feedback" for engage / disengage on these.
+
+Fault injection (to test the DLL fault handling)
+- jammed:            piston does not move
+- slow_factor:       travel takes N times longer (e.g. low pressure)
+- stuck_switches:    a switch forced ON or OFF ("engaged": True / False)
+- broken_solenoid:   a solenoid has no effect ("engage" / "disengage")
+
+This file has no dependencies, so it can also be called from the LabVIEW
+Python Node (see LABVIEW_TESTING.md and the `labview_*` functions below).
+"""
+
+END_TOLERANCE = 2.0   # % of stroke: switch window at each end
+MID_WINDOW = 3.0      # % of stroke: mid switch window around 50 %
+
+
+class ActuatorPlant:
+    def __init__(self, double_acting=True, travel_time_ms=1000, feedback_count=2,
+                 start_percent=0.0):
+        self.double_acting = double_acting
+        self.travel_time_ms = travel_time_ms
+        self.feedback_count = feedback_count
+        self.position_percent = start_percent
+        # Latching valve direction: +1 to engaged, -1 to disengaged, 0 stopped.
+        self.direction = 0
+        # Fault injection
+        self.jammed = False
+        self.slow_factor = 1.0
+        self.stuck_switches = {}
+        self.broken_solenoid = None
+
+    # -- one simulation step -----------------------------------------------
+
+    def step(self, dt_ms, engage_solenoid, disengage_solenoid):
+        """Moves the piston for `dt_ms` and returns the feedback dictionary."""
+        if self.broken_solenoid == "engage":
+            engage_solenoid = False
+        if self.broken_solenoid == "disengage":
+            disengage_solenoid = False
+
+        self._update_direction(engage_solenoid, disengage_solenoid)
+
+        if not self.jammed and self.direction != 0:
+            speed = 100.0 / (self.travel_time_ms * self.slow_factor)  # % per ms
+            self.position_percent += self.direction * speed * dt_ms
+            if self.position_percent >= 100.0 or self.position_percent <= 0.0:
+                self.position_percent = min(100.0, max(0.0, self.position_percent))
+                if self.double_acting:
+                    self.direction = 0
+
+        return self.feedback()
+
+    def _update_direction(self, engage_solenoid, disengage_solenoid):
+        if not self.double_acting:
+            # Spring return: the solenoid decides the direction at every moment.
+            self.direction = 1 if engage_solenoid else -1
+        elif engage_solenoid:
+            self.direction = 1
+        elif disengage_solenoid:
+            self.direction = -1
+        elif self.feedback_count == 3:
+            # Closed-centre valve: no solenoid -> piston stops.
+            self.direction = 0
+        # Latching valve: keeps the last direction until the end of stroke.
+
+    # -- switches -----------------------------------------------------------
+
+    def _switch_disengaged(self):
+        return self.position_percent <= END_TOLERANCE
+
+    def _switch_engaged(self):
+        return self.position_percent >= 100.0 - END_TOLERANCE
+
+    def _switch_mid(self):
+        return self.feedback_count == 3 and abs(self.position_percent - 50.0) <= MID_WINDOW
+
+    def feedback(self):
+        switches = {
+            "disengaged": self.feedback_count > 0 and self._switch_disengaged(),
+            "engaged": self.feedback_count > 0 and self._switch_engaged(),
+            "mid": self._switch_mid(),
+        }
+        switches.update(self.stuck_switches)
+        return switches
+
+
+# ---------------------------------------------------------------------------
+# Functions for the LabVIEW Python Node (numeric arrays in, arrays out)
+# ---------------------------------------------------------------------------
+
+_labview_plants = []
+
+
+def labview_create(count, double_acting, travel_time_ms, feedback_count):
+    """Creates `count` identical plants. Call once. Returns the count."""
+    global _labview_plants
+    _labview_plants = [
+        ActuatorPlant(bool(double_acting), float(travel_time_ms), int(feedback_count))
+        for _ in range(int(count))
+    ]
+    return len(_labview_plants)
+
+
+def labview_step(dt_ms, engage, disengage):
+    """One step for all plants.
+
+    engage, disengage: arrays (one element per actuator, 0/1) from LVA_Execute.
+    Returns [disengaged[], engaged[], mid[]] as 0/1 arrays for LVA_Execute.
+    """
+    disengaged, engaged, mid = [], [], []
+    for plant, engage_on, disengage_on in zip(_labview_plants, engage, disengage):
+        feedback = plant.step(float(dt_ms), bool(engage_on), bool(disengage_on))
+        disengaged.append(int(feedback["disengaged"]))
+        engaged.append(int(feedback["engaged"]))
+        mid.append(int(feedback["mid"]))
+    return [disengaged, engaged, mid]
+
+
+def labview_inject_fault(actuator_id, fault, value):
+    """fault: 'jam', 'slow', 'stuck_engaged', 'stuck_disengaged', 'stuck_mid',
+    'broken_engage', 'broken_disengage', 'clear'. value: 0/1 or slow factor."""
+    plant = _labview_plants[int(actuator_id)]
+    apply_fault(plant, fault, value)
+    return 0
+
+
+def apply_fault(plant, fault, value=1):
+    """Shared by the LabVIEW functions and the dashboard."""
+    if fault == "clear":
+        plant.jammed, plant.slow_factor = False, 1.0
+        plant.stuck_switches, plant.broken_solenoid = {}, None
+    elif fault == "jam":
+        plant.jammed = bool(value)
+    elif fault == "slow":
+        plant.slow_factor = max(1.0, float(value))
+    elif fault.startswith("stuck_"):
+        plant.stuck_switches[fault[len("stuck_"):]] = bool(value)
+    elif fault.startswith("broken_"):
+        plant.broken_solenoid = fault[len("broken_"):] if value else None
+    else:
+        raise ValueError(f"unknown fault: {fault}")

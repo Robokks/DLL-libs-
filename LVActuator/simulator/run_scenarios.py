@@ -1,0 +1,287 @@
+"""Runs test scenarios against the real DLL + plant model and writes an HTML report.
+
+Usage:
+    python run_scenarios.py [--report report.html] [--library path/to/dll]
+
+Each scenario is a script of timed operator actions plus checks. The report
+shows PASS / FAIL for every check and a timing diagram of every scenario.
+Exit code 1 if any check fails, so it can run in CI.
+"""
+
+import argparse
+import html
+import json
+import os
+import sys
+
+from lvactuator_dll import (DISENGAGE, DOUBLE_ACTING, ENGAGE, FEEDBACK_AND_TIME, FEEDBACK_ONLY,
+                            HOLD_UNTIL_FEEDBACK, MID, SINGLE_ACTING, describe_fault)
+from simulator import ActuatorSetup, Simulator
+
+WEB_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+# ---------------------------------------------------------------------------
+# Scenario definition
+# ---------------------------------------------------------------------------
+
+class Scenario:
+    """One actuator, a list of (time_ms, action) steps and (time_ms, check) checks."""
+
+    def __init__(self, title, description, setup, duration_ms):
+        self.title = title
+        self.description = description
+        self.setup = setup
+        self.duration_ms = duration_ms
+        self.actions = []   # (time_ms, text, function(sim))
+        self.checks = []    # (time_ms, text, function(state) -> bool)
+
+    def at(self, time_ms, text, action):
+        self.actions.append((time_ms, text, action))
+        return self
+
+    def expect(self, time_ms, text, check):
+        self.checks.append((time_ms, text, check))
+        return self
+
+    def run(self, library_path):
+        sim = Simulator([self.setup], cycle_ms=10, library_path=library_path)
+        start_ms = sim.now_ms
+        pending_actions = sorted(self.actions, key=lambda item: item[0])
+        pending_checks = sorted(self.checks, key=lambda item: item[0])
+        results = []
+        try:
+            while sim.now_ms - start_ms <= self.duration_ms:
+                elapsed = sim.now_ms - start_ms
+                while pending_actions and pending_actions[0][0] <= elapsed:
+                    _, text, action = pending_actions.pop(0)
+                    sim.log(text)
+                    action(sim)
+                sim.step()
+                while pending_checks and pending_checks[0][0] <= elapsed:
+                    _, text, check = pending_checks.pop(0)
+                    state = sim.actuator_state(0)
+                    results.append({"time_ms": elapsed, "text": text, "passed": bool(check(state)),
+                                    "actual": summary(state)})
+            return {
+                "title": self.title,
+                "description": self.description,
+                "results": results,
+                "passed": all(result["passed"] for result in results),
+                "rows": [[row[0] - start_ms] + row[1:] for row in sim.history[0]],
+                "show_mid": self.setup.config.feedback_count == 3,
+                "events": [{"time_ms": e["time_ms"] - start_ms, "text": e["text"]} for e in sim.events],
+            }
+        finally:
+            sim.close()
+
+
+def summary(state):
+    return (f"position {state['position']}, task over {state['task_over']}, "
+            f"fault {state['fault_id']}, engage {state['engage']}, disengage {state['disengage']}")
+
+
+def command(value):
+    return lambda sim: sim.set_command(0, value)
+
+
+def plant_fault(fault, value=1):
+    return lambda sim: sim.inject_fault(0, fault, value)
+
+
+def fault_is(n):
+    """Check: actuator 0 has fault type n (FaultID = 0 * 8 + n)."""
+    return lambda state: state["fault_id"] == n
+
+
+# ---------------------------------------------------------------------------
+# Scenarios
+# ---------------------------------------------------------------------------
+
+def double_acting(**overrides):
+    values = dict(acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDBACK_ONLY,
+                  solenoid_on_time_ms=500, feedback_delay_ms=2000)
+    values.update(overrides)
+    travel = values.pop("travel_time_ms", 1200)
+    return ActuatorSetup("Double acting", travel_time_ms=travel, **values)
+
+
+def build_scenarios():
+    scenarios = []
+
+    scenarios.append(
+        Scenario("Engage and disengage", "Double acting, 2 feedbacks, Feedback only, 500 ms pulse.",
+                 double_acting(), 4000)
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(300, "Engage solenoid ON", lambda s: s["engage"] == 1)
+        .expect(800, "Pulse ended after 500 ms", lambda s: s["engage"] == 0)
+        .expect(1500, "Engaged, Task Over TRUE", lambda s: s["position"] == "Engaged" and s["task_over"])
+        .expect(1500, "Travel time about 1200 ms", lambda s: 1150 <= s["travel_time_ms"] <= 1260)
+        .at(2000, "Command Disengage", command(DISENGAGE))
+        .expect(3500, "Disengaged, no fault",
+                lambda s: s["position"] == "Disengaged" and s["task_over"] and s["fault_id"] == 0))
+
+    scenarios.append(
+        Scenario("Mid position", "3-position valve, hold until feedback. Mid from both end positions.",
+                 ActuatorSetup("3 position", travel_time_ms=2000, acting_type=DOUBLE_ACTING,
+                               feedback_count=3, feedback_mode=FEEDBACK_ONLY,
+                               solenoid_mode=HOLD_UNTIL_FEEDBACK, feedback_delay_ms=3000), 7000)
+        .at(200, "Command Mid (from disengaged)", command(MID))
+        .expect(400, "Engage solenoid drives to mid", lambda s: s["engage"] == 1)
+        .expect(1400, "At mid, solenoid OFF", lambda s: s["position"] == "Mid" and not s["engage"])
+        .at(1600, "Command Engage", command(ENGAGE))
+        .expect(3000, "Engaged", lambda s: s["position"] == "Engaged" and s["fault_id"] == 0)
+        .at(3200, "Command Mid (from engaged)", command(MID))
+        .expect(3400, "Disengage solenoid drives to mid", lambda s: s["disengage"] == 1)
+        .expect(4500, "At mid again", lambda s: s["position"] == "Mid" and s["task_over"]))
+
+    scenarios.append(
+        Scenario("Single acting, spring return", "Solenoid ON while Engage is commanded; Feedback + Time.",
+                 ActuatorSetup("Single acting", travel_time_ms=800, acting_type=SINGLE_ACTING,
+                               feedback_count=2, feedback_mode=FEEDBACK_AND_TIME,
+                               feedback_delay_ms=1500), 5000)
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(1200, "Feedback arrived but Task Over waits for the delay", lambda s: not s["task_over"])
+        .expect(1800, "Task Over after 1500 ms", lambda s: s["task_over"] and s["position"] == "Engaged")
+        .expect(2800, "Solenoid still ON (held)", lambda s: s["engage"] == 1)
+        .at(3000, "Command Disengage (spring returns)", command(DISENGAGE))
+        .expect(3100, "Solenoid OFF", lambda s: s["engage"] == 0)
+        .expect(4700, "Disengaged", lambda s: s["position"] == "Disengaged" and s["task_over"]))
+
+    scenarios.append(
+        Scenario("Jammed actuator: engage timeout", "Plant jammed; fault 1 after the 2000 ms delay, then reset.",
+                 double_acting(), 5000)
+        .at(100, "Plant fault: jammed", plant_fault("jam"))
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(2100, "No fault before the delay", lambda s: s["fault_id"] == 0)
+        .expect(2300, "Engage timeout (fault 1), solenoids OFF",
+                lambda s: s["fault_id"] == 1 and not s["engage"] and not s["task_over"])
+        .at(2600, "Clear plant fault and reset", lambda sim: (sim.inject_fault(0, "clear"), sim.reset(0)))
+        .at(2800, "Command Disengage", command(DISENGAGE))
+        .expect(2900, "Fault cleared", lambda s: s["fault_id"] == 0)
+        .expect(4800, "Disengaged", lambda s: s["position"] == "Disengaged"))
+
+    scenarios.append(
+        Scenario("Stuck switch: multiple feedbacks", "Engaged switch stuck ON while disengaged.",
+                 double_acting(), 1500)
+        .at(300, "Plant fault: engaged switch stuck ON", plant_fault("stuck_engaged"))
+        .at(500, "Command Engage", command(ENGAGE))
+        .expect(700, "Multiple feedbacks (fault 4)", fault_is(4)))
+
+    scenarios.append(
+        Scenario("Actuator drifts: position lost", "After engaging, the engaged switch drops out.",
+                 double_acting(), 5000)
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(1600, "Engaged", lambda s: s["position"] == "Engaged")
+        .at(2000, "Plant fault: engaged switch stuck OFF", plant_fault("stuck_engaged", 0))
+        .expect(2200, "Position Unknown, still no fault",
+                lambda s: s["position"] == "Unknown" and s["fault_id"] == 0)
+        .expect(4200, "Position lost (fault 6)", fault_is(6)))
+
+    scenarios.append(
+        Scenario("Low pressure: slow travel", "Slow ×3: 3600 ms travel exceeds the 2000 ms delay.",
+                 double_acting(), 3000)
+        .at(100, "Plant fault: slow ×3", plant_fault("slow", 3))
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(2300, "Engage timeout (fault 1)", fault_is(1)))
+
+    scenarios.append(
+        Scenario("Interlock", "Interlock drops while engaging; latched as fault 8.",
+                 double_acting(interlock_latch=1, solenoid_mode=HOLD_UNTIL_FEEDBACK), 2000)
+        .at(200, "Command Engage", command(ENGAGE))
+        .at(600, "Interlock FALSE", lambda sim: sim.set_input(0, "interlock", 0))
+        .expect(700, "Solenoid OFF and fault 8", lambda s: not s["engage"] and s["fault_id"] == 8))
+
+    scenarios.append(
+        Scenario("Coil protection", "Single acting held ON longer than the 3000 ms max ON time.",
+                 ActuatorSetup("Single acting", travel_time_ms=800, acting_type=SINGLE_ACTING,
+                               feedback_count=2, feedback_mode=FEEDBACK_ONLY,
+                               feedback_delay_ms=1500, max_solenoid_on_ms=3000), 4500)
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(3000, "Still ON", lambda s: s["engage"] == 1)
+        .expect(3400, "Max ON time (fault 7), solenoid OFF", lambda s: s["fault_id"] == 7 and not s["engage"]))
+
+    return scenarios
+
+
+# ---------------------------------------------------------------------------
+# HTML report
+# ---------------------------------------------------------------------------
+
+def read_web_file(name):
+    with open(os.path.join(WEB_FOLDER, name), encoding="utf-8") as file:
+        return file.read()
+
+
+def build_report(results):
+    passed = sum(result["passed"] for result in results)
+    sections = []
+    for index, result in enumerate(results):
+        rows = "".join(
+            f'<tr><td class="mono">{check["time_ms"] / 1000:.2f} s</td>'
+            f'<td>{html.escape(check["text"])}</td>'
+            f'<td><span class="badge {"pass" if check["passed"] else "fail"}">'
+            f'{"PASS" if check["passed"] else "FAIL"}</span></td>'
+            f'<td class="muted">{"" if check["passed"] else html.escape(check["actual"])}</td></tr>'
+            for check in result["results"])
+        sections.append(f"""
+<section class="panel">
+  <div class="row space">
+    <h2>{index + 1}. {html.escape(result["title"])}</h2>
+    <span class="badge {"pass" if result["passed"] else "fail"}">{"PASS" if result["passed"] else "FAIL"}</span>
+  </div>
+  <p class="muted">{html.escape(result["description"])}</p>
+  <div class="timing-host" data-index="{index}"></div>
+  <table class="checks">{rows}</table>
+</section>""")
+
+    data = json.dumps([{"rows": r["rows"], "show_mid": r["show_mid"]} for r in results],
+                      separators=(",", ":"))
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actuator Scenario Report</title>
+<style>{read_web_file("style.css")}</style></head>
+<body>
+<header class="bar"><h1>LVActuator scenario report</h1>
+  <span class="badge {"pass" if passed == len(results) else "fail"}">{passed} / {len(results)} scenarios passed</span>
+  <span class="muted">Real DLL + plant model, 10 ms cycle</span></header>
+<main>{"".join(sections)}</main>
+<script>{read_web_file("timing.js")}</script>
+<script>
+const SCENARIOS = {data};
+function drawAll() {{
+  document.querySelectorAll(".timing-host").forEach((host) => {{
+    const scenario = SCENARIOS[Number(host.dataset.index)];
+    drawTiming(host, scenario.rows, {{ showMid: scenario.show_mid }});
+  }});
+}}
+drawAll();
+let resizeTimer;
+window.addEventListener("resize", () => {{ clearTimeout(resizeTimer); resizeTimer = setTimeout(drawAll, 150); }});
+</script>
+</body></html>"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run LVActuator simulation scenarios")
+    parser.add_argument("--report", default="scenario_report.html")
+    parser.add_argument("--library", help="path to lvactuator.dll / liblvactuator.so")
+    args = parser.parse_args()
+
+    results = [scenario.run(args.library) for scenario in build_scenarios()]
+
+    for result in results:
+        print(f"{'PASS' if result['passed'] else 'FAIL'}  {result['title']}")
+        for check in result["results"]:
+            if not check["passed"]:
+                print(f"      FAIL at {check['time_ms']} ms: {check['text']} ({check['actual']})")
+
+    with open(args.report, "w", encoding="utf-8") as file:
+        file.write(build_report(results))
+    print(f"Report written to {os.path.abspath(args.report)}")
+    sys.exit(0 if all(result["passed"] for result in results) else 1)
+
+
+if __name__ == "__main__":
+    main()

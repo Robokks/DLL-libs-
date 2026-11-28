@@ -1,0 +1,138 @@
+/* Shared style for the dashboard and the scenario report. */
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --panel-2: #eef0f3;
+  --line: #d6dae0;
+  --text: #1c2129;
+  --muted: #5f6b7a;
+  --accent: #1f6feb;
+  --out: #d97706;        /* solenoid outputs */
+  --in: #2563eb;         /* feedback inputs  */
+  --done: #15803d;       /* task over / OK   */
+  --fault: #c62828;
+  --fault-bg: #fde8e8;
+  --lamp-off: #c9ced6;
+  --cmd-0: #dbeafe; --cmd-1: #fde7c8; --cmd-2: #e7dcfb; --cmd-n: #e5e7eb;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --panel: #171b21; --panel-2: #1f242c; --line: #2c333d;
+    --text: #e6e9ee; --muted: #93a0b0; --accent: #58a6ff;
+    --out: #f59e0b; --in: #60a5fa; --done: #4ade80; --fault: #f87171; --fault-bg: #3a1d1f;
+    --lamp-off: #3a414c;
+    --cmd-0: #1e3350; --cmd-1: #47331a; --cmd-2: #35294f; --cmd-n: #2a3038;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --panel-2: #1f242c; --line: #2c333d;
+  --text: #e6e9ee; --muted: #93a0b0; --accent: #58a6ff;
+  --out: #f59e0b; --in: #60a5fa; --done: #4ade80; --fault: #f87171; --fault-bg: #3a1d1f;
+  --lamp-off: #3a414c;
+  --cmd-0: #1e3350; --cmd-1: #47331a; --cmd-2: #35294f; --cmd-n: #2a3038;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header.bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+  padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 5;
+}
+header.bar h1 { font-size: 16px; margin: 0; font-weight: 650; }
+main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+button, select {
+  font: inherit; color: var(--text); background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--fault); }
+label.toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+.grid-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+}
+.card.faulted { border-color: var(--fault); box-shadow: 0 0 0 1px var(--fault) inset; }
+.card.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card h2 { font-size: 15px; margin: 0; }
+.card .sub { font-size: 12px; color: var(--muted); }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.space { justify-content: space-between; }
+
+.lamp { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.lamp::before {
+  content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--lamp-off);
+}
+.lamp.on-out::before { background: var(--out); box-shadow: 0 0 6px var(--out); }
+.lamp.on-in::before { background: var(--in); box-shadow: 0 0 6px var(--in); }
+.lamp.on-done::before { background: var(--done); box-shadow: 0 0 6px var(--done); }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 10px 0; }
+.stats div { font-size: 12px; color: var(--muted); }
+.stats b { display: block; font-size: 14px; color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+.fault-box {
+  background: var(--fault-bg); color: var(--fault); border-radius: 6px; padding: 6px 8px;
+  font-size: 13px; font-weight: 600;
+}
+.ok-box { color: var(--done); font-size: 13px; font-weight: 600; padding: 6px 0; }
+
+svg.cylinder { width: 100%; height: 64px; display: block; margin: 8px 0 4px; }
+svg.cylinder .barrel { fill: var(--panel-2); stroke: var(--muted); stroke-width: 1.5; }
+svg.cylinder .piston { fill: var(--muted); }
+svg.cylinder .rod { fill: var(--lamp-off); stroke: var(--muted); }
+svg.cylinder .switch { fill: var(--lamp-off); }
+svg.cylinder .switch.on { fill: var(--in); }
+svg.cylinder .port { fill: var(--lamp-off); }
+svg.cylinder .port.on { fill: var(--out); }
+svg.cylinder text { fill: var(--muted); font-size: 10px; }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px; margin-top: 16px; overflow-x: auto;
+}
+.panel h2 { font-size: 15px; margin: 0 0 8px; }
+
+svg.timing { display: block; font-family: system-ui, sans-serif; }
+svg.timing .lane-label { fill: var(--muted); font-size: 11px; text-anchor: end; }
+svg.timing .tick { fill: var(--muted); font-size: 10px; }
+svg.timing .lane-base { stroke: var(--line); }
+svg.timing .grid { stroke: var(--line); stroke-dasharray: 2 3; }
+svg.timing path { fill: none; stroke-width: 2; }
+svg.timing .sig-out { stroke: var(--out); }
+svg.timing .sig-in { stroke: var(--in); }
+svg.timing .sig-done { stroke: var(--done); }
+svg.timing .stroke-line { fill: none; stroke: var(--text); stroke-width: 1.5; }
+svg.timing .cmd0 { fill: var(--cmd-0); } svg.timing .cmd1 { fill: var(--cmd-1); }
+svg.timing .cmd2 { fill: var(--cmd-2); } svg.timing .cmd-1 { fill: var(--cmd-n); }
+svg.timing .cmd-text { fill: var(--text); font-size: 11px; }
+svg.timing .fault-band { fill: var(--fault-bg); stroke: var(--fault); }
+svg.timing .fault-text { fill: var(--fault); font-size: 11px; font-weight: 600; }
+.timing-empty { color: var(--muted); }
+
+.events { font-family: var(--mono); font-size: 12px; max-height: 220px; overflow-y: auto; }
+.events div { padding: 2px 0; border-bottom: 1px solid var(--line); }
+.events .fault { color: var(--fault); }
+
+.badge { font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 99px; }
+.badge.pass { background: color-mix(in srgb, var(--done) 18%, transparent); color: var(--done); }
+.badge.fail { background: var(--fault-bg); color: var(--fault); }
+table.checks { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+table.checks td { padding: 4px 6px; border-top: 1px solid var(--line); }
+
+@media (max-width: 600px) {
+  main { padding: 12px 16px; }
+  .grid-cards { grid-template-columns: 1fr; }
+}

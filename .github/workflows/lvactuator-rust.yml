@@ -67,6 +67,9 @@ jobs:
         run: cargo test --release
       - name: Test ABI on native runner
         run: python tests/test_api.py target/${{ matrix.target }}/release/${{ matrix.file }}
+      - name: Simulator scenarios (real DLL + plant model)
+        if: runner.os == 'Linux'
+        run: python simulator/run_scenarios.py --library target/${{ matrix.target }}/release/${{ matrix.file }} --report scenario_report.html
       - name: Stage library and integration guide
         shell: bash
         run: |

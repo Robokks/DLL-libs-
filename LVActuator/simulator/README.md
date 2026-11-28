@@ -1,0 +1,70 @@
+# LVActuator simulator
+
+Test the DLL without hardware. The **real DLL** controls a **physical model**
+of each actuator (piston, valve, spring, limit switches) in a closed loop:
+
+```
+        Cmd[], Interlock[] ...            Engage[], Disengage[]
+ Operator ───────────────────►  LVActuator DLL  ──────────────────►  Plant model
+ (dashboard / scenario)              ▲                                  │
+                                     └──── EngagedFB[], DisengagedFB[], MidFB[] ◄┘
+```
+
+| File | Purpose |
+|---|---|
+| `lvactuator_dll.py` | Python wrapper of the DLL (ctypes), same calls as LabVIEW |
+| `plant.py` | Actuator physics + fault injection. No dependencies, also used from LabVIEW |
+| `simulator.py` | Closed loop: plant → DLL → plant, records every 10 ms cycle |
+| `server.py` | Live HTML dashboard |
+| `run_scenarios.py` | Automatic test scenarios → HTML report with timing diagrams |
+| `web/` | Dashboard page, timing diagram renderer, shared style |
+| [`LABVIEW_TESTING.md`](LABVIEW_TESTING.md) | How to test from LabVIEW |
+
+Requirements: Python 3.9+, no extra packages. Build the DLL first:
+`cargo build --release` in `LVActuator/`.
+
+## 1. Live dashboard
+
+```
+python server.py
+```
+Open <http://localhost:8080>. Five demo actuators (one of each kind):
+
+- Buttons for Disengage / Engage / Mid / No activity and Reset per actuator
+- Interlock and Permissive switches, System health, Reset all, First-out fault
+- **Inject plant fault**: jammed, slow (low pressure), stuck switch, broken solenoid
+- Animated cylinder, solenoid and switch lamps, timers, travel time, cycle count
+- Live timing diagram of the selected actuator (last 15 s) and an event log
+
+Options: `--port 8080`, `--library path/to/lvactuator.dll` (to test a Windows build).
+Change the demo actuators in `DEMO_ACTUATORS` at the top of `server.py`.
+
+## 2. Automatic scenarios + HTML report
+
+```
+python run_scenarios.py --report scenario_report.html
+```
+
+| Scenario | Checks |
+|---|---|
+| Engage and disengage | Pulse length, completion, travel time |
+| Mid position | Mid from both ends, correct solenoid, stop at mid |
+| Single acting | Solenoid held, Feedback + Time, spring return |
+| Jammed actuator | Engage timeout fault, reset, recovery |
+| Stuck switch | Multiple feedbacks fault |
+| Actuator drifts | Position lost fault |
+| Low pressure | Slow travel → timeout |
+| Interlock | Solenoid OFF, latched fault 8 |
+| Coil protection | Max solenoid ON time fault |
+
+The report shows PASS / FAIL per check and a timing diagram per scenario.
+Exit code 1 when a check fails, so it also runs in CI. Add scenarios in
+`build_scenarios()`.
+
+## Plant model
+
+- **Single acting**: solenoid ON → moves to engaged; OFF → spring returns.
+- **Double acting, 2 feedbacks**: latching valve, a pulse moves the piston to the end.
+- **Double acting, 3 feedbacks**: closed-centre valve, the piston moves only while a
+  solenoid is ON (use Solenoid Mode "Hold until feedback").
+- Limit switches: disengaged ≤ 2 %, engaged ≥ 98 %, mid 47–53 % of the stroke.
