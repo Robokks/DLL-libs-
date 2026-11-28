@@ -83,7 +83,7 @@ Configured **per actuator, per command** (0, 1, 2).
 | Mode | Activity is completed when |
 |---|---|
 | **Bypass** | The time set as Solenoid On-Time has elapsed. Feedback is not checked. |
-| **Feedback only** | The matching feedback signal becomes TRUE. |
+| **Feedback only** | The matching feedback signal becomes TRUE (completes immediately; the solenoid follows Solenoid On-Time). |
 | **Feedback + Time** | The matching feedback signal is TRUE **and** the feedback delay time has elapsed. |
 
 **Feedback + Time also works as the debounce** (engage and disengage only):
@@ -93,7 +93,7 @@ Configured **per actuator, per command** (0, 1, 2).
 - A feedback that bounces during the delay is therefore not a fault. Only the state at the end counts.
 - **Mid (cmd 2) does not use this:** the solenoid turns OFF as soon as the mid feedback arrives (section 4.3).
 
-No separate debounce time is needed.
+No separate debounce time is needed. In this mode **Solenoid On-Time is not used**; the solenoid follows Feedback Delay Time.
 
 Matching feedback: Engage → engaged feedback, Disengage → disengaged feedback,
 Mid → mid feedback.
@@ -113,6 +113,7 @@ arrived when it expires, the activity has failed (see section 6).
 | **Feedback timeout** | The commanded feedback has not arrived within Feedback Delay Time |
 | **Multiple feedbacks** | More than one feedback is TRUE at the same time (e.g. engaged and disengaged together) |
 | **Feedback mismatch** | A feedback for a different position is received than the one commanded (e.g. cmd 1 Engage, but the disengaged or mid feedback arrives) |
+| **Position lost** | After Task Over, the feedback of the reached position drops and no other feedback comes within Feedback Delay Time |
 
 **Mismatch rule:** the feedback that was already TRUE when the command started (the start position) is not a mismatch. A mismatch is raised when a feedback **other than** the commanded one **becomes** TRUE during the activity, or when, after Task Over, the position changes to a different feedback without a new command.
 
@@ -126,7 +127,7 @@ All fault types are generated **only if Fault Enable is ON** for the active comm
 |---|---|
 | Fault enable ON | Fault is **latched**, all solenoid outputs for that ID turn **OFF**, Task Over = FALSE |
 | Fault enable OFF, feedback timeout | No fault raised, solenoid outputs turn **OFF**, Task Over stays **FALSE** |
-| Fault enable OFF, multiple / mismatch | Ignored, activity continues |
+| Fault enable OFF, multiple / mismatch / position lost | Ignored, activity continues; Position[] shows Unknown when no feedback is TRUE |
 | While faulted | The actuator **ignores all commands** until `Reset(ID)` |
 | Reset | Clears the fault; the actuator waits for the next command change |
 | Isolation | A fault on one actuator affects **only that actuator**. All other actuators keep running normally. |
@@ -182,6 +183,7 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | Engaged feedback | Bool |
 | Disengaged feedback | Bool |
 | Mid feedback | Bool |
+| Fault reset | Bool (rising edge clears that actuator's latched fault) |
 
 **Outputs: the DLL returns arrays, one element per Actuator ID (index = ID, length 256)**
 
@@ -193,30 +195,32 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | SolenoidTimer[] | U32 (ms) | **Remaining** solenoid on-time, counts down to 0 (0 when idle) |
 | FeedbackTimer[] | U32 (ms) | **Remaining** feedback delay time, counts down to 0 (0 when idle) |
 | Position[] | U8 | Current position: 0 = Unknown, 1 = Disengaged, 2 = Engaged, 3 = Mid, 4 = Moving |
+| TravelTime[] | U32 (ms) | Measured time from command start to feedback of the last completed activity (0 in Bypass mode) |
 | FaultID[] | U16 | Active fault, unique across all actuators (0 = no fault, see below) |
 
 **Fault ID numbering: unique and incremental, based on the actuator number**
 
-Each actuator owns 5 consecutive fault numbers:
+Each actuator owns 6 consecutive fault numbers:
 
 ```
-FaultID = ID × 5 + n
+FaultID = ID × 6 + n
 n = 1 Engage timeout
     2 Disengage timeout
     3 Mid timeout
     4 Multiple feedbacks
     5 Feedback mismatch
+    6 Position lost
 ```
 
-| Actuator ID | Engage timeout | Disengage timeout | Mid timeout | Multiple FB | Mismatch |
-|---|---|---|---|---|---|
-| 0 | 1 | 2 | 3 | 4 | 5 |
-| 1 | 6 | 7 | 8 | 9 | 10 |
-| 2 | 11 | 12 | 13 | 14 | 15 |
-| … | … | … | … | … | … |
-| 255 | 1276 | 1277 | 1278 | 1279 | 1280 |
+| Actuator ID | Engage timeout | Disengage timeout | Mid timeout | Multiple FB | Mismatch | Position lost |
+|---|---|---|---|---|---|---|
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| 1 | 7 | 8 | 9 | 10 | 11 | 12 |
+| 2 | 13 | 14 | 15 | 16 | 17 | 18 |
+| … | … | … | … | … | … | … |
+| 255 | 1531 | 1532 | 1533 | 1534 | 1535 | 1536 |
 
-FaultID = 0 means no fault. Range 0–1280, element type U16. If several faults occur in the same cycle, the first one detected (lowest n) is latched.
+FaultID = 0 means no fault. Range 0–1536, element type U16. If several faults occur in the same cycle, the first one detected (lowest n) is latched.
 
 ## 10. Timing Diagrams
 
@@ -265,6 +269,8 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
 | `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
 | `Reset(ID)` | On operator request | Clear a latched fault |
+| `ResetAll()` | On operator request | Clear latched faults on all actuators |
+| `GetVersion()` | Any time | Return the DLL version (e.g. 1.0.0) |
 | `GetStatus(ID)` | Any time | Position, active fault, running timers |
 | `Close()` | At shutdown | Release the library instance |
 
@@ -272,6 +278,13 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 - Returns an error code (0 = OK); never crashes into LabVIEW
 - No memory allocation inside `Execute` (real-time safe)
 - Time is passed in by LabVIEW, so tests are repeatable
+- **Timer wrap-around:** the U32 ms time input may roll over (about every 49.7 days); all timers use wrap-safe subtraction and keep working
+- **Start-up position:** on the first `Execute` after `Configure`, the DLL reads the feedback and sets Position[] (Disengaged / Engaged / Mid, or Unknown), so mid works immediately. No outputs are driven until a command change.
+- **Config validation:** `Configure` rejects invalid settings with `INVALID_CONFIG`, for example:
+  - Feedback mode Feedback only / Feedback + Time with feedback count 0
+  - Mid settings on a single acting or 2-feedback actuator
+  - Solenoid On-Time = 0 for a double acting command in Bypass / Feedback only mode
+  - Feedback Delay Time = 0 when feedback is checked
 
 ## 12. Error Codes
 
@@ -294,7 +307,10 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 
 - Mid command with unknown position: do nothing and return `POSITION_UNKNOWN`.
 - SystemHealth = FALSE: all solenoids OFF, nothing processed.
-- Fault types: timeout, multiple feedbacks, feedback mismatch, all gated by Fault Enable.
+- Fault types: timeout, multiple feedbacks, feedback mismatch, position lost, all gated by Fault Enable.
+- Feedback only completes on feedback; Feedback + Time keeps the solenoid ON for the full delay (debounce), Solenoid On-Time not used; not for mid.
+- Added: position lost fault, config validation, start-up position, timer wrap-around, ResetAll + fault reset input, TravelTime[] output, GetVersion().
+- Version 2 candidates: interlock/permissive, hold-until-feedback option, max solenoid ON time, fault enable per fault type, cycle counter, first-out fault, configurable actuator count, simulation mode.
 
 **Open**
 - None. Spec ready for approval.
