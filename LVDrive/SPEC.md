@@ -1,6 +1,7 @@
 # LVDrive DLL: Specification
 
-**Version:** 0.1 (draft for review)
+**Version:** 0.2 (draft for review)
+**Reference:** ideas taken from an existing LabVIEW RT project (reference only, not copied), see `ANALYSIS_existing_RT.md`.
 **Status:** Awaiting approval. No code is written until this spec is approved.
 
 ---
@@ -21,10 +22,11 @@ Windows x86 / x64, Linux x64 and NI Linux RT (x64, ARMv7).
 | Item | Value |
 |---|---|
 | Drives | Siemens SINAMICS (S120, G120, V90 PN, ...) with PROFIdrive |
-| Telegrams | Standard telegram 1 (speed), standard telegram 111 (EPos positioning) |
+| Telegrams | Standard telegram 1 (speed), standard telegram 111 (EPos positioning), **free telegram** (configurable word / bit map) |
 | Axes | 1–64 per engine, set in `Init(count)` |
 | Loop time | 4–10 ms (LabVIEW timed loop) |
 | Machine variants | A machine with 2, 3, 5 or 6 motors (or any count up to 64) is a **configuration**: `Init(count)` + one `Configure` per axis, e.g. from a recipe / config file per machine type |
+| Axis types | **Vector** (speed / torque / position), **Servo** (EPos, e.g. V90 PN), **Speed only** (e.g. tilt, pump). The type restricts the allowed modes |
 | PROFINET transport | **Not in the DLL.** LabVIEW moves the telegram words between the DLL arrays and the PROFINET interface (e.g. cRIO PROFINET module or PC card) |
 
 ## 3. Control source per axis (option C)
@@ -63,8 +65,11 @@ starts from the actual value).
 | Deceleration | rpm/s | Ramp-down rate |
 | Quick-stop deceleration | rpm/s | Used for OFF3 / quick stop |
 | Jerk (S-curve) | rpm/s² | 0 = linear ramp |
-| **Tracking source** | enum | **Setpoint**: classic ramp, independent of the actual speed. **Actual**: the ramp starts from the actual speed when enabled or when the mode changes, and its output is held within Tracking Window of the actual speed (no wind-up while the drive is at a torque limit) |
+| **Tracking source** | enum | **Setpoint**: classic ramp, independent of the actual speed. **Actual (fly catch)**: the ramp starts from the actual speed when enabled or when the mode changes, and its output is held within Tracking Window of the actual speed (no wind-up while the drive is at a torque limit) |
+| Ramp time definition | enum | **Rate** (rpm/s) or **Time for full range** (s from 0 to max speed / torque, like the reference project) |
 | Tracking window | rpm | Allowed difference between ramp output and actual speed (Actual tracking) |
+
+The same ramp block is used for the **torque setpoint** in torque mode (own ramp time).
 
 Outputs: ramp output, ramp active, ramp held (tracking).
 
@@ -76,7 +81,9 @@ Outputs: ramp output, ramp active, ramp held (tracking).
 | **Torque limit** | Motoring limit, regenerating limit in Nm | Limited torque, limit active |
 
 In torque mode the speed limit reduces the torque when the actual speed exceeds it
-(overspeed protection).
+(overspeed protection). **Automatic limits:** when an axis is in torque mode the DLL
+sets the speed limits sent to the drive to the configured torque-mode speed limit, and
+in speed mode the torque limits to the configured values (both configurable per axis).
 
 ## 7. Controllers (DLL-side loops)
 
@@ -178,7 +185,26 @@ EPos handshake handled by the DLL: MDI positioning (absolute / relative), activa
 traversing task (edge), jog, homing start, reject on fault, "target reached" and
 "following error" from the status words.
 
-### 9.3 Scaling settings per axis
+### 9.3 Free telegram
+
+For drives or PLC gateways with a customer-defined process data layout.
+Per axis a **word map** (up to 12 words out, 12 in) assigns each word a signal and
+scaling, and a **bit map** assigns the control / status word bits:
+
+| Word content (examples) | Scaling |
+|---|---|
+| Control word | Bit map |
+| Speed set point / actual | Counts per 100 % (e.g. 16384) |
+| ± speed limit, ± torque limit | Counts per 100 % |
+| Torque set point / actual | Counts per 100 % |
+| Position / velocity (32-bit, two words) | LU |
+
+Control word bit functions available for the map: drive ON, direction, speed / torque
+mode, fault acknowledge, rectifier (line module) ON, positioning enable, home,
+jog forward, jog reverse, write enable, brake release. Maps are set with
+`SetTelegramMap(id, map)`; a project can store one preset per machine type.
+
+### 9.4 Scaling settings per axis
 
 | Setting | Meaning |
 |---|---|
@@ -258,8 +284,8 @@ and a LabVIEW integration guide with interactive diagrams.
 ## 14. Open points
 
 1. **Torque setpoint transport for "DLL speed loop":** telegram 1 has no torque
-   setpoint. Options: analog output, a supplementary telegram word, or use the DLL
-   speed PID only to correct the speed setpoint. Which?
+   setpoint. Proposal: use the **free telegram** torque word when the DLL closes the
+   speed loop; otherwise the DLL speed PID only corrects the speed setpoint. Confirm.
 2. **Telegram 111 word map:** default to be checked against your SINAMICS list
    manual / Startdrive configuration (I will not hard-code an unverified layout).
 3. **Units:** position in LU only, or should the DLL convert mm / degrees (gear,

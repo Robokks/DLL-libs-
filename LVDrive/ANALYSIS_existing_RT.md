@@ -1,5 +1,8 @@
 # Analysis of the existing LabVIEW RT vector / servo block
 
+**Reference only:** ideas are taken into the LVDrive design; the project is not
+reproduced and the missing VIs are not needed.
+
 Source: the customer's LabVIEW RT project (`RT.zip`, LabVIEW 2016, 94 VIs). The VIs
 themselves are **not** stored in this repository. Read with `lvkit` 0.8.12 /
 `pylabview` (block diagrams rendered to images). `labview-mcp` needs LabVIEW on
@@ -97,7 +100,7 @@ REV, SPEED MODE, INDEX ON, POSITION REF, VELOCITY REF, SPEED REF, TORQ REF,
   set speed directly.
 - `pi contol.vi`, `RH_TORQ_PID.vi`: speed / torque PI(D) (not included in the upload).
 
-## 7. Missing VIs (needed for exact behaviour)
+## 7. VIs not included in the upload (not needed: reference only)
 
 `REF_RAMP_V1.1.vi`, `RH_TORQ_PID.vi`, `pi contol.vi`, `SERVO_REF_SCALING.vi`,
 `VECTOR COMMAND.vi`, `Pos Mode Cond.vi`, `OnChange_rt.vi`, `DriveOffDelay.vi`,
