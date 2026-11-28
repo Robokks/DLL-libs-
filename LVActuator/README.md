@@ -23,7 +23,13 @@ real NI hardware.
 **Momentary feedback (up/down conveyors, small proximity sensors):** set
 `feedback_type = 1` per command; the output stops in the cycle the sensor is
 seen and the position is latched. The sensor must stay ON for at least 2 loop
-periods (SPEC.md section 16). `LvaCommandSettings` is 32 bytes since 1.2.0.
+periods (SPEC.md section 16).
+
+**Retry (SPEC.md section 17):** `retry_count` / `retry_delay_ms` per command.
+Timeouts and no-movement are retried in the same direction; wiring / sensor
+faults never are. Outputs `retry_attempt[]` (U8), `retry_total[]` (U32) and
+`retry_warning[]` (U8) follow `command_error[]` in `LVA_Execute` /
+`LVA_ExecuteSensor`. `LvaCommandSettings` is **40 bytes since 1.4.0**.
 
 **Real-time notes:** `LVA_Execute` does not allocate memory, uses no threads
 and does no I/O; one uncontended mutex lock per call. Call it from a single

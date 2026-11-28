@@ -162,6 +162,9 @@ struct ExecutePointers {
     cycle_count: *mut u32,
     fault_id: *mut u16,
     command_error: *mut u8,
+    retry_attempt: *mut u8,
+    retry_total: *mut u32,
+    retry_warning: *mut u8,
     first_out_fault_id: *mut u16,
 }
 
@@ -228,6 +231,9 @@ unsafe fn execute(
             cycle_count: output_array(p.cycle_count, length)?,
             fault_id: output_array(p.fault_id, length)?,
             command_error: output_array(p.command_error, length)?,
+            retry_attempt: output_array(p.retry_attempt, length)?,
+            retry_total: output_array(p.retry_total, length)?,
+            retry_warning: output_array(p.retry_warning, length)?,
             sensor: sensor_outputs,
         };
 
@@ -265,6 +271,9 @@ pub unsafe extern "C" fn LVA_Execute(
     cycle_count: *mut u32,
     fault_id: *mut u16,
     command_error: *mut u8,
+    retry_attempt: *mut u8,
+    retry_total: *mut u32,
+    retry_warning: *mut u8,
     first_out_fault_id: *mut u16,
 ) -> i32 {
     let pointers = ExecutePointers {
@@ -284,6 +293,9 @@ pub unsafe extern "C" fn LVA_Execute(
         cycle_count,
         fault_id,
         command_error,
+        retry_attempt,
+        retry_total,
+        retry_warning,
         first_out_fault_id,
     };
     execute(time_ms, system_health, fault_reset, count, pointers, None)
@@ -318,6 +330,9 @@ pub unsafe extern "C" fn LVA_ExecuteSensor(
     cycle_count: *mut u32,
     fault_id: *mut u16,
     command_error: *mut u8,
+    retry_attempt: *mut u8,
+    retry_total: *mut u32,
+    retry_warning: *mut u8,
     actual_position_pct: *mut f32,
     speed_pct_per_s: *mut f32,
     sensor_fault: *mut u8,
@@ -340,6 +355,9 @@ pub unsafe extern "C" fn LVA_ExecuteSensor(
         cycle_count,
         fault_id,
         command_error,
+        retry_attempt,
+        retry_total,
+        retry_warning,
         first_out_fault_id,
     };
     let sensor = SensorPointers {

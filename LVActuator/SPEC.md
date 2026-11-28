@@ -1,7 +1,7 @@
 # LVActuator DLL — Specification
 
-**Version:** 1.3
-**Status:** Approved and implemented in DLL version 1.3.0 (section 15 position sensor added in 1.1.0, section 16 momentary feedback in 1.2.0, common fault reset in 1.3.0). C names of all functions are in `lvactuator.h`.
+**Version:** 1.4
+**Status:** Approved and implemented in DLL version 1.3.0 (section 15 position sensor added in 1.1.0, section 16 momentary feedback in 1.2.0, common fault reset in 1.3.0, retry in 1.4.0). C names of all functions are in `lvactuator.h`.
 
 ---
 
@@ -565,6 +565,58 @@ Stop delay after the sensor turns ON: at most 1 loop period + output latency.
 If the sensor ON time is shorter, read the sensor on FPGA / with a hardware
 latch, or slow down before the position. **The DLL is not a safety function**:
 protect the stopper and motor with hardwired limit switches or an overload relay.
+
+## 17. Retry (DLL 1.4.0)
+
+When a move fails, the DLL can try again automatically before raising the
+fault (sticky valve, short pressure drop, slow start).
+
+### 17.1 Settings (per command: disengage, engage, mid)
+
+| Setting | Type | Example | Meaning |
+|---|---|---|---|
+| Retry Count | U32 | 2 | Extra attempts before the fault. 0 = no retry. Maximum 10. |
+| Retry Delay | U32 ms | 500 | Pause with outputs OFF between attempts |
+
+New fields `retry_count` and `retry_delay_ms` at the end of each command's
+settings. **`LvaCommandSettings` is 40 bytes since 1.4.0** (was 32).
+
+### 17.2 What is retried
+
+| Failure | Retried |
+|---|---|
+| Feedback timeout (engage / disengage / mid) | **Yes**, except for Momentary commands (17.3) |
+| No movement (position sensor, sensor fault 2) | **Yes** |
+| Multiple feedbacks, mismatch, position lost, interlock, max solenoid ON time, sensor out of range, disagreement | **No**: immediate fault (wiring / sensor problem, repeating could cause damage) |
+
+### 17.3 Momentary commands
+
+A **timeout is not retried** for Momentary commands: after a missed end sensor
+the carrier is already near the stopper, and running again in the same
+direction would hit it. A no-movement failure (carrier did not move) is retried.
+
+### 17.4 Behavior
+
+```
+attempt 1 -- fails --> outputs OFF -- Retry Delay --> attempt 2 -- fails --> ... --> last attempt fails --> FAULT
+                                                           '-- feedback OK --> Task Over (no fault)
+```
+
+1. Every retry repeats the **same direction** with the full timing of a new
+   attempt (solenoid on-time, feedback delay / max run time).
+2. During the retry delay: outputs OFF, Task Over FALSE, Position Moving. If the
+   commanded feedback arrives during the delay, the command completes.
+3. Mismatch and multiple-feedback checks stay active during all attempts.
+4. A new command, interlock, a fault or System Health FALSE cancels the retries.
+5. The fault after the last attempt is the normal fault (section 6 / 15.5).
+
+### 17.5 Outputs (`Execute` and `ExecuteSensor`, after `CommandError[]`)
+
+| Array | Type | Meaning |
+|---|---|---|
+| RetryAttempt[] | U8 | Attempt of the current / last command: 0 = first try, 1 = first retry, ... |
+| RetryTotal[] | U32 | Total retries since start (maintenance: a valve that needs retries is wearing out) |
+| RetryWarning[] | U8 (Bool) | TRUE after any retry; stays TRUE until a fault reset (`FaultReset`, `Reset(ID)`, `ResetAll`) |
 
 ## 13. Decisions and Open Points
 

@@ -18,6 +18,8 @@ Fault injection (to test the DLL fault handling)
 - slow_factor:       travel takes N times longer (e.g. low pressure)
 - stuck_switches:    a switch forced ON or OFF ("engaged": True / False)
 - broken_solenoid:   a solenoid has no effect ("engage" / "disengage")
+- sticky_attempts:   the next N solenoid / motor activations do not move
+                     (sticky valve; to test the DLL retry)
 - sensor_broken:     position sensor wire broken (0 mA, out of range)
 - sensor_stuck:      position sensor output frozen at its current value
 
@@ -54,8 +56,22 @@ class ActuatorPlant:
         self.broken_solenoid = None
         self.sensor_broken = False
         self.sensor_stuck_at = None   # frozen raw value, or None
+        self.sticky_attempts = 0
+        self._stuck_activation = False
+        self._output_was_on = False
 
     # -- one simulation step -----------------------------------------------
+
+    def _sticky_blocks(self, engage_solenoid, disengage_solenoid):
+        """TRUE while a sticky activation ignores the output."""
+        output_on = engage_solenoid or disengage_solenoid
+        if output_on and not self._output_was_on and self.sticky_attempts > 0:
+            self.sticky_attempts -= 1
+            self._stuck_activation = True
+        if not output_on:
+            self._stuck_activation = False
+        self._output_was_on = output_on
+        return self._stuck_activation
 
     def step(self, dt_ms, engage_solenoid, disengage_solenoid):
         """Moves the piston for `dt_ms` and returns the feedback dictionary."""
@@ -63,6 +79,8 @@ class ActuatorPlant:
             engage_solenoid = False
         if self.broken_solenoid == "disengage":
             disengage_solenoid = False
+        if self._sticky_blocks(engage_solenoid, disengage_solenoid):
+            return self.feedback()
 
         self._update_direction(engage_solenoid, disengage_solenoid)
 
@@ -148,6 +166,8 @@ class ConveyorPlant(ActuatorPlant):
             engage_solenoid = False
         if self.broken_solenoid == "disengage":
             disengage_solenoid = False
+        if self._sticky_blocks(engage_solenoid, disengage_solenoid):
+            return self.feedback()
 
         speed = 100.0 / (self.travel_time_ms * self.slow_factor)  # % per ms
         motor_on = engage_solenoid or disengage_solenoid
@@ -226,7 +246,8 @@ def labview_sensor_raw():
 
 def labview_inject_fault(actuator_id, fault, value):
     """fault: 'jam', 'slow', 'stuck_engaged', 'stuck_disengaged', 'stuck_mid',
-    'broken_engage', 'broken_disengage', 'sensor_broken', 'sensor_stuck', 'clear'.
+    'broken_engage', 'broken_disengage', 'sticky' (value = failing activations),
+    'sensor_broken', 'sensor_stuck', 'clear'.
     value: 0/1 or slow factor."""
     plant = _labview_plants[int(actuator_id)]
     apply_fault(plant, fault, value)
@@ -241,6 +262,9 @@ def apply_fault(plant, fault, value=1):
         plant.jammed, plant.slow_factor = False, 1.0
         plant.stuck_switches, plant.broken_solenoid = {}, None
         plant.sensor_broken, plant.sensor_stuck_at = False, None
+        plant.sticky_attempts = 0
+    elif fault == "sticky":
+        plant.sticky_attempts = int(value)
     elif fault == "sensor_broken":
         plant.sensor_broken = bool(value)
     elif fault == "sensor_stuck":

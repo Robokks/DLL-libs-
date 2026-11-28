@@ -70,6 +70,9 @@ pub struct ExecuteOutputs<'a> {
     pub cycle_count: &'a mut [u32],
     pub fault_id: &'a mut [u16],
     pub command_error: &'a mut [u8],
+    pub retry_attempt: &'a mut [u8],
+    pub retry_total: &'a mut [u32],
+    pub retry_warning: &'a mut [u8],
     /// Position sensor outputs; `None` when called through `LVA_Execute`.
     pub sensor: Option<SensorOutputs<'a>>,
 }
@@ -94,6 +97,9 @@ impl ExecuteOutputs<'_> {
             self.cycle_count.len(),
             self.fault_id.len(),
             self.command_error.len(),
+            self.retry_attempt.len(),
+            self.retry_total.len(),
+            self.retry_warning.len(),
         ]
         .iter()
         .all(|&length| length == count)
@@ -115,6 +121,9 @@ impl ExecuteOutputs<'_> {
         self.cycle_count[index] = outputs.cycle_count;
         self.fault_id[index] = outputs.fault_id;
         self.command_error[index] = outputs.command_error as u8;
+        self.retry_attempt[index] = outputs.retry_attempt;
+        self.retry_total[index] = outputs.retry_total;
+        self.retry_warning[index] = u8::from(outputs.retry_warning);
         if let Some(sensor) = self.sensor.as_mut() {
             sensor.actual_position_pct[index] = outputs.actual_position_pct;
             sensor.speed_pct_per_s[index] = outputs.speed_pct_per_s;

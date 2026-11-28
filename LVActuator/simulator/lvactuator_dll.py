@@ -56,7 +56,7 @@ class CommandSettings(C.Structure):
     _fields_ = [(name, C.c_uint32) for name in (
         "solenoid_on_time_ms", "feedback_delay_ms", "feedback_mode",
         "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms",
-        "feedback_type")]
+        "feedback_type", "retry_count", "retry_delay_ms")]
 
 
 class ActuatorConfig(C.Structure):
@@ -68,7 +68,7 @@ class ActuatorConfig(C.Structure):
 def make_config(acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDBACK_ONLY,
                 solenoid_on_time_ms=500, feedback_delay_ms=2000, solenoid_mode=PULSE,
                 max_solenoid_on_ms=0, fault_type_enable=0xFF, interlock_latch=0, medium=1,
-                feedback_type=CONTINUOUS):
+                feedback_type=CONTINUOUS, retry_count=0, retry_delay_ms=500):
     """Configuration with the same settings for all three commands."""
     command = CommandSettings(
         solenoid_on_time_ms=solenoid_on_time_ms,
@@ -79,6 +79,8 @@ def make_config(acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDB
         solenoid_mode=solenoid_mode,
         simulated_travel_ms=300,
         feedback_type=feedback_type,
+        retry_count=retry_count,
+        retry_delay_ms=retry_delay_ms,
     )
     return ActuatorConfig(
         medium=medium, acting_type=acting_type, feedback_count=feedback_count,
@@ -154,13 +156,13 @@ class LVActuatorDll:
             "LVA_Configure": [C.c_int32, C.POINTER(ActuatorConfig)],
             "LVA_Execute": [C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
                             u8p, u8p, u8p, u8p, u8p,
-                            u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p, u16p],
+                            u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p, u8p, u32p, u8p, u16p],
             "LVA_ConfigureSensor": [C.c_int32, C.POINTER(ActuatorConfig),
                                     C.POINTER(SensorConfig)],
             "LVA_ExecuteSensor": [C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32,
                                   C.POINTER(C.c_int8), u8p, u8p, u8p, u8p, u8p, f32p,
                                   u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p,
-                                  f32p, f32p, u8p, u16p],
+                                  u8p, u32p, u8p, f32p, f32p, u8p, u16p],
             "LVA_Reset": [C.c_int32],
             "LVA_ResetAll": [],
             "LVA_SetCycleCount": [C.c_int32, C.c_uint32],
@@ -192,6 +194,9 @@ class LVActuatorDll:
         self.cycle_count = (C.c_uint32 * n)()
         self.fault_id = (C.c_uint16 * n)()
         self.command_error = (C.c_uint8 * n)()
+        self.retry_attempt = (C.c_uint8 * n)()
+        self.retry_total = (C.c_uint32 * n)()
+        self.retry_warning = (C.c_uint8 * n)()
         self.first_out_fault_id = C.c_uint16()
         self.actual_position = (C.c_float * n)()
         self.speed = (C.c_float * n)()
@@ -220,6 +225,7 @@ class LVActuatorDll:
             self.engage, self.disengage, self.task_over,
             self.solenoid_timer_ms, self.feedback_timer_ms, self.position,
             self.travel_time_ms, self.cycle_count, self.fault_id, self.command_error,
+            self.retry_attempt, self.retry_total, self.retry_warning,
             self.actual_position, self.speed, self.sensor_fault,
             C.byref(self.first_out_fault_id)))
 

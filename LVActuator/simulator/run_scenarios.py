@@ -206,6 +206,35 @@ def build_scenarios():
         .expect(3000, "Still ON", lambda s: s["engage"] == 1)
         .expect(3400, "Max ON time (fault 7), solenoid OFF", lambda s: s["fault_id"] == 7 and not s["engage"]))
 
+    # -- Retry (SPEC.md section 17) ------------------------------------------
+
+    def retry_cylinder():
+        return double_acting(solenoid_mode=HOLD_UNTIL_FEEDBACK, retry_count=2, retry_delay_ms=500)
+
+    scenarios.append(
+        Scenario("Sticky valve: retry succeeds",
+                 "The valve does not move on the first try. Retry after 500 ms works.",
+                 retry_cylinder(), 4500)
+        .at(100, "Plant fault: sticky valve (fails once)", plant_fault("sticky", 1))
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(2300, "Attempt 1 timed out: outputs OFF, retrying, no fault",
+                lambda s: not s["engage"] and s["retry_attempt"] == 1 and s["fault_id"] == 0)
+        .expect(2800, "Attempt 2 in the same direction", lambda s: s["engage"] == 1)
+        .expect(4200, "Engaged, no fault, retry warning set",
+                lambda s: s["position"] == "Engaged" and s["fault_id"] == 0
+                and s["retry_warning"] == 1 and s["retry_total"] == 1))
+
+    scenarios.append(
+        Scenario("Jammed with retries: fault after the last attempt",
+                 "2 retries: 3 attempts of 2000 ms with 500 ms pauses, then the fault.",
+                 retry_cylinder(), 7600)
+        .at(100, "Plant fault: jammed", plant_fault("jam"))
+        .at(200, "Command Engage", command(ENGAGE))
+        .expect(4800, "Second retry running, no fault yet",
+                lambda s: s["retry_attempt"] == 2 and s["fault_id"] == 0)
+        .expect(7300, "Engage timeout after the third attempt",
+                lambda s: s["fault_id"] == 1 and s["retry_total"] == 2 and not s["engage"]))
+
     # -- Momentary feedback: up/down conveyor (SPEC.md section 16) -----------
 
     def conveyor():

@@ -47,6 +47,8 @@ fn command(mode: u32) -> LvaCommandSettings {
         solenoid_mode: PULSE,
         simulated_travel_ms: 300,
         feedback_type: CONTINUOUS,
+        retry_count: 0,
+        retry_delay_ms: 0,
     }
 }
 
@@ -91,6 +93,9 @@ struct Rig {
     cycle_count: Vec<u32>,
     fault_id: Vec<u16>,
     command_error: Vec<u8>,
+    retry_attempt: Vec<u8>,
+    retry_total: Vec<u32>,
+    retry_warning: Vec<u8>,
     actual_position: Vec<f32>,
     speed: Vec<f32>,
     sensor_fault: Vec<u8>,
@@ -126,6 +131,9 @@ impl Rig {
             cycle_count: vec![0; count],
             fault_id: vec![0; count],
             command_error: vec![0; count],
+            retry_attempt: vec![0; count],
+            retry_total: vec![0; count],
+            retry_warning: vec![0; count],
             actual_position: vec![0.0; count],
             speed: vec![0.0; count],
             sensor_fault: vec![0; count],
@@ -161,6 +169,9 @@ impl Rig {
             cycle_count: &mut self.cycle_count,
             fault_id: &mut self.fault_id,
             command_error: &mut self.command_error,
+            retry_attempt: &mut self.retry_attempt,
+            retry_total: &mut self.retry_total,
+            retry_warning: &mut self.retry_warning,
             sensor: Some(SensorOutputs {
                 actual_position_pct: &mut self.actual_position,
                 speed_pct_per_s: &mut self.speed,
@@ -1246,4 +1257,150 @@ fn common_fault_reset_clears_all_actuators() {
     assert_eq!((rig.fault(0), rig.fault(2)), (0, 0));
     rig.reset = false;
     rig.advance(10);
+}
+
+// ---------------------------------------------------------------------------
+// Retry (SPEC.md section 17)
+// ---------------------------------------------------------------------------
+
+const RETRY_DELAY: u32 = 300;
+
+/// Double acting, 2 retries on engage, hold until feedback.
+fn with_retries(count: u32) -> LvaActuatorConfig {
+    let mut cfg = config(DOUBLE, 2, FEEDBACK_ONLY);
+    cfg.commands[1].solenoid_mode = HOLD;
+    cfg.commands[1].retry_count = count;
+    cfg.commands[1].retry_delay_ms = RETRY_DELAY;
+    cfg
+}
+
+#[test]
+fn retry_succeeds_on_second_attempt_with_warning() {
+    let mut rig = Rig::single(with_retries(2));
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(DELAY); // attempt 1 times out
+    assert_eq!(rig.fault(0), 0, "no fault: retrying");
+    assert!(!rig.engage_out(0), "outputs OFF during the retry delay");
+    assert_eq!(rig.position(0), Position::Moving as u8);
+    assert_eq!(rig.retry_attempt[0], 1);
+    assert_eq!(rig.retry_warning[0], 1);
+
+    rig.advance(RETRY_DELAY);
+    assert!(rig.engage_out(0), "attempt 2 in the same direction");
+    assert_eq!(
+        rig.feedback_timer[0], DELAY,
+        "full timing for the new attempt"
+    );
+    rig.advance(500);
+    rig.at_engaged(0);
+    rig.advance(10);
+    assert!(rig.task_over(0));
+    assert_eq!(rig.fault(0), 0);
+    assert_eq!(rig.retry_total[0], 1);
+    assert_eq!(rig.retry_warning[0], 1, "warning stays until reset");
+
+    rig.reset = true;
+    rig.advance(10);
+    assert_eq!(rig.retry_warning[0], 0);
+}
+
+#[test]
+fn fault_after_the_last_retry() {
+    let mut rig = Rig::single(with_retries(2));
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    for attempt in 1..=2 {
+        rig.advance(DELAY);
+        assert_eq!(rig.fault(0), 0);
+        assert_eq!(rig.retry_attempt[0], attempt);
+        rig.advance(RETRY_DELAY);
+    }
+    rig.advance(DELAY); // third attempt fails
+    assert_eq!(rig.fault(0), fault_id(0, 1));
+    assert!(!rig.engage_out(0));
+    assert_eq!(rig.retry_total[0], 2);
+}
+
+#[test]
+fn feedback_during_retry_delay_completes_the_command() {
+    let mut rig = Rig::single(with_retries(1));
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(DELAY);
+    rig.at_engaged(0); // arrived late
+    rig.advance(10);
+    assert!(rig.task_over(0));
+    assert!(!rig.engage_out(0));
+    assert_eq!(rig.fault(0), 0);
+}
+
+#[test]
+fn mismatch_is_never_retried() {
+    let mut rig = Rig::single(with_retries(3));
+    rig.engage_completed(0);
+    rig.at_disengaged(0); // other position's switch: wiring / sensor problem
+    rig.advance(10);
+    assert_eq!(rig.fault(0), fault_id(0, 5), "immediate fault, no retry");
+    assert_eq!(rig.retry_total[0], 0);
+}
+
+#[test]
+fn new_command_cancels_the_retry() {
+    let mut rig = Rig::single(with_retries(2));
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(DELAY);
+    assert_eq!(rig.retry_attempt[0], 1);
+    rig.command(0, DISENGAGE);
+    assert!(rig.disengage_out(0));
+    assert_eq!(rig.retry_attempt[0], 0);
+    rig.advance(RETRY_DELAY);
+    assert!(!rig.engage_out(0), "old retry does not restart");
+}
+
+#[test]
+fn momentary_timeout_is_not_retried() {
+    let mut cfg = conveyor();
+    cfg.commands[1].retry_count = 2;
+    let mut rig = Rig::single(cfg);
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(DELAY);
+    assert_eq!(
+        rig.fault(0),
+        fault_id(0, 1),
+        "carrier may be near the stopper"
+    );
+    assert_eq!(rig.retry_total[0], 0);
+}
+
+#[test]
+fn no_movement_is_retried() {
+    let mut cfg = config(DOUBLE, 2, FEEDBACK_ONLY);
+    cfg.commands[1].solenoid_mode = HOLD;
+    cfg.commands[1].retry_count = 1;
+    cfg.commands[1].retry_delay_ms = RETRY_DELAY;
+    let mut rig = Rig::with_sensor(cfg, sensor_config(SENSOR_ONLY));
+    rig.command(0, ENGAGE);
+    rig.sensor_at(1.0); // stuck
+    rig.advance(10);
+    rig.advance(500);
+    assert_eq!(rig.sensor_fault[0], 0, "retrying instead of sensor fault");
+    assert_eq!(rig.retry_attempt[0], 1);
+    rig.advance(RETRY_DELAY);
+    assert!(rig.engage_out(0));
+    rig.advance(10);
+    rig.advance(500); // still stuck on the second attempt
+    assert_eq!(rig.sensor_fault[0], 2);
+}
+
+#[test]
+fn retry_count_above_ten_is_rejected() {
+    let mut engine = Engine::new(1).unwrap();
+    assert_eq!(engine.configure(0, &with_retries(10)), Ok(()));
+    assert_eq!(
+        engine.configure(0, &with_retries(11)),
+        Err(ErrorCode::InvalidConfig)
+    );
 }

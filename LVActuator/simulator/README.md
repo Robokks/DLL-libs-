@@ -32,7 +32,7 @@ Open <http://localhost:8080>. Eight demo actuators (one of each kind, including 
 
 - Buttons for Disengage / Engage / Mid / No activity and Reset per actuator
 - Interlock and Permissive switches, System health, Reset all, First-out fault
-- **Inject plant fault**: jammed, slow (low pressure), stuck switch, broken solenoid
+- **Inject plant fault**: jammed, slow (low pressure), stuck switch, broken solenoid, sticky valve (fails once, to see the retry)
 - Animated cylinder, solenoid and switch lamps, timers, travel time, cycle count
 - Two actuators with a **4-20 mA position sensor** (sensor only, and sensor + switches):
   sensor mA, actual position, speed, sensor faults; inject *sensor wire broken* or *sensor stuck*
@@ -64,6 +64,8 @@ python run_scenarios.py --report scenario_report.html
 | Switch / sensor disagreement | Sensor fault 3 |
 | Up/down conveyor: stop on the proximity edge | Momentary feedback: stop in the same cycle, coasting, latched position, mid, re-crossing a sensor |
 | Conveyor: missed proximity sensor | Max run time stops the motor before the stopper |
+| Sticky valve: retry succeeds | First attempt fails, retry works, retry warning set |
+| Jammed with retries | Fault only after the last attempt |
 | Conveyor start-up: mid search from above / below | Unknown position: search down, reverse at the bottom sensor, stop at mid |
 
 The report shows PASS / FAIL per check and a timing diagram per scenario.

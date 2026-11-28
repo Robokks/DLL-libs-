@@ -71,6 +71,7 @@ class Simulator:
                                       sensor_raw_range=raw_range, seed=actuator_id + 1)
             self.plants.append(plant)
         self._overloaded = [False] * len(setups)
+        self._last_attempt = [0] * len(setups)
 
         # One history per actuator: deque of [time_ms, *SIGNALS].
         self.history = [deque(maxlen=history_cycles) for _ in setups]
@@ -123,6 +124,11 @@ class Simulator:
             if overloaded and not self._overloaded[actuator_id]:
                 self.log(f"MOTOR OVERLOAD: {self.setups[actuator_id].name} hit the stopper")
             self._overloaded[actuator_id] = overloaded
+            if dll.retry_attempt[actuator_id] != self._last_attempt[actuator_id]:
+                if dll.retry_attempt[actuator_id]:
+                    self.log(f"RETRY {dll.retry_attempt[actuator_id]}: "
+                             f"{self.setups[actuator_id].name}")
+                self._last_attempt[actuator_id] = dll.retry_attempt[actuator_id]
             sensor_fault = dll.sensor_fault[actuator_id]
             if sensor_fault != self._last_sensor_fault[actuator_id]:
                 if sensor_fault:
@@ -191,6 +197,9 @@ class Simulator:
             "stroke": round(plant.position_percent, 1),
             "has_sensor": setup.sensor is not None,
             "plant": setup.plant,
+            "retry_attempt": dll.retry_attempt[actuator_id],
+            "retry_total": dll.retry_total[actuator_id],
+            "retry_warning": dll.retry_warning[actuator_id],
             "momentary": bool(setup.config.commands[1].feedback_type),
             "overloaded": getattr(plant, "overloaded", False),
             "feedback_source": SOURCE_NAMES[setup.sensor.feedback_source if setup.sensor else 0],
@@ -204,6 +213,7 @@ class Simulator:
                 "stuck": plant.stuck_switches, "broken_solenoid": plant.broken_solenoid,
                 "sensor_broken": plant.sensor_broken,
                 "sensor_stuck": plant.sensor_stuck_at is not None,
+                "sticky_attempts": plant.sticky_attempts,
             },
         }
 

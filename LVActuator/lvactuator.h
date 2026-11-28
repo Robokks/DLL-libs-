@@ -72,6 +72,8 @@ typedef struct {
     uint32_t solenoid_mode;         /* 0 Pulse, 1 Hold until feedback             */
     uint32_t simulated_travel_ms;   /* simulation mode only                       */
     uint32_t feedback_type;         /* 0 Continuous, 1 Momentary (SPEC.md 16)     */
+    uint32_t retry_count;           /* extra attempts before the fault, 0..10    */
+    uint32_t retry_delay_ms;        /* pause with outputs OFF between attempts    */
 } LvaCommandSettings;
 
 typedef struct {
@@ -137,6 +139,7 @@ int32_t LVA_Execute(
     uint32_t *solenoid_timer_ms, uint32_t *feedback_timer_ms,
     uint8_t *position, uint32_t *travel_time_ms, uint32_t *cycle_count,
     uint16_t *fault_id, uint8_t *command_error,
+    uint8_t *retry_attempt, uint32_t *retry_total, uint8_t *retry_warning,
     uint16_t *first_out_fault_id);
 
 /* Position sensor functions (SPEC.md section 15). LVA_ExecuteSensor works for
@@ -157,6 +160,7 @@ int32_t LVA_ExecuteSensor(
     uint32_t *solenoid_timer_ms, uint32_t *feedback_timer_ms,
     uint8_t *position, uint32_t *travel_time_ms, uint32_t *cycle_count,
     uint16_t *fault_id, uint8_t *command_error,
+    uint8_t *retry_attempt, uint32_t *retry_total, uint8_t *retry_warning,
     float *actual_position_pct, float *speed_pct_per_s, uint8_t *sensor_fault,
     uint16_t *first_out_fault_id);
 

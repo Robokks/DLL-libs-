@@ -20,6 +20,11 @@ impl Timer {
         }
     }
 
+    /// Configured duration.
+    pub fn duration_ms(&self) -> u32 {
+        self.duration_ms
+    }
+
     /// Time since the timer started (roll-over safe).
     pub fn elapsed_ms(&self, now_ms: u32) -> u32 {
         now_ms.wrapping_sub(self.started_at_ms)

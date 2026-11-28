@@ -25,7 +25,7 @@ class CommandSettings(C.Structure):
     _fields_ = [(name, C.c_uint32) for name in (
         "solenoid_on_time_ms", "feedback_delay_ms", "feedback_mode",
         "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms",
-        "feedback_type")]
+        "feedback_type", "retry_count", "retry_delay_ms")]
 
 
 class ActuatorConfig(C.Structure):
@@ -65,13 +65,13 @@ close = declare("LVA_Close")
 configure = declare("LVA_Configure", C.c_int32, C.POINTER(ActuatorConfig))
 execute = declare("LVA_Execute", C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
                   U8P, U8P, U8P, U8P, U8P,
-                  U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P, U16P)
+                  U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P, U8P, U32P, U8P, U16P)
 configure_sensor = declare("LVA_ConfigureSensor", C.c_int32, C.POINTER(ActuatorConfig),
                            C.POINTER(SensorConfig))
 execute_sensor = declare("LVA_ExecuteSensor", C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32,
                          C.POINTER(C.c_int8), U8P, U8P, U8P, U8P, U8P, F32P,
                          U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P,
-                         F32P, F32P, U8P, U16P)
+                         U8P, U32P, U8P, F32P, F32P, U8P, U16P)
 reset = declare("LVA_Reset", C.c_int32)
 reset_all = declare("LVA_ResetAll")
 get_status = declare("LVA_GetStatus", C.c_int32, C.POINTER(Status))
@@ -111,6 +111,9 @@ class Arrays:
         self.cycle_count = (C.c_uint32 * count)()
         self.fault_id = (C.c_uint16 * count)()
         self.command_error = (C.c_uint8 * count)()
+        self.retry_attempt = (C.c_uint8 * count)()
+        self.retry_total = (C.c_uint32 * count)()
+        self.retry_warning = (C.c_uint8 * count)()
         self.first_out = C.c_uint16()
         self.position_raw = (C.c_float * count)(*([4.0] * count))
         self.actual_position = (C.c_float * count)()
@@ -123,6 +126,7 @@ class Arrays:
                        self.interlock, self.permissive, self.engage, self.disengage,
                        self.task_over, self.solenoid_timer, self.feedback_timer, self.position,
                        self.travel_time, self.cycle_count, self.fault_id, self.command_error,
+                       self.retry_attempt, self.retry_total, self.retry_warning,
                        C.byref(self.first_out))
 
     def run_sensor(self, time_ms):
@@ -132,6 +136,7 @@ class Arrays:
                               self.engage, self.disengage, self.task_over, self.solenoid_timer,
                               self.feedback_timer, self.position, self.travel_time,
                               self.cycle_count, self.fault_id, self.command_error,
+                              self.retry_attempt, self.retry_total, self.retry_warning,
                               self.actual_position, self.speed, self.sensor_fault,
                               C.byref(self.first_out))
 
@@ -141,15 +146,15 @@ class ApiTests(unittest.TestCase):
         close()
 
     def test_layout_sizes(self):
-        self.assertEqual(C.sizeof(CommandSettings), 32)
-        self.assertEqual(C.sizeof(ActuatorConfig), 6 * 4 + 3 * 32)
+        self.assertEqual(C.sizeof(CommandSettings), 40)
+        self.assertEqual(C.sizeof(ActuatorConfig), 6 * 4 + 3 * 40)
         self.assertEqual(C.sizeof(Status), 11 * 4)
         self.assertEqual(C.sizeof(SensorConfig), 14 * 4)
 
     def test_version(self):
         major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
         self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
-        self.assertEqual((major.value, minor.value, patch.value), (1, 3, 0))
+        self.assertEqual((major.value, minor.value, patch.value), (1, 4, 0))
         self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
 
     def test_not_initialized(self):

@@ -25,9 +25,10 @@ CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/c
 
 # Demo plant: one actuator of each kind.
 DEMO_ACTUATORS = [
-    ActuatorSetup("Clamp cylinder", travel_time_ms=1200,
+    ActuatorSetup("Clamp cylinder (2 retries)", travel_time_ms=1200,
                   acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDBACK_ONLY,
-                  solenoid_on_time_ms=500, feedback_delay_ms=2000, max_solenoid_on_ms=10000),
+                  solenoid_on_time_ms=500, feedback_delay_ms=2000, max_solenoid_on_ms=10000,
+                  retry_count=2, retry_delay_ms=500),
     ActuatorSetup("Gate valve (3 position)", travel_time_ms=2000,
                   acting_type=DOUBLE_ACTING, feedback_count=3, feedback_mode=FEEDBACK_ONLY,
                   solenoid_mode=HOLD_UNTIL_FEEDBACK, feedback_delay_ms=3000),

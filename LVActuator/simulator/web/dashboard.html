@@ -49,6 +49,7 @@ const PLANT_FAULTS = [
   ["broken_disengage", "Disengage solenoid broken"],
   ["sensor_broken", "Position sensor wire broken", "sensor"],
   ["sensor_stuck", "Position sensor stuck", "sensor"],
+  ["sticky", "Sticky valve (fails once)"],
   ["clear", "Clear plant faults"],
 ];
 
@@ -103,6 +104,9 @@ function createCard(actuator) {
       <div>Solenoid timer<b data-field="solenoid_timer_ms"></b></div>
       <div>Feedback timer<b data-field="feedback_timer_ms"></b></div>
       <div>Travel time<b data-field="travel_time_ms"></b></div>
+      <div>Retry attempt<b data-field="retry_attempt"></b></div>
+      <div>Retries total<b data-field="retry_total"></b></div>
+      <div>Retry warning<b data-field="retry_warning"></b></div>
       ${actuator.has_sensor ? `
       <div>Sensor<b data-field="sensor_raw"></b></div>
       <div>Actual position<b data-field="actual_position"></b></div>
@@ -181,6 +185,9 @@ function updateCard(a) {
   field("solenoid_timer_ms", a.solenoid_timer_ms + " ms");
   field("feedback_timer_ms", a.feedback_timer_ms + " ms");
   field("travel_time_ms", a.travel_time_ms + " ms");
+  field("retry_attempt", a.retry_attempt);
+  field("retry_total", a.retry_total);
+  field("retry_warning", a.retry_warning ? "YES" : "no");
   if (a.has_sensor) {
     field("sensor_raw", a.sensor_raw.toFixed(2) + " mA");
     field("actual_position", a.actual_position.toFixed(1) + " %");
@@ -244,7 +251,7 @@ function render(state) {
   document.getElementById("first-out").textContent =
     state.first_out_fault_id ? `${state.first_out_fault_id} · ${state.first_out_text}` : "No fault";
   document.getElementById("events").innerHTML = state.events.slice().reverse().map((e) =>
-    `<div class="${/^(SENSOR FAULT|FAULT|MOTOR OVERLOAD)/.test(e.text) ? "fault" : ""}">${(e.time_ms / 1000).toFixed(2)} s  ${e.text}</div>`).join("");
+    `<div class="${/^(SENSOR FAULT|FAULT|MOTOR OVERLOAD)/.test(e.text) ? "fault" : /^RETRY/.test(e.text) ? "warn" : ""}">${(e.time_ms / 1000).toFixed(2)} s  ${e.text}</div>`).join("");
 }
 
 async function poll() {

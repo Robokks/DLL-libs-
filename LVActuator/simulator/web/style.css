@@ -125,6 +125,7 @@ svg.timing .fault-text { fill: var(--fault); font-size: 11px; font-weight: 600; 
 .events { font-family: var(--mono); font-size: 12px; max-height: 220px; overflow-y: auto; }
 .events div { padding: 2px 0; border-bottom: 1px solid var(--line); }
 .events .fault { color: var(--fault); }
+.events .warn { color: var(--out); }
 
 .badge { font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 99px; }
 .badge.pass { background: color-mix(in srgb, var(--done) 18%, transparent); color: var(--done); }

@@ -34,6 +34,10 @@ pub struct LvaCommandSettings {
     pub simulated_travel_ms: u32,
     /// 0 = Continuous, 1 = Momentary (SPEC.md section 16).
     pub feedback_type: u32,
+    /// Extra attempts before the fault, 0..=10 (SPEC.md section 17).
+    pub retry_count: u32,
+    /// Pause with outputs OFF between attempts.
+    pub retry_delay_ms: u32,
 }
 
 /// Complete configuration of one actuator.
@@ -71,6 +75,8 @@ pub struct CommandSettings {
     pub solenoid_mode: SolenoidMode,
     pub simulated_travel_ms: u32,
     pub feedback_type: FeedbackType,
+    pub retry_count: u8,
+    pub retry_delay_ms: u32,
 }
 
 impl CommandSettings {
@@ -153,6 +159,9 @@ impl ActuatorConfig {
     }
 }
 
+/// Maximum Retry Count per command.
+const MAX_RETRY_COUNT: u8 = 10;
+
 /// Placeholder for commands the actuator cannot execute.
 const UNUSED_COMMAND: CommandSettings = CommandSettings {
     solenoid_on_time_ms: 0,
@@ -162,6 +171,8 @@ const UNUSED_COMMAND: CommandSettings = CommandSettings {
     solenoid_mode: SolenoidMode::Pulse,
     simulated_travel_ms: 0,
     feedback_type: FeedbackType::Continuous,
+    retry_count: 0,
+    retry_delay_ms: 0,
 };
 
 /// Validates the settings of one command (SPEC.md section 11, config validation).
@@ -227,6 +238,12 @@ fn validate_command(
         }
     }
 
+    // Retry count limit (SPEC.md 17.1).
+    let retry_count = u8::try_from(raw.retry_count)
+        .ok()
+        .filter(|&count| count <= MAX_RETRY_COUNT)
+        .ok_or(ErrorCode::InvalidConfig)?;
+
     // A double acting pulse of 0 ms would never move the actuator.
     let uses_pulse = match feedback_mode {
         FeedbackMode::Bypass => true,
@@ -245,6 +262,8 @@ fn validate_command(
         solenoid_mode,
         simulated_travel_ms: raw.simulated_travel_ms,
         feedback_type,
+        retry_count,
+        retry_delay_ms: raw.retry_delay_ms,
     })
 }
 
