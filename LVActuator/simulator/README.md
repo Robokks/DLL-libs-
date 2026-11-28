@@ -64,6 +64,7 @@ python run_scenarios.py --report scenario_report.html
 | Switch / sensor disagreement | Sensor fault 3 |
 | Up/down conveyor: stop on the proximity edge | Momentary feedback: stop in the same cycle, coasting, latched position, mid, re-crossing a sensor |
 | Conveyor: missed proximity sensor | Max run time stops the motor before the stopper |
+| Conveyor start-up: mid search from above / below | Unknown position: search down, reverse at the bottom sensor, stop at mid |
 
 The report shows PASS / FAIL per check and a timing diagram per scenario.
 Exit code 1 when a check fails, so it also runs in CI. Add scenarios in

@@ -522,14 +522,30 @@ LabVIEW cluster.
    (sensor broken, pulse too short), the output turns OFF and the timeout fault
    is raised when the delay expires. Set it slightly above the normal travel
    time so the drive stops **before reaching the stopper**.
-5. Mid uses the latched position to choose the direction (section 4.3).
+5. Mid uses the latched position to choose the direction (section 4.3); with
+   an unknown position it searches, going down first (16.3).
 6. Still active: multiple feedbacks fault, mismatch (another position's sensor
    turns ON during travel or after completion; the mid sensor passed between
    the end positions is not a mismatch), interlock, coil protection.
 7. The sensor of the position being **left** is not a mismatch: after coasting
    past it, the carrier crosses it again when it reverses.
 
-### 16.3 Loop time requirement
+### 16.3 Mid search at start-up
+
+After power-up the carrier may stand between sensors, so the position is
+Unknown. For an actuator whose **mid command is Momentary**, a Mid command with
+an unknown position (or while moving) **searches for mid, going down first**:
+
+| Carrier was | What happens |
+|---|---|
+| Above mid | Runs down, stops on the mid sensor edge |
+| Below mid | Runs down, reaches the bottom sensor first, **reverses up** in the same cycle and stops on the mid sensor edge |
+
+- The bottom sensor seen during the search is not a mismatch.
+- Feedback Delay Time (max run time) applies to each direction: it restarts when the search reverses.
+- With Continuous mid feedback, Mid with an unknown position still returns `POSITION_UNKNOWN` (section 4.3).
+
+### 16.4 Loop time requirement
 
 The DLL sees the sensor only once per LabVIEW loop. The sensor must stay ON
 for **at least 2 loop periods** at full speed:

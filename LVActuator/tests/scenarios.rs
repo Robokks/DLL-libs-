@@ -1179,3 +1179,53 @@ fn momentary_recrossing_the_start_sensor_is_not_a_mismatch() {
     assert_eq!(rig.fault(0), 0);
     assert!(rig.disengage_out(0));
 }
+
+#[test]
+fn momentary_mid_search_from_above_mid_goes_down() {
+    let mut rig = Rig::single(conveyor());
+    rig.travelling(0); // power-up between sensors: position unknown
+    rig.advance(10);
+    assert_eq!(rig.position(0), Position::Unknown as u8);
+    rig.command(0, MID);
+    assert_eq!(rig.error(0), 0);
+    assert!(rig.disengage_out(0), "search starts going down");
+    rig.advance(500);
+    rig.at_mid(0);
+    rig.advance(10);
+    assert!(!rig.disengage_out(0));
+    assert!(rig.task_over(0));
+    rig.travelling(0);
+    rig.advance(10);
+    assert_eq!(rig.position(0), Position::Mid as u8);
+}
+
+#[test]
+fn momentary_mid_search_from_below_mid_reverses_at_bottom() {
+    let mut rig = Rig::single(conveyor());
+    rig.travelling(0);
+    rig.advance(10);
+    rig.command(0, MID);
+    rig.advance(DELAY - 100); // long way down (below mid)
+    rig.at_disengaged(0); // bottom sensor first
+    rig.advance(10);
+    assert!(!rig.disengage_out(0));
+    assert!(rig.engage_out(0), "reversed up in the same cycle");
+    assert_eq!(rig.fault(0), 0);
+    rig.travelling(0);
+    rig.advance(DELAY - 100); // max run time restarted at the reversal
+    assert_eq!(rig.fault(0), 0);
+    rig.at_mid(0);
+    rig.advance(10);
+    assert!(!rig.engage_out(0));
+    assert!(rig.task_over(0));
+}
+
+#[test]
+fn continuous_mid_with_unknown_position_is_still_rejected() {
+    let mut rig = Rig::single(config(DOUBLE, 3, FEEDBACK_ONLY));
+    rig.travelling(0);
+    rig.advance(10);
+    rig.command(0, MID);
+    assert_eq!(rig.error(0), ErrorCode::PositionUnknown as u8);
+    assert!(!rig.disengage_out(0) && !rig.engage_out(0));
+}

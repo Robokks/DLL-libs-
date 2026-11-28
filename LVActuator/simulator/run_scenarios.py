@@ -248,6 +248,33 @@ def build_scenarios():
         .expect(3400, "Stopper not hit, motor not overloaded",
                 lambda s: s["stroke"] < 100 and not s["overloaded"]))
 
+    def conveyor_at(start_percent):
+        setup = conveyor()
+        setup.start_percent = start_percent
+        return setup
+
+    scenarios.append(
+        Scenario("Conveyor start-up: mid search from above",
+                 "Power-up at 70 % between sensors (position unknown). Mid searches down.",
+                 conveyor_at(70.0), 2500)
+        .expect(100, "Position unknown at start-up", lambda s: s["position"] == "Unknown")
+        .at(200, "Command Mid", command(MID))
+        .expect(300, "Search runs down", lambda s: s["disengage"] == 1 and s["command_error"] == "OK")
+        .expect(1200, "Stopped at mid", lambda s: s["position"] == "Mid" and not s["disengage"])
+        .expect(2400, "No fault", lambda s: s["fault_id"] == 0))
+
+    scenarios.append(
+        Scenario("Conveyor start-up: mid search from below",
+                 "Power-up at 30 %: down to the bottom sensor, reverse up, stop at mid.",
+                 conveyor_at(30.0), 3500)
+        .at(200, "Command Mid", command(MID))
+        .expect(300, "Search runs down", lambda s: s["disengage"] == 1)
+        .expect(1100, "Bottom sensor reached: reversed up",
+                lambda s: s["engage"] == 1 and not s["disengage"])
+        .expect(2600, "Stopped at mid, no fault",
+                lambda s: s["position"] == "Mid" and not s["engage"] and s["fault_id"] == 0)
+        .expect(3400, "Stoppers not hit", lambda s: not s["overloaded"]))
+
     # -- Position sensor (SPEC.md section 15) ---------------------------------
 
     def sensor_valve(**sensor):
