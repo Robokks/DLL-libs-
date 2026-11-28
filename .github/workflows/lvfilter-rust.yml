@@ -1,0 +1,72 @@
+name: LVFilter Rust builds and ABI tests
+on:
+  push:
+    paths:
+      - 'LVFilter_V2/**'
+      - '.github/workflows/lvfilter-rust.yml'
+  pull_request:
+    paths:
+      - 'LVFilter_V2/**'
+      - '.github/workflows/lvfilter-rust.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            python_arch: x64
+            file: lvfilter_v2.dll
+            output: LVFilter_Rust_x64.dll
+          - os: windows-2022
+            target: i686-pc-windows-msvc
+            python_arch: x86
+            file: lvfilter_v2.dll
+            output: LVFilter_Rust_x86.dll
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            python_arch: x64
+            file: liblvfilter_v2.so
+            output: libLVFilter_Rust_linux_x64.so
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: LVFilter_V2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.python_arch }}
+      - name: Build Windows with static CRT
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = '-C target-feature=+crt-static'
+          cargo build --release --target ${{ matrix.target }}
+      - name: Build Linux
+        if: runner.os == 'Linux'
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Install SciPy reference
+        if: runner.os == 'Linux'
+        run: python -m pip install scipy
+      - name: Test ABI on native runner
+        run: python tests/test_api.py target/${{ matrix.target }}/release/${{ matrix.file }}
+      - name: Stage library and integration guide
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/${{ matrix.file }} dist/${{ matrix.output }}
+          cp README.md lvfilter_v2.h dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LVFilter_Rust_${{ matrix.target }}
+          path: LVFilter_V2/dist/
+          if-no-files-found: error
