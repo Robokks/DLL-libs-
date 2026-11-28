@@ -34,6 +34,12 @@ jobs:
             python_arch: x64
             file: liblvactuator.so
             output: libLVActuator_linux_x64.so
+          # NI Linux RT ARM controllers (cRIO-906x, sbRIO, myRIO): ARMv7, soft-float ABI.
+          - os: ubuntu-22.04
+            target: armv7-unknown-linux-gnueabi
+            python_arch: x64
+            file: liblvactuator.so
+            output: libLVActuator_nilrt_armv7.so
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -53,22 +59,42 @@ jobs:
         run: |
           $env:RUSTFLAGS = '-C target-feature=+crt-static'
           cargo build --release --target ${{ matrix.target }}
-      - name: Build Linux
+      # Linux builds link against glibc 2.17 (cargo-zigbuild), so the same
+      # library loads on desktop Linux and on older NI Linux RT releases.
+      - name: Build Linux (glibc 2.17, also NI Linux RT)
         if: runner.os == 'Linux'
-        run: cargo build --release --target ${{ matrix.target }}
+        run: |
+          python -m pip install ziglang
+          cargo install --locked cargo-zigbuild
+          cargo zigbuild --release --target ${{ matrix.target }}.2.17
+      - name: Check glibc requirement
+        if: runner.os == 'Linux'
+        run: |
+          need=$(objdump -T target/${{ matrix.target }}/release/${{ matrix.file }} | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "Highest glibc symbol: $need"
+          test "$(printf '%s\nGLIBC_2.17\n' "$need" | sort -V | tail -1)" = "GLIBC_2.17"
+      - name: Scenario tests on emulated ARMv7
+        if: matrix.target == 'armv7-unknown-linux-gnueabi'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-user libc6-armel-cross
+          cargo zigbuild --release --tests --target ${{ matrix.target }}.2.17
+          for test in $(find target/${{ matrix.target }}/release/deps -maxdepth 1 -type f -executable \( -name 'scenarios-*' -o -name 'lvactuator-*' \) ! -name '*.so'); do
+            qemu-arm -L /usr/arm-linux-gnueabi "$test"
+          done
       - name: Format and lint check
-        if: runner.os == 'Linux'
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           rustup component add rustfmt clippy
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
       - name: Scenario tests (native target)
-        if: matrix.target != 'i686-pc-windows-msvc'
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
         run: cargo test --release
       - name: Test ABI on native runner
+        if: matrix.target != 'armv7-unknown-linux-gnueabi'
         run: python tests/test_api.py target/${{ matrix.target }}/release/${{ matrix.file }}
       - name: Simulator scenarios (real DLL + plant model)
-        if: runner.os == 'Linux'
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: python simulator/run_scenarios.py --library target/${{ matrix.target }}/release/${{ matrix.file }} --report scenario_report.html
       - name: Stage library and integration guide
         shell: bash

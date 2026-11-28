@@ -20,7 +20,7 @@ timers and state internally.
 | Acting type | Single acting (spring return), Double acting |
 | Feedback | None, 2 feedbacks (engaged / disengaged), 3 feedbacks (engaged / disengaged / mid) |
 | Actuator count | 1–256, set in `Init(count)` (ID 0 to count−1) |
-| Targets | Windows x86 / x64, Linux x64 (NI Linux RT qualification pending) |
+| Targets | Windows x86 / x64, Linux x64, NI Linux RT x64 and ARMv7 (hardware qualification pending) |
 
 ## 3. Commands
 

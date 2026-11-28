@@ -9,14 +9,24 @@ pneumatic actuators** with one call per loop: single or double acting,
 
 ## Builds
 
-| Platform | File |
-|---|---|
-| Windows x64 | `LVActuator_x64.dll` |
-| Windows x86 | `LVActuator_x86.dll` |
-| Linux x64 | `libLVActuator_linux_x64.so` |
+| Platform | File | Notes |
+|---|---|---|
+| Windows x64 (LabVIEW 64-bit) | `LVActuator_x64.dll` | Static C runtime, no redistributable needed |
+| Windows x86 (LabVIEW 32-bit) | `LVActuator_x86.dll` | Static C runtime |
+| Linux x64 and **NI Linux RT x64** (cRIO-903x/904x/905x, PXI, IC) | `libLVActuator_linux_x64.so` | Needs only glibc 2.17 or newer |
+| **NI Linux RT ARM** (cRIO-906x, sbRIO, myRIO) | `libLVActuator_nilrt_armv7.so` | ARMv7, soft-float calling convention like NI's toolchain; glibc 2.4+ |
 
-Built and tested by GitHub Actions (`.github/workflows/lvactuator-rust.yml`).
-NI Linux RT and LabVIEW qualification is pending.
+Built and tested by GitHub Actions (`.github/workflows/lvactuator-rust.yml`):
+the ARM build runs all Rust tests under QEMU emulation. Not yet qualified on
+real NI hardware.
+
+**Real-time notes:** `LVA_Execute` does not allocate memory, uses no threads
+and does no I/O; one uncontended mutex lock per call. Call it from a single
+timed loop.
+
+**Deploying to NI Linux RT:** copy the `.so` to the target, e.g.
+`/usr/local/lib/`, run `ldconfig`, and in the Call Library Function Node use
+the library name `liblvactuator.so` (or the full path).
 
 ## Using it from LabVIEW
 
