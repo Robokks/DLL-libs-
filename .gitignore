@@ -1,0 +1,4 @@
+
+# graphify: keep graph.json, graph.html, GRAPH_REPORT.md and the manifest; skip temp/cache
+graphify-out/.graphify_*
+graphify-out/cache/
