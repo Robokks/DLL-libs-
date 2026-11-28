@@ -37,6 +37,7 @@ ERROR_NAMES = {
 SINGLE_ACTING, DOUBLE_ACTING = 0, 1
 BYPASS, FEEDBACK_ONLY, FEEDBACK_AND_TIME = 0, 1, 2
 PULSE, HOLD_UNTIL_FEEDBACK = 0, 1
+CONTINUOUS, MOMENTARY = 0, 1
 
 
 def describe_fault(fault_id):
@@ -54,7 +55,8 @@ def describe_fault(fault_id):
 class CommandSettings(C.Structure):
     _fields_ = [(name, C.c_uint32) for name in (
         "solenoid_on_time_ms", "feedback_delay_ms", "feedback_mode",
-        "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms")]
+        "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms",
+        "feedback_type")]
 
 
 class ActuatorConfig(C.Structure):
@@ -65,7 +67,8 @@ class ActuatorConfig(C.Structure):
 
 def make_config(acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDBACK_ONLY,
                 solenoid_on_time_ms=500, feedback_delay_ms=2000, solenoid_mode=PULSE,
-                max_solenoid_on_ms=0, fault_type_enable=0xFF, interlock_latch=0, medium=1):
+                max_solenoid_on_ms=0, fault_type_enable=0xFF, interlock_latch=0, medium=1,
+                feedback_type=CONTINUOUS):
     """Configuration with the same settings for all three commands."""
     command = CommandSettings(
         solenoid_on_time_ms=solenoid_on_time_ms,
@@ -75,6 +78,7 @@ def make_config(acting_type=DOUBLE_ACTING, feedback_count=2, feedback_mode=FEEDB
         fault_enable=1,
         solenoid_mode=solenoid_mode,
         simulated_travel_ms=300,
+        feedback_type=feedback_type,
     )
     return ActuatorConfig(
         medium=medium, acting_type=acting_type, feedback_count=feedback_count,

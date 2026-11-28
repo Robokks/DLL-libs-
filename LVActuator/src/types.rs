@@ -116,6 +116,12 @@ impl Feedback {
         position.as_target().map(Feedback::only).unwrap_or_default()
     }
 
+    /// This feedback with the signal of `target` also active.
+    pub fn with_active(mut self, target: Target) -> Feedback {
+        self.set(target, true);
+        self
+    }
+
     /// Is the feedback signal for `target` active?
     pub fn is_active(self, target: Target) -> bool {
         match target {
@@ -226,6 +232,15 @@ pub enum FeedbackMode {
     FeedbackOnly,
     /// Solenoid ON for the full Feedback Delay Time; feedback checked at the end.
     FeedbackAndTime,
+}
+
+/// Is the feedback signal present all the time at the position (SPEC.md 16)?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedbackType {
+    /// Feedback stays ON while at the position.
+    Continuous,
+    /// Short pulse (proximity sensor passed): stop on the edge, latch the position.
+    Momentary,
 }
 
 /// Double acting solenoid drive (SPEC.md section 14.2).

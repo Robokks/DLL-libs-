@@ -6,7 +6,9 @@
 //! converts the raw numbers into typed values used by the logic.
 
 use crate::error::ErrorCode;
-use crate::types::{ActingType, FeedbackCount, FeedbackMode, Medium, SolenoidMode, Target};
+use crate::types::{
+    ActingType, FeedbackCount, FeedbackMode, FeedbackType, Medium, SolenoidMode, Target,
+};
 
 // ---------------------------------------------------------------------------
 // C layout (must match lvactuator.h)
@@ -30,6 +32,8 @@ pub struct LvaCommandSettings {
     pub solenoid_mode: u32,
     /// Simulated travel time in ms (simulation mode only).
     pub simulated_travel_ms: u32,
+    /// 0 = Continuous, 1 = Momentary (SPEC.md section 16).
+    pub feedback_type: u32,
 }
 
 /// Complete configuration of one actuator.
@@ -66,6 +70,7 @@ pub struct CommandSettings {
     pub fault_enable: bool,
     pub solenoid_mode: SolenoidMode,
     pub simulated_travel_ms: u32,
+    pub feedback_type: FeedbackType,
 }
 
 impl CommandSettings {
@@ -156,6 +161,7 @@ const UNUSED_COMMAND: CommandSettings = CommandSettings {
     fault_enable: false,
     solenoid_mode: SolenoidMode::Pulse,
     simulated_travel_ms: 0,
+    feedback_type: FeedbackType::Continuous,
 };
 
 /// Validates the settings of one command (SPEC.md section 11, config validation).
@@ -173,6 +179,11 @@ fn validate_command(
     let solenoid_mode = match raw.solenoid_mode {
         0 => SolenoidMode::Pulse,
         1 => SolenoidMode::HoldUntilFeedback,
+        _ => return Err(ErrorCode::InvalidConfig),
+    };
+    let feedback_type = match raw.feedback_type {
+        0 => FeedbackType::Continuous,
+        1 => FeedbackType::Momentary,
         _ => return Err(ErrorCode::InvalidConfig),
     };
     let check_enable = parse_bool(raw.feedback_check_enable)?;
@@ -204,6 +215,18 @@ fn validate_command(
     if solenoid_mode == SolenoidMode::HoldUntilFeedback && !checks_feedback {
         return Err(ErrorCode::InvalidConfig);
     }
+    // Momentary: double acting, held until the sensor edge (SPEC.md 16.1).
+    if feedback_type == FeedbackType::Momentary {
+        let holds_until_feedback =
+            target == Target::Mid || solenoid_mode == SolenoidMode::HoldUntilFeedback;
+        let valid = config.acting_type == ActingType::Double
+            && feedback_mode == FeedbackMode::FeedbackOnly
+            && holds_until_feedback;
+        if !valid {
+            return Err(ErrorCode::InvalidConfig);
+        }
+    }
+
     // A double acting pulse of 0 ms would never move the actuator.
     let uses_pulse = match feedback_mode {
         FeedbackMode::Bypass => true,
@@ -221,6 +244,7 @@ fn validate_command(
         fault_enable,
         solenoid_mode,
         simulated_travel_ms: raw.simulated_travel_ms,
+        feedback_type,
     })
 }
 

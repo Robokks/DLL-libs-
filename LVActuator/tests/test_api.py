@@ -24,7 +24,8 @@ POSITION_DISENGAGED, POSITION_ENGAGED = 1, 2
 class CommandSettings(C.Structure):
     _fields_ = [(name, C.c_uint32) for name in (
         "solenoid_on_time_ms", "feedback_delay_ms", "feedback_mode",
-        "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms")]
+        "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms",
+        "feedback_type")]
 
 
 class ActuatorConfig(C.Structure):
@@ -140,15 +141,15 @@ class ApiTests(unittest.TestCase):
         close()
 
     def test_layout_sizes(self):
-        self.assertEqual(C.sizeof(CommandSettings), 28)
-        self.assertEqual(C.sizeof(ActuatorConfig), 6 * 4 + 3 * 28)
+        self.assertEqual(C.sizeof(CommandSettings), 32)
+        self.assertEqual(C.sizeof(ActuatorConfig), 6 * 4 + 3 * 32)
         self.assertEqual(C.sizeof(Status), 11 * 4)
         self.assertEqual(C.sizeof(SensorConfig), 14 * 4)
 
     def test_version(self):
         major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
         self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
-        self.assertEqual((major.value, minor.value, patch.value), (1, 1, 0))
+        self.assertEqual((major.value, minor.value, patch.value), (1, 2, 0))
         self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
 
     def test_not_initialized(self):

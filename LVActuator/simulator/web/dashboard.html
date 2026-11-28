@@ -85,7 +85,7 @@ function createCard(actuator) {
   root.innerHTML = `
     <div class="row space">
       <div><h2>${actuator.id}. ${actuator.name}</h2>
-        <div class="sub">${actuator.medium} · ${actuator.acting} acting · ${actuator.feedback_count} positions · ${actuator.feedback_source}</div></div>
+        <div class="sub">${actuator.medium} · ${actuator.acting} acting · ${actuator.feedback_count} positions · ${actuator.feedback_source}${actuator.momentary ? " · momentary" : ""}</div></div>
       <span class="lamp" data-lamp="task">Task Over</span>
     </div>
     ${cylinderSvg()}
@@ -191,6 +191,9 @@ function updateCard(a) {
   if (a.fault_id) {
     faultBox.className = "fault-box";
     faultBox.textContent = `Fault ${a.fault_id} · ${a.fault_text}`;
+  } else if (a.overloaded) {
+    faultBox.className = "fault-box";
+    faultBox.textContent = "MOTOR OVERLOAD: carrier hit the stopper (plant)";
   } else if (a.sensor_fault) {
     faultBox.className = "fault-box";
     faultBox.textContent = `Sensor fault ${a.sensor_fault} · ${a.sensor_fault_text}`;
@@ -241,7 +244,7 @@ function render(state) {
   document.getElementById("first-out").textContent =
     state.first_out_fault_id ? `${state.first_out_fault_id} · ${state.first_out_text}` : "No fault";
   document.getElementById("events").innerHTML = state.events.slice().reverse().map((e) =>
-    `<div class="${/^(SENSOR )?FAULT/.test(e.text) ? "fault" : ""}">${(e.time_ms / 1000).toFixed(2)} s  ${e.text}</div>`).join("");
+    `<div class="${/^(SENSOR FAULT|FAULT|MOTOR OVERLOAD)/.test(e.text) ? "fault" : ""}">${(e.time_ms / 1000).toFixed(2)} s  ${e.text}</div>`).join("");
 }
 
 async function poll() {

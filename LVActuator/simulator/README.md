@@ -28,7 +28,7 @@ Requirements: Python 3.9+, no extra packages. Build the DLL first:
 ```
 python server.py
 ```
-Open <http://localhost:8080>. Seven demo actuators (one of each kind):
+Open <http://localhost:8080>. Eight demo actuators (one of each kind, including an up/down conveyor with proximity sensors):
 
 - Buttons for Disengage / Engage / Mid / No activity and Reset per actuator
 - Interlock and Permissive switches, System health, Reset all, First-out fault
@@ -62,6 +62,8 @@ python run_scenarios.py --report scenario_report.html
 | Sensor wire broken | Sensor fault 1 (out of range) |
 | Jam detected by the sensor | Sensor fault 2 (no movement), before the feedback timeout |
 | Switch / sensor disagreement | Sensor fault 3 |
+| Up/down conveyor: stop on the proximity edge | Momentary feedback: stop in the same cycle, coasting, latched position, mid, re-crossing a sensor |
+| Conveyor: missed proximity sensor | Max run time stops the motor before the stopper |
 
 The report shows PASS / FAIL per check and a timing diagram per scenario.
 Exit code 1 when a check fails, so it also runs in CI. Add scenarios in
@@ -75,3 +77,6 @@ Exit code 1 when a check fails, so it also runs in CI. Add scenarios in
   solenoid is ON (use Solenoid Mode "Hold until feedback").
 - Limit switches: disengaged ≤ 2 %, engaged ≥ 98 %, mid 47–53 % of the stroke.
 - Position sensor: 4–20 mA over the stroke with small noise (σ 0.2 %).
+- **Up/down conveyor** (`plant="conveyor"`): motor runs only while an output is ON,
+  small proximity sensors at 5 / 50 / 95 % (±0.5 %), coasts 1.5 % after the stop,
+  stoppers at 0 / 100 %. Driving into a stopper shows **MOTOR OVERLOAD**.

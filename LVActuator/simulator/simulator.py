@@ -13,7 +13,7 @@ from collections import deque
 
 from lvactuator_dll import (COMMAND_NAMES, ERROR_NAMES, POSITION_NAMES, SENSOR_FAULT_NAMES,
                             LVActuatorDll, describe_fault, make_config, make_sensor_config)
-from plant import ActuatorPlant, apply_fault
+from plant import ActuatorPlant, ConveyorPlant, apply_fault
 
 # Signals recorded every cycle (order used by timing.js).
 SIGNALS = ["command", "engage", "disengage", "fb_disengaged", "fb_engaged", "fb_mid",
@@ -26,10 +26,14 @@ class ActuatorSetup:
     """Description of one simulated actuator: DLL configuration + plant.
 
     sensor: None (limit switches only) or a dict of `make_sensor_config` values.
+    plant: "cylinder" (ActuatorPlant) or "conveyor" (ConveyorPlant with
+           proximity sensors and stoppers).
     """
 
-    def __init__(self, name, travel_time_ms=1000, start_percent=0.0, sensor=None, **config):
+    def __init__(self, name, travel_time_ms=1000, start_percent=0.0, sensor=None,
+                 plant="cylinder", **config):
         self.name = name
+        self.plant = plant
         self.travel_time_ms = travel_time_ms
         self.start_percent = start_percent
         self.config_values = config
@@ -54,14 +58,19 @@ class Simulator:
             else:
                 self.dll.configure_sensor(actuator_id, setup.config, setup.sensor)
                 raw_range = (setup.sensor.raw_at_disengaged, setup.sensor.raw_at_engaged)
-            self.plants.append(ActuatorPlant(
-                double_acting=bool(setup.config.acting_type),
-                travel_time_ms=setup.travel_time_ms,
-                feedback_count=setup.config.feedback_count,
-                start_percent=setup.start_percent,
-                sensor_raw_range=raw_range,
-                seed=actuator_id + 1,
-            ))
+            if setup.plant == "conveyor":
+                plant = ConveyorPlant(travel_time_ms=setup.travel_time_ms,
+                                      feedback_count=setup.config.feedback_count,
+                                      start_percent=setup.start_percent,
+                                      sensor_raw_range=raw_range, seed=actuator_id + 1)
+            else:
+                plant = ActuatorPlant(double_acting=bool(setup.config.acting_type),
+                                      travel_time_ms=setup.travel_time_ms,
+                                      feedback_count=setup.config.feedback_count,
+                                      start_percent=setup.start_percent,
+                                      sensor_raw_range=raw_range, seed=actuator_id + 1)
+            self.plants.append(plant)
+        self._overloaded = [False] * len(setups)
 
         # One history per actuator: deque of [time_ms, *SIGNALS].
         self.history = [deque(maxlen=history_cycles) for _ in setups]
@@ -110,6 +119,10 @@ class Simulator:
                 if fault_id:
                     self.log(f"FAULT {fault_id}: {describe_fault(fault_id)}")
                 self._last_fault[actuator_id] = fault_id
+            overloaded = getattr(plant, "overloaded", False)
+            if overloaded and not self._overloaded[actuator_id]:
+                self.log(f"MOTOR OVERLOAD: {self.setups[actuator_id].name} hit the stopper")
+            self._overloaded[actuator_id] = overloaded
             sensor_fault = dll.sensor_fault[actuator_id]
             if sensor_fault != self._last_sensor_fault[actuator_id]:
                 if sensor_fault:
@@ -177,6 +190,9 @@ class Simulator:
             "permissive": dll.permissive[actuator_id],
             "stroke": round(plant.position_percent, 1),
             "has_sensor": setup.sensor is not None,
+            "plant": setup.plant,
+            "momentary": bool(setup.config.commands[1].feedback_type),
+            "overloaded": getattr(plant, "overloaded", False),
             "feedback_source": SOURCE_NAMES[setup.sensor.feedback_source if setup.sensor else 0],
             "sensor_raw": round(dll.position_raw[actuator_id], 2),
             "actual_position": round(dll.actual_position[actuator_id], 1),

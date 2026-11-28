@@ -25,6 +25,9 @@ const HOLD: u32 = 1;
 
 const ALL_FAULT_TYPES: u32 = 0xFF;
 
+const CONTINUOUS: u32 = 0;
+const MOMENTARY: u32 = 1;
+
 const DISENGAGE: i8 = 0;
 const ENGAGE: i8 = 1;
 const MID: i8 = 2;
@@ -43,6 +46,7 @@ fn command(mode: u32) -> LvaCommandSettings {
         fault_enable: 1,
         solenoid_mode: PULSE,
         simulated_travel_ms: 300,
+        feedback_type: CONTINUOUS,
     }
 }
 
@@ -1019,4 +1023,159 @@ impl Rig {
         self.advance(10);
         assert!(self.task_over(0));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Momentary feedback: up/down conveyor with proximity sensors (SPEC.md 16)
+// ---------------------------------------------------------------------------
+
+/// 3-position up/down drive: all commands momentary, held until the edge.
+fn conveyor() -> LvaActuatorConfig {
+    let mut cfg = config(DOUBLE, 3, FEEDBACK_ONLY);
+    for settings in cfg.commands.iter_mut() {
+        settings.feedback_type = MOMENTARY;
+        settings.solenoid_mode = HOLD;
+    }
+    cfg
+}
+
+/// Conveyor that has already reached the engaged (top) sensor and coasted off it.
+fn conveyor_at_top() -> Rig {
+    let mut rig = Rig::single(conveyor());
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(1_000);
+    rig.at_engaged(0);
+    rig.advance(10);
+    rig.travelling(0);
+    rig.advance(10);
+    rig
+}
+
+#[test]
+fn momentary_stops_output_in_the_same_cycle_as_the_sensor_edge() {
+    let mut rig = Rig::single(conveyor());
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(1_000);
+    assert!(rig.engage_out(0));
+    rig.at_engaged(0); // proximity sensor reached
+    rig.advance(10);
+    assert!(
+        !rig.engage_out(0),
+        "output OFF in the cycle the sensor is seen"
+    );
+    assert!(rig.task_over(0));
+}
+
+#[test]
+fn momentary_latches_position_after_coasting_past_the_sensor() {
+    let mut rig = conveyor_at_top();
+    rig.advance(60_000);
+    assert_eq!(rig.position(0), Position::Engaged as u8);
+    assert_eq!(rig.fault(0), 0, "no position lost fault");
+    assert!(rig.task_over(0));
+}
+
+#[test]
+fn momentary_already_on_sensor_never_switches_output_on() {
+    let mut rig = Rig::single(conveyor());
+    rig.at_engaged(0);
+    rig.advance(10);
+    rig.command(0, ENGAGE);
+    assert!(!rig.engage_out(0));
+    assert!(rig.task_over(0));
+}
+
+#[test]
+fn momentary_mid_uses_latched_position_for_direction() {
+    let mut rig = conveyor_at_top();
+    rig.command(0, MID);
+    assert!(
+        rig.disengage_out(0),
+        "from the top, mid is reached going down"
+    );
+    rig.advance(500);
+    rig.at_mid(0);
+    rig.advance(10);
+    assert!(!rig.disengage_out(0));
+    rig.travelling(0);
+    rig.advance(10_000);
+    assert_eq!(rig.position(0), Position::Mid as u8);
+    assert_eq!(rig.fault(0), 0);
+}
+
+#[test]
+fn momentary_passing_mid_sensor_does_not_stop_end_travel() {
+    let mut rig = Rig::single(conveyor());
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(500);
+    rig.at_mid(0); // passing the mid proximity sensor on the way up
+    rig.advance(10);
+    rig.travelling(0);
+    rig.advance(10);
+    assert!(rig.engage_out(0));
+    assert_eq!(rig.fault(0), 0);
+}
+
+#[test]
+fn momentary_missed_sensor_stops_at_max_run_time() {
+    let mut rig = Rig::single(conveyor());
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.advance(DELAY - 10);
+    assert!(rig.engage_out(0));
+    rig.advance(10);
+    assert!(!rig.engage_out(0));
+    assert_eq!(rig.fault(0), fault_id(0, 1));
+}
+
+#[test]
+fn momentary_other_sensor_after_stop_is_a_mismatch() {
+    let mut rig = conveyor_at_top();
+    rig.at_disengaged(0);
+    rig.advance(10);
+    assert_eq!(rig.fault(0), fault_id(0, 5));
+}
+
+#[test]
+fn momentary_configuration_rules() {
+    let mut engine = Engine::new(1).unwrap();
+    assert_eq!(engine.configure(0, &conveyor()), Ok(()));
+
+    let mut pulse = conveyor();
+    pulse.commands[1].solenoid_mode = PULSE;
+    assert_eq!(engine.configure(0, &pulse), Err(ErrorCode::InvalidConfig));
+
+    let mut single = config(SINGLE, 2, FEEDBACK_ONLY);
+    single.commands[1].feedback_type = MOMENTARY;
+    assert_eq!(engine.configure(0, &single), Err(ErrorCode::InvalidConfig));
+
+    let mut feedback_and_time = conveyor();
+    feedback_and_time.commands[0].feedback_mode = FEEDBACK_AND_TIME;
+    assert_eq!(
+        engine.configure(0, &feedback_and_time),
+        Err(ErrorCode::InvalidConfig)
+    );
+
+    let mut unknown_type = conveyor();
+    unknown_type.commands[0].feedback_type = 2;
+    assert_eq!(
+        engine.configure(0, &unknown_type),
+        Err(ErrorCode::InvalidConfig)
+    );
+}
+
+#[test]
+fn momentary_recrossing_the_start_sensor_is_not_a_mismatch() {
+    // Stopped at the top, coasted past the sensor; going down crosses it again.
+    let mut rig = conveyor_at_top();
+    rig.command(0, MID);
+    rig.at_engaged(0);
+    rig.advance(10);
+    rig.travelling(0);
+    rig.advance(10);
+    assert_eq!(rig.fault(0), 0);
+    assert!(rig.disengage_out(0));
 }

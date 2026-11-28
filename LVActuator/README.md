@@ -20,6 +20,11 @@ Built and tested by GitHub Actions (`.github/workflows/lvactuator-rust.yml`):
 the ARM build runs all Rust tests under QEMU emulation. Not yet qualified on
 real NI hardware.
 
+**Momentary feedback (up/down conveyors, small proximity sensors):** set
+`feedback_type = 1` per command; the output stops in the cycle the sensor is
+seen and the position is latched. The sensor must stay ON for at least 2 loop
+periods (SPEC.md section 16). `LvaCommandSettings` is 32 bytes since 1.2.0.
+
 **Real-time notes:** `LVA_Execute` does not allocate memory, uses no threads
 and does no I/O; one uncontended mutex lock per call. Call it from a single
 timed loop.

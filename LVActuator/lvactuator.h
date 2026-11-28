@@ -71,6 +71,7 @@ typedef struct {
     uint32_t fault_enable;          /* 0 = no fault for this command              */
     uint32_t solenoid_mode;         /* 0 Pulse, 1 Hold until feedback             */
     uint32_t simulated_travel_ms;   /* simulation mode only                       */
+    uint32_t feedback_type;         /* 0 Continuous, 1 Momentary (SPEC.md 16)     */
 } LvaCommandSettings;
 
 typedef struct {

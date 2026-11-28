@@ -1,7 +1,7 @@
 # LVActuator DLL — Specification
 
-**Version:** 1.1
-**Status:** Approved and implemented in DLL version 1.1.0 (section 15 position sensor added in 1.1.0). C names of all functions are in `lvactuator.h`.
+**Version:** 1.2
+**Status:** Approved and implemented in DLL version 1.2.0 (section 15 position sensor added in 1.1.0, section 16 momentary feedback in 1.2.0). C names of all functions are in `lvactuator.h`.
 
 ---
 
@@ -485,6 +485,64 @@ fault.
 - Feedback source configurable per actuator: switches, sensor, or both with disagreement check.
 - No setpoint positioning (only disengage / engage / mid). Can be added later as another function.
 - Scaling from raw mA / V is done by the DLL.
+
+## 16. Momentary Feedback (DLL 1.2.0)
+
+For drives where the feedback is only a **short pulse**: e.g. an up/down
+conveyor or lift with small **proximity sensors**. The carrier passes the
+sensor, the output must stop **immediately** on the sensor edge, and the
+carrier may **coast** past the sensor afterwards (normal). If the output is not
+stopped, the carrier hits the mechanical stopper and overloads the motor.
+
+### 16.1 Setting: Feedback Type (per command: disengage, engage, mid)
+
+| Feedback Type | Value | Behavior |
+|---|---|---|
+| Continuous | 0 (default) | Feedback stays ON while at the position (sections 3–15) |
+| Momentary | 1 | Stop on the sensor edge, then remember the position (16.2) |
+
+New field `feedback_type` (U32) at the end of each command's settings.
+**Note:** this makes `LvaCommandSettings` 32 bytes (was 28); update the
+LabVIEW cluster.
+
+**Validation (`INVALID_CONFIG`)**, Momentary requires:
+- double acting (the two outputs drive the motor up / down);
+- Feedback Check enabled and Feedback Mode = Feedback only;
+- Solenoid Mode = Hold until feedback (engage / disengage; mid always holds).
+
+### 16.2 Behavior
+
+1. The output stays **ON until the target sensor turns ON**, and turns **OFF in
+   the same cycle** the sensor is seen. Task Over = TRUE in the same cycle.
+2. **Position is latched**: Position[] keeps showing the reached position after
+   the sensor turns OFF (coasting). The **position lost** check is not used.
+3. If the target sensor is already ON when the command starts, the command
+   completes immediately and the output is **never switched ON**.
+4. **Feedback Delay Time = maximum run time.** If the sensor edge is missed
+   (sensor broken, pulse too short), the output turns OFF and the timeout fault
+   is raised when the delay expires. Set it slightly above the normal travel
+   time so the drive stops **before reaching the stopper**.
+5. Mid uses the latched position to choose the direction (section 4.3).
+6. Still active: multiple feedbacks fault, mismatch (another position's sensor
+   turns ON during travel or after completion; the mid sensor passed between
+   the end positions is not a mismatch), interlock, coil protection.
+7. The sensor of the position being **left** is not a mismatch: after coasting
+   past it, the carrier crosses it again when it reverses.
+
+### 16.3 Loop time requirement
+
+The DLL sees the sensor only once per LabVIEW loop. The sensor must stay ON
+for **at least 2 loop periods** at full speed:
+
+| Loop period | Minimum sensor ON time |
+|---|---|
+| 10 ms | 20 ms |
+| 50 ms | 100 ms |
+
+Stop delay after the sensor turns ON: at most 1 loop period + output latency.
+If the sensor ON time is shorter, read the sensor on FPGA / with a hardware
+latch, or slow down before the position. **The DLL is not a safety function**:
+protect the stopper and motor with hardwired limit switches or an overload relay.
 
 ## 13. Decisions and Open Points
 

@@ -19,8 +19,8 @@ use crate::error::ErrorCode;
 use crate::sensor::{ExpectedMotion, SensorConfig, SensorFault, SensorState};
 use crate::timer::Timer;
 use crate::types::{
-    ActingType, Command, FaultType, Feedback, FeedbackCount, FeedbackMode, Position, SolenoidMode,
-    Target,
+    ActingType, Command, FaultType, Feedback, FeedbackCount, FeedbackMode, FeedbackType, Position,
+    SolenoidMode, Target,
 };
 
 // ---------------------------------------------------------------------------
@@ -145,7 +145,8 @@ struct Activity {
     settings: CommandSettings,
     /// Bypass: Solenoid On-Time. Otherwise: Feedback Delay Time.
     timer: Timer,
-    /// Feedback when the command started (the start position is not a mismatch).
+    /// Feedback when the command started, plus the latched start position
+    /// (signals that are not a mismatch during this activity).
     start_feedback: Feedback,
     /// First time the target feedback was seen (travel time measurement).
     target_seen_at_ms: Option<u32>,
@@ -500,7 +501,11 @@ impl Actuator {
             target,
             settings,
             timer: Timer::start(now_ms, timer_duration_ms),
-            start_feedback: feedback,
+            // The position being left is never a mismatch, even when its
+            // sensor is crossed again after coasting past it (SPEC.md 16.2).
+            start_feedback: start_position
+                .as_target()
+                .map_or(feedback, |left| feedback.with_active(left)),
             target_seen_at_ms: None,
         });
         self.completed = None;
@@ -658,6 +663,12 @@ impl Actuator {
             return;
         }
 
+        // Momentary feedback: the sensor turning OFF after the stop is normal
+        // (coasting), so the position is latched, not lost (SPEC.md 16.2).
+        if settings.feedback_type == FeedbackType::Momentary {
+            return;
+        }
+
         // No feedback active: the reached position has been lost.
         let timer = *self
             .position_lost_timer
@@ -726,6 +737,12 @@ impl Actuator {
             .filter(|&target| !has_feedback || !config.settings(target).checks_feedback())
         {
             // No feedback to read: assume the commanded position was reached.
+            target.position()
+        } else if let Some(target) = self.completed.filter(|&target| {
+            config.settings(target).feedback_type == FeedbackType::Momentary
+                && feedback.active_count() == 0
+        }) {
+            // Momentary: sensor passed, position latched (SPEC.md 16.2).
             target.position()
         } else if has_feedback {
             feedback

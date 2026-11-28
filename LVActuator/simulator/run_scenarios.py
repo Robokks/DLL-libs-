@@ -15,7 +15,7 @@ import os
 import sys
 
 from lvactuator_dll import (DISENGAGE, DOUBLE_ACTING, ENGAGE, FEEDBACK_AND_TIME, FEEDBACK_ONLY,
-                            HOLD_UNTIL_FEEDBACK, MID, SENSOR_AND_SWITCHES, SENSOR_ONLY,
+                            HOLD_UNTIL_FEEDBACK, MID, MOMENTARY, SENSOR_AND_SWITCHES, SENSOR_ONLY,
                             SINGLE_ACTING)
 from simulator import ActuatorSetup, Simulator
 
@@ -205,6 +205,48 @@ def build_scenarios():
         .at(200, "Command Engage", command(ENGAGE))
         .expect(3000, "Still ON", lambda s: s["engage"] == 1)
         .expect(3400, "Max ON time (fault 7), solenoid OFF", lambda s: s["fault_id"] == 7 and not s["engage"]))
+
+    # -- Momentary feedback: up/down conveyor (SPEC.md section 16) -----------
+
+    def conveyor():
+        # Full stroke 3000 ms; proximity sensors at 5 / 50 / 95 % (+/- 0.5 %).
+        # Bottom -> top sensor = 2700 ms; the stopper (100 %) is reached at 2850 ms,
+        # so the max run time (feedback delay) is set to 2800 ms.
+        return ActuatorSetup("Up/down conveyor", plant="conveyor", travel_time_ms=3000,
+                             start_percent=5.0, acting_type=DOUBLE_ACTING, feedback_count=3,
+                             feedback_mode=FEEDBACK_ONLY, solenoid_mode=HOLD_UNTIL_FEEDBACK,
+                             feedback_delay_ms=2800, feedback_type=MOMENTARY)
+
+    scenarios.append(
+        Scenario("Up/down conveyor: stop on the proximity edge",
+                 "Momentary feedback: output OFF in the cycle the small sensor is seen; "
+                 "the carrier coasts past it and the position stays latched.",
+                 conveyor(), 9000)
+        .at(200, "Command Engage (up)", command(ENGAGE))
+        .expect(1600, "Passing the mid sensor does not stop the motor", lambda s: s["engage"] == 1)
+        .expect(2950, "Stopped at the top sensor", lambda s: s["task_over"] and not s["engage"])
+        .expect(3500, "Coasted past the sensor (sensor OFF), position latched",
+                lambda s: s["fb_engaged"] == 0 and s["position"] == "Engaged")
+        .expect(3500, "Stopper not reached", lambda s: s["stroke"] < 100 and not s["overloaded"])
+        .at(4000, "Command Mid", command(MID))
+        .expect(4100, "Motor runs down to mid", lambda s: s["disengage"] == 1)
+        .expect(5800, "Stopped at mid, latched", lambda s: s["position"] == "Mid" and not s["disengage"])
+        .at(6000, "Command Disengage (down)", command(DISENGAGE))
+        .expect(8800, "Stopped at the bottom, no fault, no overload",
+                lambda s: s["position"] == "Disengaged" and s["fault_id"] == 0
+                and not s["overloaded"]))
+
+    scenarios.append(
+        Scenario("Conveyor: missed proximity sensor",
+                 "Top sensor broken: the max run time (2800 ms) stops the motor before "
+                 "the stopper (3050 ms).",
+                 conveyor(), 3500)
+        .at(100, "Plant fault: top sensor stuck OFF", plant_fault("stuck_engaged", 0))
+        .at(200, "Command Engage (up)", command(ENGAGE))
+        .expect(3020, "Engage timeout (fault 1) at 3000 ms, motor OFF",
+                lambda s: s["fault_id"] == 1 and not s["engage"])
+        .expect(3400, "Stopper not hit, motor not overloaded",
+                lambda s: s["stroke"] < 100 and not s["overloaded"]))
 
     # -- Position sensor (SPEC.md section 15) ---------------------------------
 
