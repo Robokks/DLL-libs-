@@ -86,6 +86,15 @@ Configured **per actuator, per command** (0, 1, 2).
 | **Feedback only** | The matching feedback signal becomes TRUE. |
 | **Feedback + Time** | The matching feedback signal is TRUE **and** the feedback delay time has elapsed. |
 
+**Feedback + Time also works as the debounce** (engage and disengage only):
+- The solenoid stays **ON for the full Feedback Delay Time**, even after the feedback arrives.
+- At the end of the delay the feedback must still be TRUE: activity completed, solenoid OFF, Task Over = TRUE.
+- If the feedback is FALSE at the end of the delay: feedback timeout fault (if Fault Enable is ON).
+- A feedback that bounces during the delay is therefore not a fault. Only the state at the end counts.
+- **Mid (cmd 2) does not use this:** the solenoid turns OFF as soon as the mid feedback arrives (section 4.3).
+
+No separate debounce time is needed.
+
 Matching feedback: Engage → engaged feedback, Disengage → disengaged feedback,
 Mid → mid feedback.
 
