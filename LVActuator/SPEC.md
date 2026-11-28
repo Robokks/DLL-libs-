@@ -100,9 +100,10 @@ arrived when it expires, the activity has failed (see section 6).
 |---|---|
 | Trigger | Feedback not received within Feedback Delay Time |
 | Fault enable ON | Fault is **latched**, all solenoid outputs for that ID turn **OFF**, Task Over = FALSE |
-| Fault enable OFF | No fault raised, solenoid outputs turn **OFF**, Task Over stays **FALSE** *(to confirm)* |
+| Fault enable OFF | No fault raised, solenoid outputs turn **OFF**, Task Over stays **FALSE** |
 | While faulted | The actuator **ignores all commands** until `Reset(ID)` |
 | Reset | Clears the fault; the actuator waits for the next command change |
+| Isolation | A fault on one actuator affects **only that actuator**. All other actuators keep running normally. |
 
 Each fault reports which command caused it:
 
@@ -113,6 +114,15 @@ Each fault reports which command caused it:
 | `FAULT_MID` | Mid feedback not received in time |
 
 Fault Enable is configured **per actuator, per command** (0, 1, 2).
+
+## 6A. System Health
+
+`Execute` takes a **SystemHealth** input (Bool), common to all actuators.
+
+| SystemHealth | Behavior |
+|---|---|
+| TRUE | All actuators run normally |
+| FALSE | The DLL **does nothing**: commands are not processed, timers do not run, and outputs keep their previous values *(to confirm: or all solenoids OFF?)* |
 
 ## 7. Task Over Bit
 
@@ -230,7 +240,7 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 |---|---|---|
 | `Init()` | Once at start | Create the library instance for 256 actuators |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
+| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `GetStatus(ID)` | Any time | Position, active fault, running timers |
 | `Close()` | At shutdown | Release the library instance |
@@ -252,9 +262,13 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 | 5 | POSITION_UNKNOWN | Mid requested with unknown current position |
 | 6 | NULL_POINTER | Null buffer passed from LabVIEW |
 
-## 13. Open Points
+## 13. Decisions and Open Points
 
-1. Fault Enable = OFF and feedback never arrives: Task Over stays FALSE (proposed, to confirm).
-2. Mid command when the current position is unknown: return an error (proposed) or move in a default direction?
-3. Hydraulic-specific inputs (pump / pressure OK permissive): needed in v1?
-4. Mapping of the LabVIEW wrapper VIs and cluster layout: to be defined after approval.
+**Decided**
+- Fault Enable = OFF and feedback never arrives: solenoids OFF, no fault, Task Over stays FALSE.
+- Hydraulic-specific inputs (pump / pressure OK): not in v1.
+- LabVIEW wrapper VIs and cluster layout: not now.
+
+**Open**
+1. Mid command when the current position is unknown: do nothing and return `POSITION_UNKNOWN` (proposed)?
+2. SystemHealth = FALSE: keep previous outputs, or turn all solenoids OFF?
