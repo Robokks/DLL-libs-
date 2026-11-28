@@ -71,7 +71,8 @@ The direction depends on the current position:
 |---|---|---|
 | Disengaged | Engage solenoid ON | Mid feedback arrives, **or** feedback delay time expires (fault) |
 | Engaged | Disengage solenoid ON | Mid feedback arrives, **or** feedback delay time expires (fault) |
-| Unknown / Mid | No action | Task Over = TRUE immediately if already at mid; otherwise error `POSITION_UNKNOWN` |
+| Mid | No action | Task Over = TRUE immediately |
+| Unknown | No action | Do nothing, return error `POSITION_UNKNOWN` |
 
 Solenoid On-Time does **not** apply to the mid command.
 
@@ -96,24 +97,32 @@ arrived when it expires, the activity has failed (see section 6).
 
 ## 6. Faults
 
+### 6.1 Fault types
+
+| Fault | Condition |
+|---|---|
+| **Feedback timeout** | The commanded feedback has not arrived within Feedback Delay Time |
+| **Multiple feedbacks** | More than one feedback is TRUE at the same time (e.g. engaged and disengaged together) |
+| **Feedback mismatch** | A feedback for a different position is received than the one commanded (e.g. cmd 1 Engage, but the disengaged or mid feedback arrives) |
+
+**Mismatch rule:** the feedback that was already TRUE when the command started (the start position) is not a mismatch. A mismatch is raised when a feedback **other than** the commanded one **becomes** TRUE during the activity, or when, after Task Over, the position changes to a different feedback without a new command.
+
+### 6.2 Fault enable condition
+
+All fault types are generated **only if Fault Enable is ON** for the active command of that actuator. With Fault Enable OFF, no fault is generated (see 6.3).
+
+### 6.3 Fault behavior
+
 | Rule | Behavior |
 |---|---|
-| Trigger | Feedback not received within Feedback Delay Time |
 | Fault enable ON | Fault is **latched**, all solenoid outputs for that ID turn **OFF**, Task Over = FALSE |
-| Fault enable OFF | No fault raised, solenoid outputs turn **OFF**, Task Over stays **FALSE** |
+| Fault enable OFF, feedback timeout | No fault raised, solenoid outputs turn **OFF**, Task Over stays **FALSE** |
+| Fault enable OFF, multiple / mismatch | Ignored, activity continues |
 | While faulted | The actuator **ignores all commands** until `Reset(ID)` |
 | Reset | Clears the fault; the actuator waits for the next command change |
 | Isolation | A fault on one actuator affects **only that actuator**. All other actuators keep running normally. |
 
-Each fault reports which command caused it:
-
-| Fault bit | Meaning |
-|---|---|
-| `FAULT_ENGAGE` | Engaged feedback not received in time |
-| `FAULT_DISENGAGE` | Disengaged feedback not received in time |
-| `FAULT_MID` | Mid feedback not received in time |
-
-Fault Enable is configured **per actuator, per command** (0, 1, 2).
+Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault numbers are listed in section 9.
 
 ## 6A. System Health
 
@@ -122,7 +131,7 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2).
 | SystemHealth | Behavior |
 |---|---|
 | TRUE | All actuators run normally |
-| FALSE | The DLL **does nothing**: commands are not processed, timers do not run, and outputs keep their previous values *(to confirm: or all solenoids OFF?)* |
+| FALSE | The DLL **does nothing**: commands are not processed, timers do not run, and **all solenoid outputs turn OFF** |
 
 ## 7. Task Over Bit
 
@@ -179,21 +188,26 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2).
 
 **Fault ID numbering: unique and incremental, based on the actuator number**
 
-Each actuator owns 3 consecutive fault numbers:
+Each actuator owns 5 consecutive fault numbers:
 
 ```
-FaultID = ID × 3 + n      n = 1 Engage timeout, 2 Disengage timeout, 3 Mid timeout
+FaultID = ID × 5 + n
+n = 1 Engage timeout
+    2 Disengage timeout
+    3 Mid timeout
+    4 Multiple feedbacks
+    5 Feedback mismatch
 ```
 
-| Actuator ID | Engage timeout | Disengage timeout | Mid timeout |
-|---|---|---|---|
-| 0 | 1 | 2 | 3 |
-| 1 | 4 | 5 | 6 |
-| 2 | 7 | 8 | 9 |
-| … | … | … | … |
-| 255 | 766 | 767 | 768 |
+| Actuator ID | Engage timeout | Disengage timeout | Mid timeout | Multiple FB | Mismatch |
+|---|---|---|---|---|---|
+| 0 | 1 | 2 | 3 | 4 | 5 |
+| 1 | 6 | 7 | 8 | 9 | 10 |
+| 2 | 11 | 12 | 13 | 14 | 15 |
+| … | … | … | … | … | … |
+| 255 | 1276 | 1277 | 1278 | 1279 | 1280 |
 
-FaultID = 0 means no fault. Range 0–768, so the element type is U16.
+FaultID = 0 means no fault. Range 0–1280, element type U16. If several faults occur in the same cycle, the first one detected (lowest n) is latched.
 
 ## 10. Timing Diagrams
 
@@ -269,6 +283,9 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 - Hydraulic-specific inputs (pump / pressure OK): not in v1.
 - LabVIEW wrapper VIs and cluster layout: not now.
 
+- Mid command with unknown position: do nothing and return `POSITION_UNKNOWN`.
+- SystemHealth = FALSE: all solenoids OFF, nothing processed.
+- Fault types: timeout, multiple feedbacks, feedback mismatch, all gated by Fault Enable.
+
 **Open**
-1. Mid command when the current position is unknown: do nothing and return `POSITION_UNKNOWN` (proposed)?
-2. SystemHealth = FALSE: keep previous outputs, or turn all solenoids OFF?
+- None. Spec ready for approval.
