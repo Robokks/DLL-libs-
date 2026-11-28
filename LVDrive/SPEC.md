@@ -59,6 +59,8 @@ starts from the actual value).
 
 ## 5. Ramp (ramp-function generator)
 
+**Implemented in DLL 0.1.0** (`src/ramp.rs`, functions `LDR_Ramp*`). Implementation details beyond this section: tracking window limits only the side towards the target (never pulls the output forward); one step covers at most 1 s (no jump after a pause); a NaN / Inf set point holds the output (state 7).
+
 | Setting | Unit | Meaning |
 |---|---|---|
 | Acceleration | rpm/s | Ramp-up rate |

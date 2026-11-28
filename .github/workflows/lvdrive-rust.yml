@@ -1,0 +1,121 @@
+name: LVDrive Rust builds and tests
+on:
+  push:
+    paths:
+      - 'LVDrive/**'
+      - '.github/workflows/lvdrive-rust.yml'
+  pull_request:
+    paths:
+      - 'LVDrive/**'
+      - '.github/workflows/lvdrive-rust.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            python_arch: x64
+            file: lvdrive.dll
+            output: LVDrive_x64.dll
+          - os: windows-2022
+            target: i686-pc-windows-msvc
+            python_arch: x86
+            file: lvdrive.dll
+            output: LVDrive_x86.dll
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            python_arch: x64
+            file: liblvdrive.so
+            output: libLVDrive_linux_x64.so
+          # NI Linux RT ARM controllers (cRIO-906x, sbRIO, myRIO): ARMv7, soft-float ABI.
+          - os: ubuntu-22.04
+            target: armv7-unknown-linux-gnueabi
+            python_arch: x64
+            file: liblvdrive.so
+            output: libLVDrive_nilrt_armv7.so
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: LVDrive
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.python_arch }}
+      - name: Build Windows with static CRT
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = '-C target-feature=+crt-static'
+          cargo build --release --target ${{ matrix.target }}
+      # Linux builds link against glibc 2.17 (cargo-zigbuild), so the same
+      # library loads on desktop Linux and on older NI Linux RT releases.
+      - name: Build Linux (glibc 2.17, also NI Linux RT)
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install ziglang
+          cargo install --locked cargo-zigbuild
+          cargo zigbuild --release --target ${{ matrix.target }}.2.17
+      - name: Check glibc requirement
+        if: runner.os == 'Linux'
+        run: |
+          need=$(objdump -T target/${{ matrix.target }}/release/${{ matrix.file }} | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "Highest glibc symbol: $need"
+          test "$(printf '%s\nGLIBC_2.17\n' "$need" | sort -V | tail -1)" = "GLIBC_2.17"
+      - name: Scenario tests on emulated ARMv7
+        if: matrix.target == 'armv7-unknown-linux-gnueabi'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-user libc6-armel-cross
+          cargo zigbuild --release --tests --target ${{ matrix.target }}.2.17
+          for test in $(find target/${{ matrix.target }}/release/deps -maxdepth 1 -type f -executable \( -name 'ramp-*' -o -name 'lvdrive-*' \) ! -name '*.so'); do
+            qemu-arm -L /usr/arm-linux-gnueabi "$test"
+          done
+      - name: Format and lint check
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - name: API reference (cargo doc, warnings are errors)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps
+      - name: Scenario tests (native target)
+        if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo test --release
+      - name: Test ABI on native runner
+        if: matrix.target != 'armv7-unknown-linux-gnueabi'
+        run: python tests/test_api.py target/${{ matrix.target }}/release/${{ matrix.file }}
+      - name: Stage library and integration guide
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/${{ matrix.file }} dist/${{ matrix.output }}
+          cp README.md SPEC.md lvdrive.h dist/
+          if [ -d target/doc ]; then cp -r target/doc dist/api-reference; fi
+      - name: Publish tested binary to GitHub prerelease
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="lvdrive-preview-${GITHUB_SHA:0:12}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LVDrive engineering preview ${GITHUB_SHA:0:12}" --notes "Tested Rust binaries are uploaded individually as each platform passes its ABI tests. Check the associated Actions run for complete matrix status. Not qualified on LabVIEW or NI Linux RT hardware." || gh release view "$tag" --repo "$GITHUB_REPOSITORY"
+          fi
+          asset="LVDrive_${{ matrix.target }}.zip"
+          python -c "import shutil; shutil.make_archive('$asset'[:-4], 'zip', 'dist')"
+          gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
