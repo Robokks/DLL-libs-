@@ -19,7 +19,7 @@ timers and state internally.
 | Medium | Hydraulic, Pneumatic (same logic, different parameters) |
 | Acting type | Single acting (spring return), Double acting |
 | Feedback | None, 2 feedbacks (engaged / disengaged), 3 feedbacks (engaged / disengaged / mid) |
-| Actuator count | 256 (ID 0–255) |
+| Actuator count | 1–256, set in `Init(count)` (ID 0 to count−1) |
 | Targets | Windows x86 / x64, Linux x64 (NI Linux RT qualification pending) |
 
 ## 3. Commands
@@ -172,6 +172,16 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | Feedback Mode | Enum | — | Bypass, Feedback only, Feedback + Time |
 | Feedback Check Enable | Bool | — | OFF = Bypass |
 | Fault Enable | Bool | — | OFF = no fault latched |
+| Solenoid Mode | Enum | — | Pulse (default) or Hold until feedback (double acting, see 14.2) |
+
+### 8.3 Extended settings per actuator
+
+| Parameter | Type | Unit | Notes |
+|---|---|---|---|
+| Max Solenoid ON Time | U32 | ms | 0 = disabled (see 14.3) |
+| Fault Type Enable | U8 bitmask | — | One bit per fault type n = 1–8, default all ON (see 14.4) |
+| Interlock Latch | Bool | — | ON = interlock trip is latched as a fault (see 14.1) |
+| Simulated Travel Time | U32 | ms | Per command, used only in simulation mode (see 14.8) |
 
 ## 9. Inputs and Outputs per Actuator (each loop)
 
@@ -184,6 +194,8 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | Disengaged feedback | Bool |
 | Mid feedback | Bool |
 | Fault reset | Bool (rising edge clears that actuator's latched fault) |
+| Interlock | Bool (TRUE = OK; FALSE = force solenoids OFF, see 14.1) |
+| Permissive | Bool (TRUE = new commands allowed, see 14.1) |
 
 **Outputs: the DLL returns arrays, one element per Actuator ID (index = ID, length 256)**
 
@@ -196,31 +208,34 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | FeedbackTimer[] | U32 (ms) | **Remaining** feedback delay time, counts down to 0 (0 when idle) |
 | Position[] | U8 | Current position: 0 = Unknown, 1 = Disengaged, 2 = Engaged, 3 = Mid, 4 = Moving |
 | TravelTime[] | U32 (ms) | Measured time from command start to feedback of the last completed activity (0 in Bypass mode) |
+| CycleCount[] | U32 | Completed engage activities (see 14.5) |
 | FaultID[] | U16 | Active fault, unique across all actuators (0 = no fault, see below) |
 
 **Fault ID numbering: unique and incremental, based on the actuator number**
 
-Each actuator owns 6 consecutive fault numbers:
+Each actuator owns 8 consecutive fault numbers:
 
 ```
-FaultID = ID × 6 + n
+FaultID = ID × 8 + n
 n = 1 Engage timeout
     2 Disengage timeout
     3 Mid timeout
     4 Multiple feedbacks
     5 Feedback mismatch
     6 Position lost
+    7 Max solenoid ON time exceeded
+    8 Interlock trip (only if Interlock Latch = ON)
 ```
 
-| Actuator ID | Engage timeout | Disengage timeout | Mid timeout | Multiple FB | Mismatch | Position lost |
-|---|---|---|---|---|---|---|
-| 0 | 1 | 2 | 3 | 4 | 5 | 6 |
-| 1 | 7 | 8 | 9 | 10 | 11 | 12 |
-| 2 | 13 | 14 | 15 | 16 | 17 | 18 |
-| … | … | … | … | … | … | … |
-| 255 | 1531 | 1532 | 1533 | 1534 | 1535 | 1536 |
+| Actuator ID | 1 Eng TO | 2 Dis TO | 3 Mid TO | 4 Multi FB | 5 Mismatch | 6 Pos lost | 7 Max ON | 8 Interlock |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| 1 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+| 2 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 |
+| … | … | … | … | … | … | … | … | … |
+| 255 | 2041 | 2042 | 2043 | 2044 | 2045 | 2046 | 2047 | 2048 |
 
-FaultID = 0 means no fault. Range 0–1536, element type U16. If several faults occur in the same cycle, the first one detected (lowest n) is latched.
+FaultID = 0 means no fault. Range 0–2048, element type U16. If several faults occur in the same cycle, the first one detected (lowest n) is latched.
 
 ## 10. Timing Diagrams
 
@@ -265,12 +280,14 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 
 | Function | When | Purpose |
 |---|---|---|
-| `Init()` | Once at start | Create the library instance for 256 actuators |
+| `Init(count)` | Once at start | Create the library instance for `count` actuators (1–256) |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], FaultReset[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
+| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], FaultReset[], Interlock[], Permissive[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], CycleCount[], FaultID[], FirstOutFaultID)` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID, length = count |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `ResetAll()` | On operator request | Clear latched faults on all actuators |
 | `GetVersion()` | Any time | Return the DLL version (e.g. 1.0.0) |
+| `SetCycleCount(ID, value)` | At start | Restore a saved cycle count |
+| `SetSimulation(on)` | Any time | Turn simulation mode on/off for all actuators |
 | `GetStatus(ID)` | Any time | Position, active fault, running timers |
 | `Close()` | At shutdown | Release the library instance |
 
@@ -297,6 +314,54 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 | 4 | INVALID_CONFIG | Parameter out of range |
 | 5 | POSITION_UNKNOWN | Mid requested with unknown current position |
 | 6 | NULL_POINTER | Null buffer passed from LabVIEW |
+| 7 | PERMISSIVE_MISSING | Command change while Permissive = FALSE |
+| 8 | ARRAY_SIZE | Array length does not match `count` |
+
+## 14. Extended Features
+
+### 14.1 Interlock and permissive (inputs per actuator)
+
+| Input | Behavior |
+|---|---|
+| **Interlock = FALSE** | All solenoids of that actuator turn OFF immediately, the running activity is cancelled, Task Over = FALSE. Commands are ignored while FALSE. |
+| Interlock back to TRUE | Actuator waits for the next command change |
+| Interlock Latch = ON | The trip is also latched as fault n = 8 and needs a reset |
+| **Permissive = FALSE** | A new command is not started (error `PERMISSIVE_MISSING`). A running activity continues. |
+
+### 14.2 Solenoid mode: Pulse or Hold (double acting)
+
+| Mode | Behavior |
+|---|---|
+| Pulse | As section 4.1 (ON for Solenoid On-Time) |
+| Hold until feedback | Solenoid stays ON until the commanded feedback arrives, or until the feedback timeout (fault) |
+
+Feedback + Time mode is unchanged (solenoid ON for the full Feedback Delay Time). Not valid with feedback count 0 (`INVALID_CONFIG`).
+
+### 14.3 Max solenoid ON time (coil protection)
+
+If any solenoid of an actuator is ON continuously longer than Max Solenoid ON Time, it turns OFF and fault n = 7 is raised. Applies to single acting (cmd 1 held) and double acting. 0 = disabled.
+
+### 14.4 Fault enable per fault type
+
+A fault is generated only if **both** are ON:
+- Fault Enable for the active command (section 8.2), **and**
+- the Fault Type Enable bit for that fault type (section 8.3).
+
+### 14.5 Cycle counter
+
+CycleCount[] increments by 1 each time an **engage** activity completes. The DLL does not store it on disk; LabVIEW saves it and restores it with `SetCycleCount(ID, value)` at start.
+
+### 14.6 First-out fault
+
+`FirstOutFaultID` (U16, scalar output) holds the **first** fault that occurred since the last time no faults were active. It shows the root cause when many actuators trip together. It clears when all faults have been reset.
+
+### 14.7 Configurable actuator count
+
+`Init(count)` sets the number of actuators (1–256). All input and output arrays have length `count`. Fault ID numbering stays `ID × 8 + n`.
+
+### 14.8 Simulation mode
+
+With `SetSimulation(TRUE)`, the DLL ignores the feedback input arrays and generates the feedback itself: the commanded feedback becomes TRUE after the Simulated Travel Time for that command and the previous feedback goes FALSE. All other logic (timers, faults, Task Over) works as normal, so LabVIEW code can be tested without hardware. Simulated Travel Time longer than Feedback Delay Time produces a timeout fault, which can be used to test fault handling.
 
 ## 13. Decisions and Open Points
 
@@ -310,7 +375,7 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 - Fault types: timeout, multiple feedbacks, feedback mismatch, position lost, all gated by Fault Enable.
 - Feedback only completes on feedback; Feedback + Time keeps the solenoid ON for the full delay (debounce), Solenoid On-Time not used; not for mid.
 - Added: position lost fault, config validation, start-up position, timer wrap-around, ResetAll + fault reset input, TravelTime[] output, GetVersion().
-- Version 2 candidates: interlock/permissive, hold-until-feedback option, max solenoid ON time, fault enable per fault type, cycle counter, first-out fault, configurable actuator count, simulation mode.
+- Added (section 14): interlock/permissive, hold-until-feedback option, max solenoid ON time, fault enable per fault type, cycle counter, first-out fault, configurable actuator count, simulation mode.
 
 **Open**
 - None. Spec ready for approval.
