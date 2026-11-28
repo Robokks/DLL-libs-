@@ -162,20 +162,28 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2).
 | Engage[] | Bool | Engage solenoid output |
 | Disengage[] | Bool | Disengage solenoid output |
 | TaskOver[] | Bool | Task Over feedback (section 7) |
-| SolenoidTimer[] | U32 (ms) | Elapsed solenoid on-time of the running activity (0 when idle) |
-| FeedbackTimer[] | U32 (ms) | Elapsed feedback delay time of the running activity (0 when idle) |
-| FaultID[] | U8 | Active fault code (0 = no fault, see below) |
+| SolenoidTimer[] | U32 (ms) | **Remaining** solenoid on-time, counts down to 0 (0 when idle) |
+| FeedbackTimer[] | U32 (ms) | **Remaining** feedback delay time, counts down to 0 (0 when idle) |
+| Position[] | U8 | Current position: 0 = Unknown, 1 = Disengaged, 2 = Engaged, 3 = Mid, 4 = Moving |
+| FaultID[] | U16 | Active fault, unique across all actuators (0 = no fault, see below) |
 
-**Fault ID codes**
+**Fault ID numbering: unique and incremental, based on the actuator number**
 
-| FaultID | Meaning |
-|---|---|
-| 0 | No fault |
-| 1 | Engage feedback timeout |
-| 2 | Disengage feedback timeout |
-| 3 | Mid feedback timeout |
+Each actuator owns 3 consecutive fault numbers:
 
-Current position is available through `GetStatus(ID)`.
+```
+FaultID = ID × 3 + n      n = 1 Engage timeout, 2 Disengage timeout, 3 Mid timeout
+```
+
+| Actuator ID | Engage timeout | Disengage timeout | Mid timeout |
+|---|---|---|---|
+| 0 | 1 | 2 | 3 |
+| 1 | 4 | 5 | 6 |
+| 2 | 7 | 8 | 9 |
+| … | … | … | … |
+| 255 | 766 | 767 | 768 |
+
+FaultID = 0 means no fault. Range 0–768, so the element type is U16.
 
 ## 10. Timing Diagrams
 
@@ -222,7 +230,7 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 |---|---|---|
 | `Init()` | Once at start | Create the library instance for 256 actuators |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
+| `Execute(time_ms, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], FaultID[])` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `GetStatus(ID)` | Any time | Position, active fault, running timers |
 | `Close()` | At shutdown | Release the library instance |
