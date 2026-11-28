@@ -1,0 +1,192 @@
+"""ABI test: loads the built DLL / .so exactly like LabVIEW and calls every function.
+
+Usage: python tests/test_api.py <path to lvactuator.dll or liblvactuator.so>
+
+The behaviour itself is covered by the Rust scenario tests (cargo test).
+This test checks the C interface: function names, argument types, structure
+layout, array handling and error codes on every platform.
+"""
+
+import ctypes as C
+import os
+import sys
+import unittest
+
+LIBRARY = C.CDLL(os.path.abspath(sys.argv.pop(1)))
+
+# Error codes (lvactuator.h)
+OK, INVALID_ID, INVALID_CONFIG, NULL_POINTER, ARRAY_SIZE, NOT_INITIALIZED = 0, 1, 4, 6, 8, 9
+
+ENGAGE = 1
+POSITION_DISENGAGED, POSITION_ENGAGED = 1, 2
+
+
+class CommandSettings(C.Structure):
+    _fields_ = [(name, C.c_uint32) for name in (
+        "solenoid_on_time_ms", "feedback_delay_ms", "feedback_mode",
+        "feedback_check_enable", "fault_enable", "solenoid_mode", "simulated_travel_ms")]
+
+
+class ActuatorConfig(C.Structure):
+    _fields_ = [(name, C.c_uint32) for name in (
+        "medium", "acting_type", "feedback_count", "max_solenoid_on_ms",
+        "fault_type_enable", "interlock_latch")] + [("commands", CommandSettings * 3)]
+
+
+class Status(C.Structure):
+    _fields_ = [("last_command", C.c_int32)] + [(name, C.c_uint32) for name in (
+        "position", "task_over", "engage", "disengage", "solenoid_timer_ms",
+        "feedback_timer_ms", "travel_time_ms", "cycle_count", "fault_id", "command_error")]
+
+
+def declare(name, *argument_types):
+    function = getattr(LIBRARY, name)
+    function.argtypes = list(argument_types)
+    function.restype = C.c_int32
+    return function
+
+
+U8P, U16P, U32P = C.POINTER(C.c_uint8), C.POINTER(C.c_uint16), C.POINTER(C.c_uint32)
+
+init = declare("LVA_Init", C.c_int32)
+close = declare("LVA_Close")
+configure = declare("LVA_Configure", C.c_int32, C.POINTER(ActuatorConfig))
+execute = declare("LVA_Execute", C.c_uint32, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
+                  U8P, U8P, U8P, U8P, U8P, U8P,
+                  U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P, U16P)
+reset = declare("LVA_Reset", C.c_int32)
+reset_all = declare("LVA_ResetAll")
+get_status = declare("LVA_GetStatus", C.c_int32, C.POINTER(Status))
+set_cycle_count = declare("LVA_SetCycleCount", C.c_int32, C.c_uint32)
+set_simulation = declare("LVA_SetSimulation", C.c_uint8)
+get_version = declare("LVA_GetVersion", U32P, U32P, U32P)
+
+
+def double_acting_config():
+    command = CommandSettings(solenoid_on_time_ms=500, feedback_delay_ms=2000, feedback_mode=1,
+                              feedback_check_enable=1, fault_enable=1, solenoid_mode=0,
+                              simulated_travel_ms=300)
+    return ActuatorConfig(medium=1, acting_type=1, feedback_count=2, max_solenoid_on_ms=0,
+                          fault_type_enable=0xFF, interlock_latch=0,
+                          commands=(CommandSettings * 3)(command, command, command))
+
+
+class Arrays:
+    """All Execute arrays for `count` actuators, like LabVIEW would pass them."""
+
+    def __init__(self, count):
+        self.count = count
+        self.command = (C.c_int8 * count)(*([-1] * count))
+        self.engaged = (C.c_uint8 * count)()
+        self.disengaged = (C.c_uint8 * count)(*([1] * count))
+        self.mid = (C.c_uint8 * count)()
+        self.reset = (C.c_uint8 * count)()
+        self.interlock = (C.c_uint8 * count)(*([1] * count))
+        self.permissive = (C.c_uint8 * count)(*([1] * count))
+        self.engage = (C.c_uint8 * count)()
+        self.disengage = (C.c_uint8 * count)()
+        self.task_over = (C.c_uint8 * count)()
+        self.solenoid_timer = (C.c_uint32 * count)()
+        self.feedback_timer = (C.c_uint32 * count)()
+        self.position = (C.c_uint8 * count)()
+        self.travel_time = (C.c_uint32 * count)()
+        self.cycle_count = (C.c_uint32 * count)()
+        self.fault_id = (C.c_uint16 * count)()
+        self.command_error = (C.c_uint8 * count)()
+        self.first_out = C.c_uint16()
+
+    def run(self, time_ms, count=None, healthy=1):
+        return execute(time_ms, healthy, self.count if count is None else count,
+                       self.command, self.engaged, self.disengaged, self.mid, self.reset,
+                       self.interlock, self.permissive, self.engage, self.disengage,
+                       self.task_over, self.solenoid_timer, self.feedback_timer, self.position,
+                       self.travel_time, self.cycle_count, self.fault_id, self.command_error,
+                       C.byref(self.first_out))
+
+
+class ApiTests(unittest.TestCase):
+    def tearDown(self):
+        close()
+
+    def test_layout_sizes(self):
+        self.assertEqual(C.sizeof(CommandSettings), 28)
+        self.assertEqual(C.sizeof(ActuatorConfig), 6 * 4 + 3 * 28)
+        self.assertEqual(C.sizeof(Status), 11 * 4)
+
+    def test_version(self):
+        major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
+        self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
+        self.assertEqual((major.value, minor.value, patch.value), (1, 0, 0))
+        self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
+
+    def test_not_initialized(self):
+        self.assertEqual(Arrays(1).run(0), NOT_INITIALIZED)
+        self.assertEqual(reset_all(), NOT_INITIALIZED)
+
+    def test_engage_cycle_through_c_interface(self):
+        self.assertEqual(init(4), OK)
+        config = double_acting_config()
+        for actuator_id in range(4):
+            self.assertEqual(configure(actuator_id, C.byref(config)), OK)
+
+        arrays = Arrays(4)
+        self.assertEqual(arrays.run(1000), OK)
+        self.assertEqual(arrays.position[3], POSITION_DISENGAGED)
+
+        arrays.command[3] = ENGAGE
+        self.assertEqual(arrays.run(1010), OK)
+        self.assertEqual(list(arrays.engage), [0, 0, 0, 1])
+        self.assertEqual(arrays.solenoid_timer[3], 500)
+        self.assertEqual(arrays.feedback_timer[3], 2000)
+
+        arrays.disengaged[3], arrays.engaged[3] = 0, 1
+        self.assertEqual(arrays.run(1250), OK)
+        self.assertEqual(arrays.task_over[3], 1)
+        self.assertEqual(arrays.position[3], POSITION_ENGAGED)
+        self.assertEqual(arrays.travel_time[3], 240)
+        self.assertEqual(arrays.cycle_count[3], 1)
+
+        status = Status()
+        self.assertEqual(get_status(3, C.byref(status)), OK)
+        self.assertEqual((status.last_command, status.position, status.engage), (1, 2, 1))
+
+    def test_fault_id_and_reset(self):
+        self.assertEqual(init(3), OK)
+        config = double_acting_config()
+        self.assertEqual(configure(2, C.byref(config)), OK)
+        arrays = Arrays(3)
+        arrays.run(0)
+        arrays.command[2] = ENGAGE
+        arrays.disengaged[2] = 0
+        arrays.run(10)
+        arrays.run(2010)
+        self.assertEqual(arrays.fault_id[2], 2 * 8 + 1)
+        self.assertEqual(arrays.first_out.value, 17)
+        self.assertEqual(reset(2), OK)
+        arrays.run(2020)
+        self.assertEqual(arrays.fault_id[2], 0)
+        self.assertEqual(arrays.first_out.value, 0)
+
+    def test_errors(self):
+        self.assertEqual(init(0), ARRAY_SIZE)
+        self.assertEqual(init(257), ARRAY_SIZE)
+        self.assertEqual(init(2), OK)
+        config = double_acting_config()
+        self.assertEqual(configure(5, C.byref(config)), INVALID_ID)
+        self.assertEqual(configure(0, None), NULL_POINTER)
+        config.feedback_count = 7
+        self.assertEqual(configure(0, C.byref(config)), INVALID_CONFIG)
+        self.assertEqual(reset(1), INVALID_ID)
+        self.assertEqual(set_cycle_count(1, 5), INVALID_ID)
+        self.assertEqual(set_simulation(1), OK)
+        self.assertEqual(Arrays(2).run(0, count=3), ARRAY_SIZE)
+
+    def test_null_array_pointer(self):
+        self.assertEqual(init(1), OK)
+        arrays = Arrays(1)
+        arrays.permissive = None
+        self.assertEqual(arrays.run(0), NULL_POINTER)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

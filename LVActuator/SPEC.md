@@ -1,7 +1,7 @@
 # LVActuator DLL — Specification
 
-**Version:** 0.1 (draft for review)
-**Status:** Awaiting approval. No code is written until this spec is approved.
+**Version:** 1.0
+**Status:** Approved and implemented in DLL version 1.0.0. C names of all functions are in `lvactuator.h`.
 
 ---
 
@@ -142,6 +142,7 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 |---|---|
 | TRUE | All actuators run normally |
 | FALSE | The DLL **does nothing**: commands are not processed, timers do not run, and **all solenoid outputs turn OFF** |
+| Back to TRUE | A running activity was cancelled (Task Over = FALSE); each actuator waits for the next command change, like after an interlock |
 
 ## 7. Task Over Bit
 
@@ -209,6 +210,7 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | Position[] | U8 | Current position: 0 = Unknown, 1 = Disengaged, 2 = Engaged, 3 = Mid, 4 = Moving |
 | TravelTime[] | U32 (ms) | Measured time from command start to feedback of the last completed activity (0 in Bypass mode) |
 | CycleCount[] | U32 | Completed engage activities (see 14.5) |
+| CommandError[] | U8 | Error of the last command for this actuator (error code, 0 = OK), e.g. PERMISSIVE_MISSING, POSITION_UNKNOWN |
 | FaultID[] | U16 | Active fault, unique across all actuators (0 = no fault, see below) |
 
 **Fault ID numbering: unique and incremental, based on the actuator number**
@@ -282,13 +284,13 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 |---|---|---|
 | `Init(count)` | Once at start | Create the library instance for `count` actuators (1–256) |
 | `Configure(ID, settings)` | Once per actuator | Set the type and per-command parameters |
-| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], FaultReset[], Interlock[], Permissive[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], CycleCount[], FaultID[], FirstOutFaultID)` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID, length = count |
+| `Execute(time_ms, SystemHealth, Cmd[], EngagedFB[], DisengagedFB[], MidFB[], FaultReset[], Interlock[], Permissive[], Engage[], Disengage[], TaskOver[], SolenoidTimer[], FeedbackTimer[], Position[], TravelTime[], CycleCount[], FaultID[], CommandError[], FirstOutFaultID)` | Every loop | Run all configured actuators in one call; input and output arrays are indexed by Actuator ID, length = count. Unconfigured actuators output 0. |
 | `Reset(ID)` | On operator request | Clear a latched fault |
 | `ResetAll()` | On operator request | Clear latched faults on all actuators |
 | `GetVersion()` | Any time | Return the DLL version (e.g. 1.0.0) |
 | `SetCycleCount(ID, value)` | At start | Restore a saved cycle count |
 | `SetSimulation(on)` | Any time | Turn simulation mode on/off for all actuators |
-| `GetStatus(ID)` | Any time | Position, active fault, running timers |
+| `GetStatus(ID)` | Any time | Outputs of one actuator as of the last `Execute` |
 | `Close()` | At shutdown | Release the library instance |
 
 **Rules for every function**
@@ -315,7 +317,9 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 | 5 | POSITION_UNKNOWN | Mid requested with unknown current position |
 | 6 | NULL_POINTER | Null buffer passed from LabVIEW |
 | 7 | PERMISSIVE_MISSING | Command change while Permissive = FALSE |
-| 8 | ARRAY_SIZE | Array length does not match `count` |
+| 8 | ARRAY_SIZE | Array length does not match `count`, or `Init` count outside 1–256 |
+| 9 | NOT_INITIALIZED | `Init` has not been called |
+| 10 | INTERNAL_ERROR | Unexpected internal error; caught, LabVIEW is not affected |
 
 ## 14. Extended Features
 
@@ -377,5 +381,9 @@ With `SetSimulation(TRUE)`, the DLL ignores the feedback input arrays and genera
 - Added: position lost fault, config validation, start-up position, timer wrap-around, ResetAll + fault reset input, TravelTime[] output, GetVersion().
 - Added (section 14): interlock/permissive, hold-until-feedback option, max solenoid ON time, fault enable per fault type, cycle counter, first-out fault, configurable actuator count, simulation mode.
 
+- Command errors per actuator are returned in the `CommandError[]` output array; the return value of `Execute` only reports call errors.
+- While travelling between disengaged and engaged on a 3-feedback actuator, the mid feedback is not a mismatch (the actuator passes through mid).
+- After an interlock, a max solenoid ON trip, a timeout or system health FALSE, the reached position is no longer monitored (a single acting actuator springs back).
+
 **Open**
-- None. Spec ready for approval.
+- None.

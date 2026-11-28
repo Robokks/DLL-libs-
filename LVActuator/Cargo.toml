@@ -1,0 +1,18 @@
+[package]
+name = "lvactuator"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.79"
+description = "Hydraulic / pneumatic actuator control library for LabVIEW"
+
+[lib]
+# cdylib = the DLL / .so loaded by LabVIEW, rlib = used by the Rust scenario tests.
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# Keep unwinding so a bug can never crash LabVIEW: every exported function
+# catches panics and returns INTERNAL_ERROR instead.
+panic = "unwind"

@@ -1,0 +1,230 @@
+//! The engine holds all actuators and runs them with one `execute` call.
+//!
+//! All memory is allocated once in `Engine::new`. `execute` does not allocate,
+//! so it is safe to call from a LabVIEW real-time loop.
+
+use crate::actuator::{Actuator, ActuatorInputs, ActuatorOutputs, CycleContext};
+use crate::config::{ActuatorConfig, LvaActuatorConfig};
+use crate::error::ErrorCode;
+use crate::types::Feedback;
+
+/// Maximum number of actuators in one engine.
+pub const MAX_ACTUATORS: usize = 256;
+
+/// Input arrays of `execute`, indexed by actuator ID.
+/// Booleans are LabVIEW Booleans (0 = FALSE, any other value = TRUE).
+pub struct ExecuteInputs<'a> {
+    pub command: &'a [i8],
+    pub engaged_feedback: &'a [u8],
+    pub disengaged_feedback: &'a [u8],
+    pub mid_feedback: &'a [u8],
+    pub fault_reset: &'a [u8],
+    pub interlock: &'a [u8],
+    pub permissive: &'a [u8],
+}
+
+impl ExecuteInputs<'_> {
+    fn all_have_length(&self, count: usize) -> bool {
+        self.command.len() == count
+            && [
+                self.engaged_feedback,
+                self.disengaged_feedback,
+                self.mid_feedback,
+                self.fault_reset,
+                self.interlock,
+                self.permissive,
+            ]
+            .iter()
+            .all(|array| array.len() == count)
+    }
+
+    fn for_actuator(&self, index: usize) -> ActuatorInputs {
+        ActuatorInputs {
+            command: self.command[index],
+            feedback: Feedback {
+                disengaged: self.disengaged_feedback[index] != 0,
+                engaged: self.engaged_feedback[index] != 0,
+                mid: self.mid_feedback[index] != 0,
+            },
+            fault_reset: self.fault_reset[index] != 0,
+            interlock_ok: self.interlock[index] != 0,
+            permissive: self.permissive[index] != 0,
+        }
+    }
+}
+
+/// Output arrays of `execute`, indexed by actuator ID.
+pub struct ExecuteOutputs<'a> {
+    pub engage: &'a mut [u8],
+    pub disengage: &'a mut [u8],
+    pub task_over: &'a mut [u8],
+    pub solenoid_timer_ms: &'a mut [u32],
+    pub feedback_timer_ms: &'a mut [u32],
+    pub position: &'a mut [u8],
+    pub travel_time_ms: &'a mut [u32],
+    pub cycle_count: &'a mut [u32],
+    pub fault_id: &'a mut [u16],
+    pub command_error: &'a mut [u8],
+}
+
+impl ExecuteOutputs<'_> {
+    fn all_have_length(&self, count: usize) -> bool {
+        [
+            self.engage.len(),
+            self.disengage.len(),
+            self.task_over.len(),
+            self.solenoid_timer_ms.len(),
+            self.feedback_timer_ms.len(),
+            self.position.len(),
+            self.travel_time_ms.len(),
+            self.cycle_count.len(),
+            self.fault_id.len(),
+            self.command_error.len(),
+        ]
+        .iter()
+        .all(|&length| length == count)
+    }
+
+    fn write(&mut self, index: usize, outputs: &ActuatorOutputs) {
+        self.engage[index] = u8::from(outputs.engage);
+        self.disengage[index] = u8::from(outputs.disengage);
+        self.task_over[index] = u8::from(outputs.task_over);
+        self.solenoid_timer_ms[index] = outputs.solenoid_remaining_ms;
+        self.feedback_timer_ms[index] = outputs.feedback_remaining_ms;
+        self.position[index] = outputs.position as u8;
+        self.travel_time_ms[index] = outputs.travel_time_ms;
+        self.cycle_count[index] = outputs.cycle_count;
+        self.fault_id[index] = outputs.fault_id;
+        self.command_error[index] = outputs.command_error as u8;
+    }
+}
+
+/// Status of one actuator as of the last `execute` call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActuatorStatus {
+    pub last_command: i8,
+    pub outputs: ActuatorOutputs,
+}
+
+/// All actuators of the library.
+pub struct Engine {
+    actuators: Vec<Actuator>,
+    simulation: bool,
+    first_out_fault_id: u16,
+}
+
+impl Engine {
+    /// Creates an engine for `count` actuators (1..=256).
+    pub fn new(count: usize) -> Result<Engine, ErrorCode> {
+        if !(1..=MAX_ACTUATORS).contains(&count) {
+            return Err(ErrorCode::ArraySize);
+        }
+        // count <= 256, so every ID fits in u16.
+        let actuators = (0..count as u16).map(Actuator::new).collect();
+        Ok(Engine {
+            actuators,
+            simulation: false,
+            first_out_fault_id: 0,
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.actuators.len()
+    }
+
+    pub fn configure(&mut self, id: usize, raw: &LvaActuatorConfig) -> Result<(), ErrorCode> {
+        let config = ActuatorConfig::from_raw(raw)?;
+        let actuator = self.actuators.get_mut(id).ok_or(ErrorCode::InvalidId)?;
+        actuator.configure(config);
+        if self.simulation {
+            actuator.start_simulation();
+        }
+        Ok(())
+    }
+
+    /// Runs one cycle for all actuators. Unconfigured actuators output zeros.
+    pub fn execute(
+        &mut self,
+        now_ms: u32,
+        system_healthy: bool,
+        inputs: &ExecuteInputs,
+        outputs: &mut ExecuteOutputs,
+    ) -> Result<(), ErrorCode> {
+        let count = self.count();
+        if !inputs.all_have_length(count) || !outputs.all_have_length(count) {
+            return Err(ErrorCode::ArraySize);
+        }
+
+        let cycle = CycleContext {
+            now_ms,
+            system_healthy,
+            simulation: self.simulation,
+        };
+        let mut any_fault = false;
+
+        for (index, actuator) in self.actuators.iter_mut().enumerate() {
+            let result = actuator.execute(&inputs.for_actuator(index), &cycle);
+            outputs.write(index, &result);
+
+            if result.fault_id != 0 {
+                any_fault = true;
+                if self.first_out_fault_id == 0 {
+                    self.first_out_fault_id = result.fault_id;
+                }
+            }
+        }
+
+        // First-out clears once all faults have been reset (SPEC.md 14.6).
+        if !any_fault {
+            self.first_out_fault_id = 0;
+        }
+        Ok(())
+    }
+
+    /// First fault since the last time no fault was active (0 = none).
+    pub fn first_out_fault_id(&self) -> u16 {
+        self.first_out_fault_id
+    }
+
+    pub fn reset(&mut self, id: usize) -> Result<(), ErrorCode> {
+        self.configured_mut(id)?.reset_fault();
+        Ok(())
+    }
+
+    pub fn reset_all(&mut self) {
+        self.actuators.iter_mut().for_each(Actuator::reset_fault);
+    }
+
+    pub fn status(&self, id: usize) -> Result<ActuatorStatus, ErrorCode> {
+        let actuator = self
+            .actuators
+            .get(id)
+            .filter(|actuator| actuator.is_configured())
+            .ok_or(ErrorCode::InvalidId)?;
+        Ok(ActuatorStatus {
+            last_command: actuator.last_command(),
+            outputs: actuator.last_outputs(),
+        })
+    }
+
+    pub fn set_cycle_count(&mut self, id: usize, value: u32) -> Result<(), ErrorCode> {
+        self.configured_mut(id)?.set_cycle_count(value);
+        Ok(())
+    }
+
+    pub fn set_simulation(&mut self, enabled: bool) {
+        if enabled && !self.simulation {
+            self.actuators
+                .iter_mut()
+                .for_each(Actuator::start_simulation);
+        }
+        self.simulation = enabled;
+    }
+
+    fn configured_mut(&mut self, id: usize) -> Result<&mut Actuator, ErrorCode> {
+        self.actuators
+            .get_mut(id)
+            .filter(|actuator| actuator.is_configured())
+            .ok_or(ErrorCode::InvalidId)
+    }
+}

@@ -1,0 +1,268 @@
+//! C interface called by LabVIEW (Call Library Function Node).
+//!
+//! This is the only module with `unsafe` code. Each function:
+//! - checks every pointer before use (NULL_POINTER);
+//! - catches any panic, so a bug can never crash LabVIEW (INTERNAL_ERROR);
+//! - returns an `ErrorCode` as i32 (0 = OK).
+//!
+//! One engine exists per process, protected by a mutex.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::slice;
+use std::sync::{Mutex, MutexGuard};
+
+use crate::config::LvaActuatorConfig;
+use crate::engine::{Engine, ExecuteInputs, ExecuteOutputs};
+use crate::error::{to_code, ErrorCode};
+
+static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+
+/// Status of one actuator as returned by `LVA_GetStatus` (all fields 32-bit).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LvaStatus {
+    pub last_command: i32,
+    pub position: u32,
+    pub task_over: u32,
+    pub engage: u32,
+    pub disengage: u32,
+    pub solenoid_timer_ms: u32,
+    pub feedback_timer_ms: u32,
+    pub travel_time_ms: u32,
+    pub cycle_count: u32,
+    pub fault_id: u32,
+    pub command_error: u32,
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// Runs `body` with panic protection and converts the result to a code.
+fn guarded(body: impl FnOnce() -> Result<(), ErrorCode>) -> i32 {
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(result) => to_code(result),
+        Err(_) => ErrorCode::InternalError.code(),
+    }
+}
+
+/// Locks the engine. A poisoned lock (earlier panic) is recovered.
+fn lock_engine() -> MutexGuard<'static, Option<Engine>> {
+    ENGINE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Runs `body` on the initialized engine.
+fn with_engine(body: impl FnOnce(&mut Engine) -> Result<(), ErrorCode>) -> i32 {
+    guarded(|| {
+        let mut guard = lock_engine();
+        let engine = guard.as_mut().ok_or(ErrorCode::NotInitialized)?;
+        body(engine)
+    })
+}
+
+/// Converts a LabVIEW I32 actuator ID to an index.
+fn to_index(id: i32) -> Result<usize, ErrorCode> {
+    usize::try_from(id).map_err(|_| ErrorCode::InvalidId)
+}
+
+/// Builds an input slice from a LabVIEW array pointer.
+///
+/// # Safety
+/// `pointer` must point to at least `length` readable elements.
+unsafe fn input_array<'a, T>(pointer: *const T, length: usize) -> Result<&'a [T], ErrorCode> {
+    if pointer.is_null() {
+        return Err(ErrorCode::NullPointer);
+    }
+    Ok(slice::from_raw_parts(pointer, length))
+}
+
+/// Builds an output slice from a LabVIEW array pointer.
+///
+/// # Safety
+/// `pointer` must point to at least `length` writable elements.
+unsafe fn output_array<'a, T>(pointer: *mut T, length: usize) -> Result<&'a mut [T], ErrorCode> {
+    if pointer.is_null() {
+        return Err(ErrorCode::NullPointer);
+    }
+    Ok(slice::from_raw_parts_mut(pointer, length))
+}
+
+// ---------------------------------------------------------------------------
+// Exported functions
+// ---------------------------------------------------------------------------
+
+/// Creates the engine for `count` actuators (1..=256). Calling it again
+/// replaces the engine and clears all configurations.
+#[no_mangle]
+pub extern "C" fn LVA_Init(count: i32) -> i32 {
+    guarded(|| {
+        let count = usize::try_from(count).map_err(|_| ErrorCode::ArraySize)?;
+        let engine = Engine::new(count)?;
+        *lock_engine() = Some(engine);
+        Ok(())
+    })
+}
+
+/// Releases the engine.
+#[no_mangle]
+pub extern "C" fn LVA_Close() -> i32 {
+    guarded(|| {
+        *lock_engine() = None;
+        Ok(())
+    })
+}
+
+/// Configures one actuator. The actuator restarts (cycle count is kept).
+///
+/// # Safety
+/// `config` must point to a valid `LvaActuatorConfig`.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_Configure(id: i32, config: *const LvaActuatorConfig) -> i32 {
+    with_engine(|engine| {
+        let config = config.as_ref().ok_or(ErrorCode::NullPointer)?;
+        engine.configure(to_index(id)?, config)
+    })
+}
+
+/// Runs one cycle for all actuators. Every array has `count` elements.
+///
+/// # Safety
+/// Every pointer must point to an array of `count` elements of its type.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_Execute(
+    time_ms: u32,
+    system_health: u8,
+    count: i32,
+    // Inputs
+    command: *const i8,
+    engaged_feedback: *const u8,
+    disengaged_feedback: *const u8,
+    mid_feedback: *const u8,
+    fault_reset: *const u8,
+    interlock: *const u8,
+    permissive: *const u8,
+    // Outputs
+    engage: *mut u8,
+    disengage: *mut u8,
+    task_over: *mut u8,
+    solenoid_timer_ms: *mut u32,
+    feedback_timer_ms: *mut u32,
+    position: *mut u8,
+    travel_time_ms: *mut u32,
+    cycle_count: *mut u32,
+    fault_id: *mut u16,
+    command_error: *mut u8,
+    first_out_fault_id: *mut u16,
+) -> i32 {
+    with_engine(|engine| {
+        let length = usize::try_from(count).map_err(|_| ErrorCode::ArraySize)?;
+        if length != engine.count() {
+            return Err(ErrorCode::ArraySize);
+        }
+        let first_out = first_out_fault_id.as_mut().ok_or(ErrorCode::NullPointer)?;
+
+        let inputs = ExecuteInputs {
+            command: input_array(command, length)?,
+            engaged_feedback: input_array(engaged_feedback, length)?,
+            disengaged_feedback: input_array(disengaged_feedback, length)?,
+            mid_feedback: input_array(mid_feedback, length)?,
+            fault_reset: input_array(fault_reset, length)?,
+            interlock: input_array(interlock, length)?,
+            permissive: input_array(permissive, length)?,
+        };
+        let mut outputs = ExecuteOutputs {
+            engage: output_array(engage, length)?,
+            disengage: output_array(disengage, length)?,
+            task_over: output_array(task_over, length)?,
+            solenoid_timer_ms: output_array(solenoid_timer_ms, length)?,
+            feedback_timer_ms: output_array(feedback_timer_ms, length)?,
+            position: output_array(position, length)?,
+            travel_time_ms: output_array(travel_time_ms, length)?,
+            cycle_count: output_array(cycle_count, length)?,
+            fault_id: output_array(fault_id, length)?,
+            command_error: output_array(command_error, length)?,
+        };
+
+        engine.execute(time_ms, system_health != 0, &inputs, &mut outputs)?;
+        *first_out = engine.first_out_fault_id();
+        Ok(())
+    })
+}
+
+/// Clears the latched fault of one actuator.
+#[no_mangle]
+pub extern "C" fn LVA_Reset(id: i32) -> i32 {
+    with_engine(|engine| engine.reset(to_index(id)?))
+}
+
+/// Clears the latched faults of all actuators.
+#[no_mangle]
+pub extern "C" fn LVA_ResetAll() -> i32 {
+    with_engine(|engine| {
+        engine.reset_all();
+        Ok(())
+    })
+}
+
+/// Status of one actuator as of the last `LVA_Execute`.
+///
+/// # Safety
+/// `status` must point to a writable `LvaStatus`.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetStatus(id: i32, status: *mut LvaStatus) -> i32 {
+    with_engine(|engine| {
+        let status = status.as_mut().ok_or(ErrorCode::NullPointer)?;
+        let actuator = engine.status(to_index(id)?)?;
+        let outputs = actuator.outputs;
+        *status = LvaStatus {
+            last_command: i32::from(actuator.last_command),
+            position: outputs.position as u32,
+            task_over: u32::from(outputs.task_over),
+            engage: u32::from(outputs.engage),
+            disengage: u32::from(outputs.disengage),
+            solenoid_timer_ms: outputs.solenoid_remaining_ms,
+            feedback_timer_ms: outputs.feedback_remaining_ms,
+            travel_time_ms: outputs.travel_time_ms,
+            cycle_count: outputs.cycle_count,
+            fault_id: u32::from(outputs.fault_id),
+            command_error: outputs.command_error as u32,
+        };
+        Ok(())
+    })
+}
+
+/// Restores a saved cycle count.
+#[no_mangle]
+pub extern "C" fn LVA_SetCycleCount(id: i32, value: u32) -> i32 {
+    with_engine(|engine| engine.set_cycle_count(to_index(id)?, value))
+}
+
+/// Simulation mode on (1) or off (0) for all actuators.
+#[no_mangle]
+pub extern "C" fn LVA_SetSimulation(enabled: u8) -> i32 {
+    with_engine(|engine| {
+        engine.set_simulation(enabled != 0);
+        Ok(())
+    })
+}
+
+/// DLL version, e.g. 1.0.0. Works without `LVA_Init`.
+///
+/// # Safety
+/// The three pointers must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetVersion(major: *mut u32, minor: *mut u32, patch: *mut u32) -> i32 {
+    guarded(|| {
+        let (Some(major), Some(minor), Some(patch)) =
+            (major.as_mut(), minor.as_mut(), patch.as_mut())
+        else {
+            return Err(ErrorCode::NullPointer);
+        };
+        *major = env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap_or(0);
+        *minor = env!("CARGO_PKG_VERSION_MINOR").parse().unwrap_or(0);
+        *patch = env!("CARGO_PKG_VERSION_PATCH").parse().unwrap_or(0);
+        Ok(())
+    })
+}
