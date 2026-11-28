@@ -22,16 +22,27 @@ static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LvaStatus {
+    /// Raw command value of the last cycle (-1, 0, 1, 2).
     pub last_command: i32,
+    /// Position code: 0 Unknown, 1 Disengaged, 2 Engaged, 3 Mid, 4 Moving.
     pub position: u32,
+    /// 1 = Task Over.
     pub task_over: u32,
+    /// 1 = engage output ON.
     pub engage: u32,
+    /// 1 = disengage output ON.
     pub disengage: u32,
+    /// Remaining solenoid pulse time in ms.
     pub solenoid_timer_ms: u32,
+    /// Remaining feedback delay in ms.
     pub feedback_timer_ms: u32,
+    /// Travel time of the last completed command in ms.
     pub travel_time_ms: u32,
+    /// Completed engage commands.
     pub cycle_count: u32,
+    /// Fault ID `ID x 8 + n`, 0 = no fault.
     pub fault_id: u32,
+    /// Error code of the last command, 0 = OK.
     pub command_error: u32,
 }
 

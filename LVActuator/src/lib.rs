@@ -16,6 +16,8 @@
 //! | `ffi`      | C functions exported to LabVIEW (only unsafe code)   |
 //! | `error`    | Error codes                                          |
 
+#![deny(missing_docs)]
+
 pub mod actuator;
 pub mod config;
 pub mod engine;

@@ -8,8 +8,11 @@
 /// Position an actuator can be commanded to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
+    /// Disengaged end position (command 0).
     Disengage,
+    /// Engaged end position (command 1).
     Engage,
+    /// Mid position (command 2), 3-position actuators only.
     Mid,
 }
 
@@ -76,10 +79,15 @@ impl Command {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Position {
     #[default]
+    /// No valid feedback (between positions, or after start-up).
     Unknown = 0,
+    /// At the disengaged position.
     Disengaged = 1,
+    /// At the engaged position.
     Engaged = 2,
+    /// At the mid position.
     Mid = 3,
+    /// A command is running.
     Moving = 4,
 }
 
@@ -98,8 +106,11 @@ impl Position {
 /// The three feedback (limit switch) signals of one actuator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Feedback {
+    /// Disengaged feedback signal.
     pub disengaged: bool,
+    /// Engaged feedback signal.
     pub engaged: bool,
+    /// Mid feedback signal.
     pub mid: bool,
 }
 
@@ -172,13 +183,21 @@ impl Feedback {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FaultType {
+    /// Engaged feedback not received in time.
     EngageTimeout = 1,
+    /// Disengaged feedback not received in time.
     DisengageTimeout = 2,
+    /// Mid feedback not received in time.
     MidTimeout = 3,
+    /// More than one feedback signal TRUE at the same time.
     MultipleFeedbacks = 4,
+    /// Feedback of a different position than commanded.
     FeedbackMismatch = 5,
+    /// Feedback of the reached position lost without a command.
     PositionLost = 6,
+    /// Solenoid ON longer than Max Solenoid ON Time (coil protection).
     MaxSolenoidOnTime = 7,
+    /// Interlock dropped (only with Interlock Latch).
     InterlockTrip = 8,
 }
 
@@ -204,22 +223,29 @@ impl FaultType {
 /// Hydraulic or pneumatic. Does not change the logic (SPEC.md section 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Medium {
+    /// Hydraulic actuator.
     Hydraulic,
+    /// Pneumatic actuator.
     Pneumatic,
 }
 
 /// Single acting (spring return) or double acting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActingType {
+    /// Single acting: one solenoid, spring return.
     Single,
+    /// Double acting: two solenoids / up and down outputs.
     Double,
 }
 
 /// Number of feedback signals wired to the actuator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedbackCount {
+    /// No feedback signals.
     None,
+    /// Disengaged and engaged signals.
     Two,
+    /// Disengaged, engaged and mid signals.
     Three,
 }
 

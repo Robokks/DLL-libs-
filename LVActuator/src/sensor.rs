@@ -18,18 +18,29 @@ use crate::types::{Feedback, FeedbackCount, Target};
 pub struct LvaSensorConfig {
     /// 0 = switches only, 1 = sensor only, 2 = sensor + switches.
     pub feedback_source: u32,
+    /// Raw value (mA / V) at 0 % stroke (disengaged).
     pub raw_at_disengaged: f32,
+    /// Raw value at 100 % stroke (engaged). May be lower than `raw_at_disengaged`.
     pub raw_at_engaged: f32,
+    /// Disengaged signal TRUE at or below this position (%).
     pub disengaged_limit_pct: f32,
+    /// Engaged signal TRUE at or above this position (%).
     pub engaged_limit_pct: f32,
+    /// Centre of the mid window (%), 3-position actuators only.
     pub mid_center_pct: f32,
+    /// Mid signal TRUE within centre +/- this value (%).
     pub mid_window_pct: f32,
+    /// Below this position (%) the sensor is out of range (e.g. broken wire).
     pub range_low_pct: f32,
+    /// Above this position (%) the sensor is out of range.
     pub range_high_pct: f32,
+    /// Out of range must last this long (ms) before the fault.
     pub out_of_range_delay_ms: u32,
+    /// Minimum movement (%) expected within `no_movement_time_ms`.
     pub no_movement_distance_pct: f32,
     /// 0 = no-movement check disabled.
     pub no_movement_time_ms: u32,
+    /// Source 2: switches and sensor must disagree this long (ms) before the fault.
     pub disagreement_delay_ms: u32,
     /// Bit 0 out of range, bit 1 no movement, bit 2 disagreement.
     pub sensor_fault_enable: u32,
@@ -42,7 +53,9 @@ pub struct LvaSensorConfig {
 /// Which signals drive the actuator logic (SPEC.md 15.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedbackSource {
+    /// Limit switches only; the sensor is ignored.
     SwitchesOnly,
+    /// Signals derived from the sensor drive the logic.
     SensorOnly,
     /// Switches drive the logic; the sensor checks them.
     SensorAndSwitches,
@@ -52,8 +65,11 @@ pub enum FeedbackSource {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SensorFault {
+    /// Sensor value outside the configured range.
     OutOfRange = 1,
+    /// Output ON but the position does not change.
     NoMovement = 2,
+    /// Limit switch and sensor signal differ (source 2).
     Disagreement = 3,
 }
 
@@ -64,7 +80,9 @@ impl SensorFault {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+/// Validated sensor settings (SPEC.md 15.3).
 pub struct SensorConfig {
+    /// Which signals drive the actuator logic.
     pub source: FeedbackSource,
     raw_at_disengaged: f32,
     raw_span: f32,
@@ -206,9 +224,13 @@ pub struct ExpectedMotion {
 }
 
 #[derive(Clone, Copy, Debug)]
+/// Runtime state of one actuator's position sensor.
 pub struct SensorState {
+    /// Validated settings.
     pub config: SensorConfig,
+    /// Last scaled position in % (NaN when the raw value is not a number).
     pub position_pct: f32,
+    /// Filtered speed in %/s, positive towards engaged.
     pub speed_pct_per_s: f32,
     previous: Option<(u32, f32)>,
     derived: Feedback,
@@ -219,6 +241,7 @@ pub struct SensorState {
 }
 
 impl SensorState {
+    /// Creates the state for a newly configured sensor.
     pub fn new(config: SensorConfig) -> SensorState {
         SensorState {
             config,

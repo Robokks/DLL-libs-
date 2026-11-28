@@ -78,7 +78,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q qemu-user libc6-armel-cross
           cargo zigbuild --release --tests --target ${{ matrix.target }}.2.17
-          for test in $(find target/${{ matrix.target }}/release/deps -maxdepth 1 -type f -executable \( -name 'scenarios-*' -o -name 'lvactuator-*' \) ! -name '*.so'); do
+          for test in $(find target/${{ matrix.target }}/release/deps -maxdepth 1 -type f -executable \( -name 'scenarios-*' -o -name 'stress-*' -o -name 'lvactuator-*' \) ! -name '*.so'); do
             qemu-arm -L /usr/arm-linux-gnueabi "$test"
           done
       - name: Format and lint check
@@ -87,6 +87,16 @@ jobs:
           rustup component add rustfmt clippy
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
+      - name: Guide HTML is up to date with the Markdown
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          python docs/build_guide.py
+          git diff --exit-code -- docs/LVActuator_Guide.html
+      - name: API reference (cargo doc, warnings are errors)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps
       - name: Scenario tests (native target)
         if: matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'x86_64-unknown-linux-gnu'
         run: cargo test --release
@@ -102,6 +112,8 @@ jobs:
           mkdir -p dist
           cp target/${{ matrix.target }}/release/${{ matrix.file }} dist/${{ matrix.output }}
           cp README.md SPEC.md lvactuator.h dist/
+          cp -r docs dist/docs
+          if [ -d target/doc ]; then cp -r target/doc dist/api-reference; fi
       - name: Publish tested binary to GitHub prerelease
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: bash

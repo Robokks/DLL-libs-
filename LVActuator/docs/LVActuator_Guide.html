@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en" id="top">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LVActuator Integration Guide</title>
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #eef1f4; --line: #d7dce2;
+  --text: #1b2028; --muted: #5d6877; --accent: #1f6feb; --accent-soft: #dbe8fd;
+  --ok: #15803d; --warn: #b45309; --bad: #c62828; --bad-soft: #fde8e8;
+  --w-bool: #13893b; --w-int: #1f5fd6; --w-float: #d9730d; --w-err: #c9a400; --w-clu: #8b5a2b;
+  --code-bg: #f0f2f5;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --panel: #171b21; --panel-2: #1f242c; --line: #2d343e;
+    --text: #e6e9ee; --muted: #95a1b1; --accent: #58a6ff; --accent-soft: #1b2d45;
+    --ok: #4ade80; --warn: #f5a524; --bad: #f87171; --bad-soft: #3a1d1f;
+    --w-bool: #3ccf6e; --w-int: #5b9bff; --w-float: #ff9f43; --w-err: #f2d03b; --w-clu: #c99a6b;
+    --code-bg: #1c2128; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --panel-2: #1f242c; --line: #2d343e;
+  --text: #e6e9ee; --muted: #95a1b1; --accent: #58a6ff; --accent-soft: #1b2d45;
+  --ok: #4ade80; --warn: #f5a524; --bad: #f87171; --bad-soft: #3a1d1f;
+  --w-bool: #3ccf6e; --w-int: #5b9bff; --w-float: #ff9f43; --w-err: #f2d03b; --w-clu: #c99a6b;
+  --code-bg: #1c2128; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.9em; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto;
+  border: 1px solid var(--line); line-height: 1.45; }
+pre code { background: none; padding: 0; }
+a { color: var(--accent); }
+header.top { background: var(--panel); border-bottom: 1px solid var(--line); padding: 18px 24px; }
+header.top h1 { margin: 0; font-size: 22px; }
+header.top p { margin: 4px 0 0; color: var(--muted); }
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 32px;
+  max-width: 1280px; margin: 0 auto; padding: 24px; }
+nav.toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto;
+  font-size: 14px; }
+nav.toc a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+nav.toc a:hover, nav.toc a.active { background: var(--accent-soft); color: var(--accent); }
+main { min-width: 0; }
+main h1 { display: none; }
+main h2 { margin-top: 44px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 21px; }
+main h3 { margin-top: 28px; font-size: 17px; }
+main hr { display: none; }
+.table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; background: var(--panel); font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--panel-2); font-weight: 600; }
+tr:last-child td { border-bottom: none; }
+figure.visual { margin: 20px 0; padding: 16px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; }
+figure.visual svg { width: 100%; height: auto; display: block; }
+figcaption { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.muted { color: var(--muted); }
+/* diagram classes */
+.zone { fill: var(--panel-2); stroke: var(--line); }
+.zone.dll { fill: var(--accent-soft); }
+.zone-title { fill: var(--text); font-size: 15px; font-weight: 650; }
+.box { fill: var(--panel); stroke: var(--line); }
+.box.accent { stroke: var(--accent); stroke-width: 2; }
+.box-title { fill: var(--text); font-size: 13.5px; font-weight: 600; }
+.box-text { fill: var(--muted); font-size: 12.5px; }
+.arrowhead { fill: var(--muted); }
+.flow { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+.flow.back { stroke: var(--ok); }
+.flow-text { fill: var(--muted); font-size: 12px; }
+.lv-node { fill: #fffbe6; stroke: #a08a3c; }
+.lv-node.io { fill: #e8f3ff; stroke: #5b84b8; }
+.lv-node.dll { fill: #fff0e0; stroke: #d9730d; stroke-width: 2; }
+.lv-node-text { fill: #1b2028; font-size: 13px; font-weight: 600; }
+.lv-small { fill: var(--muted); font-size: 11.5px; }
+.lv-node + .lv-small, .lv-node ~ .lv-small { }
+.lv-loop { fill: none; stroke: #8d8d8d; stroke-width: 6; }
+.lv-loop.timed { stroke: #6f7ea0; }
+.lv-sr { fill: #8d8d8d; }
+.wire { fill: none; stroke-width: 3; }
+.wire.bool { stroke: var(--w-bool); } .wire.int, .wire.u8 { stroke: var(--w-int); }
+.wire.err { stroke: var(--w-err); stroke-width: 4; }
+.state { stroke-width: 2; }
+.state.ok { fill: color-mix(in srgb, var(--ok) 14%, var(--panel)); stroke: var(--ok); }
+.state.run { fill: var(--accent-soft); stroke: var(--accent); }
+.state.wait { fill: color-mix(in srgb, var(--warn) 14%, var(--panel)); stroke: var(--warn); }
+.state.fault { fill: var(--bad-soft); stroke: var(--bad); }
+.state.stop { fill: var(--panel-2); stroke: var(--muted); stroke-dasharray: 5 4; }
+.state-title { fill: var(--text); font-size: 14px; font-weight: 650; }
+.state-text { fill: var(--muted); font-size: 11.5px; }
+.edge { stroke: var(--muted); stroke-width: 1.8; fill: none; }
+.edge.dashed { stroke-dasharray: 5 4; }
+.edge-text { fill: var(--text); font-size: 12px; }
+.lane { fill: var(--muted); font-size: 12px; text-anchor: end; }
+.sig { fill: none; stroke-width: 2.2; }
+.sig.out { stroke: var(--w-float); } .sig.in { stroke: var(--w-int); } .sig.done { stroke: var(--ok); }
+.sig.num { stroke: var(--muted); }
+.cmd-idle { fill: var(--panel-2); } .cmd-run { fill: color-mix(in srgb, var(--w-float) 22%, var(--panel)); }
+.cmd-label, .num-label { fill: var(--text); font-size: 12px; }
+.note { fill: var(--muted); font-size: 11.5px; }
+.mark { stroke: var(--bad); stroke-dasharray: 3 3; stroke-width: 1.5; }
+/* interactive */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.tab { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); cursor: pointer; }
+.tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.clfn-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); gap: 16px; align-items: start; }
+.clfn-detail { background: var(--panel-2); border-radius: 10px; padding: 14px; font-size: 14px; position: sticky; top: 16px; }
+.clfn-detail h4 { margin: 0 0 6px; font-family: ui-monospace, Consolas, monospace; font-size: 15px; }
+.clfn-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 0; }
+.clfn-detail dt { color: var(--muted); }
+.clfn-detail dd { margin: 0; }
+.term { cursor: pointer; }
+.term-label { fill: var(--text); font-size: 13px; font-family: ui-monospace, Consolas, monospace; }
+.term-label.sensor { fill: var(--w-float); }
+.term:hover .term-label, .term.selected .term-label { font-weight: 700; }
+.term-dot { stroke: var(--panel); stroke-width: 1.5; }
+.clfn-body { fill: #fff8e1; stroke: #a08a3c; stroke-width: 2; }
+.clfn-title { fill: #1b2028; font-size: 14px; font-weight: 700; }
+.bytemap { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.byte-cell { border-radius: 6px; padding: 6px 8px; font-size: 12px; border: 1px solid var(--line); cursor: default; }
+.byte-cell b { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.byte-cell span { color: var(--muted); }
+.byte-cell.g0 { background: var(--panel-2); }
+.byte-cell.g1 { background: color-mix(in srgb, var(--w-int) 14%, var(--panel)); }
+.byte-cell.g2 { background: color-mix(in srgb, var(--w-float) 16%, var(--panel)); }
+.byte-cell.g3 { background: color-mix(in srgb, var(--w-bool) 14%, var(--panel)); }
+.byte-cell.hot { outline: 2px solid var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.legend .byte-cell { padding: 2px 8px; }
+.bytemap-info { min-height: 3em; margin: 10px 0 0; font-size: 14px; }
+.decoder-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end; }
+.decoder-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.decoder-grid input, .decoder-grid select { font: inherit; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.decoder-out { font-weight: 650; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); }
+.theme-toggle { float: right; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; padding: 16px; gap: 8px; }
+  nav.toc { position: static; max-height: none; display: flex; flex-wrap: wrap; gap: 4px; }
+  nav.toc a { padding: 4px 8px; background: var(--panel-2); }
+  .clfn-layout { grid-template-columns: 1fr; }
+  .clfn-detail { position: static; }
+  header.top { padding: 14px 16px; }
+}
+@media print {
+  nav.toc, .theme-toggle { display: none; }
+  .layout { grid-template-columns: 1fr; }
+  figure.visual { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="theme-toggle" id="theme-toggle" type="button">Light / dark</button>
+  <h1>LVActuator Guide: API Usage and LabVIEW Integration</h1>
+  <p>Generated from docs/LVActuator_Guide.md by docs/build_guide.py. Edit the Markdown, then rebuild.</p>
+</header>
+<div class="layout">
+  <nav class="toc" aria-label="Contents"><a href="#1-what-the-dll-does">1. What the DLL does</a><a href="#2-platforms-and-files">2. Platforms and files</a><a href="#3-call-sequence">3. Call sequence</a><a href="#4-api-reference">4. API reference</a><a href="#5-configuration-clusters">5. Configuration clusters</a><a href="#6-codes">6. Codes</a><a href="#7-labview-integration-step-by-step">7. LabVIEW integration step by step</a><a href="#8-example-configurations">8. Example configurations</a><a href="#9-deployment-to-ni-linux-rt">9. Deployment to NI Linux RT</a><a href="#10-testing-without-hardware">10. Testing without hardware</a><a href="#11-troubleshooting">11. Troubleshooting</a><a href="#12-rules-and-limits">12. Rules and limits</a></nav>
+  <main>
+<h1 id="lvactuator-guide-api-usage-and-labview-integration">LVActuator Guide: API Usage and LabVIEW Integration</h1>
+<p>DLL version <strong>1.4.0</strong>. Visual version of this guide: [<code>LVActuator_Guide.html</code>](LVActuator_Guide.html). Behaviour reference: [<code>../SPEC.md</code>](../SPEC.md). C header: [<code>../lvactuator.h</code>](../lvactuator.h). Code reference: generated API reference (<code>cargo doc</code>, shipped as <code>api-reference/</code> in each release).</p>
+<hr>
+<h2 id="contents">Contents</h2>
+<ol><li><a href="#1-what-the-dll-does">What the DLL does</a></li><li><a href="#2-platforms-and-files">Platforms and files</a></li><li><a href="#3-call-sequence">Call sequence</a></li><li><a href="#4-api-reference">API reference</a></li><li><a href="#5-configuration-clusters">Configuration clusters</a></li><li><a href="#6-codes">Codes: commands, positions, faults, errors</a></li><li><a href="#7-labview-integration-step-by-step">LabVIEW integration step by step</a></li><li><a href="#8-example-configurations">Example configurations</a></li><li><a href="#9-deployment-to-ni-linux-rt">Deployment to NI Linux RT</a></li><li><a href="#10-testing-without-hardware">Testing without hardware</a></li><li><a href="#11-troubleshooting">Troubleshooting</a></li><li><a href="#12-rules-and-limits">Rules and limits</a></li></ol>
+<hr>
+<h2 id="1-what-the-dll-does">1. What the DLL does</h2>
+<p><code>LVActuator</code> controls up to <strong>256 hydraulic or pneumatic actuators</strong> (cylinders, valves, up/down conveyors) with <strong>one call per loop</strong>. For every actuator it:</p>
+<ul><li>turns the solenoid / motor outputs ON and OFF for the commanded position (disengage, engage, mid);</li><li>checks the feedback (limit switches, proximity sensors or an analog position sensor);</li><li>reports Task Over, position, timers, travel time and cycle count;</li><li>detects and latches faults (timeouts, mismatch, lost position, stuck switches, coil overload, sensor faults) and turns the outputs OFF;</li><li>retries failed moves (optional) and protects drives against hitting the end stopper.</li></ul>
+<p>All actuators are independent: a fault on one never stops the others.</p>
+<figure class="visual">
+<svg viewBox="0 0 920 400" role="img" aria-label="System architecture: LabVIEW application, wrapper VIs, LVActuator DLL and plant I/O">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <!-- LabVIEW side -->
+  <rect class="zone" x="10" y="10" width="420" height="380" rx="12"/>
+  <text class="zone-title" x="26" y="38">LabVIEW (Windows or NI Linux RT)</text>
+  <rect class="box" x="30" y="58" width="380" height="70" rx="8"/>
+  <text class="box-title" x="50" y="86">Application: HMI · sequence · recipes</text>
+  <text class="box-text" x="50" y="108">sets command[], interlock[], permissive[], fault_reset</text>
+  <rect class="box accent" x="30" y="150" width="380" height="96" rx="8"/>
+  <text class="box-title" x="50" y="178">Control loop (10–50 ms)</text>
+  <text class="box-text" x="50" y="200">read DI / AI → build arrays → LVA_Execute</text>
+  <text class="box-text" x="50" y="222">→ write DO · show status · log faults</text>
+  <rect class="box" x="30" y="268" width="380" height="104" rx="8"/>
+  <text class="box-title" x="50" y="296">I/O drivers (DAQmx · cRIO Scan Engine · FPGA)</text>
+  <text class="box-text" x="50" y="318">DI: limit switches / proximity sensors</text>
+  <text class="box-text" x="50" y="338">AI: 4–20 mA position sensor</text>
+  <text class="box-text" x="50" y="358">DO: solenoids / motor up-down contactors</text>
+  <!-- DLL side -->
+  <rect class="zone dll" x="490" y="10" width="420" height="380" rx="12"/>
+  <text class="zone-title" x="506" y="38">LVActuator DLL / .so</text>
+  <rect class="box" x="510" y="58" width="380" height="60" rx="8"/>
+  <text class="box-title" x="530" y="84">C interface (ffi): checks pointers, catches errors</text>
+  <text class="box-text" x="530" y="104">LVA_Init · Configure · Execute · Reset · GetStatus</text>
+  <rect class="box accent" x="510" y="136" width="380" height="60" rx="8"/>
+  <text class="box-title" x="530" y="162">Engine: up to 256 actuators, one call per loop</text>
+  <text class="box-text" x="530" y="182">no memory allocation per cycle · first-out fault</text>
+  <g>
+    <rect class="box small" x="510" y="214" width="120" height="158" rx="8"/>
+    <text class="box-title" x="522" y="238">Actuator 0</text>
+    <text class="box-text" x="522" y="260">commands</text>
+    <text class="box-text" x="522" y="280">feedback check</text>
+    <text class="box-text" x="522" y="300">faults · retry</text>
+    <text class="box-text" x="522" y="320">sensor · timers</text>
+    <text class="box-text" x="522" y="340">momentary stop</text>
+    <rect class="box small" x="640" y="214" width="120" height="158" rx="8"/>
+    <text class="box-title" x="652" y="238">Actuator 1</text>
+    <text class="box-text" x="652" y="260">independent</text>
+    <text class="box-text" x="652" y="280">state machine</text>
+    <rect class="box small" x="770" y="214" width="120" height="158" rx="8"/>
+    <text class="box-title" x="782" y="238">… Actuator 255</text>
+    <text class="box-text" x="782" y="260">a fault here never</text>
+    <text class="box-text" x="782" y="280">stops the others</text>
+  </g>
+  <!-- arrows -->
+  <path class="flow" d="M220,128 L220,150" marker-end="url(#arr)"/>
+  <path class="flow" d="M220,268 L220,246" marker-end="url(#arr)"/>
+  <path class="flow" d="M410,180 L510,95" marker-end="url(#arr)"/>
+  <path class="flow back" d="M510,110 L410,216" marker-end="url(#arr)"/>
+  <text class="flow-text" x="420" y="128">input arrays</text>
+  <text class="flow-text" x="420" y="236">output arrays</text>
+  <path class="flow" d="M700,118 L700,136" marker-end="url(#arr)"/>
+  <path class="flow" d="M700,196 L700,214" marker-end="url(#arr)"/>
+</svg>
+<figcaption>The DLL holds all actuator logic; LabVIEW only moves data between the I/O and the arrays once per loop.</figcaption>
+</figure>
+<h2 id="2-platforms-and-files">2. Platforms and files</h2>
+<div class="table-wrap"><table><thead><tr><th>LabVIEW target</th><th>File</th><th>Notes</th></tr></thead><tbody><tr><td>Windows, LabVIEW 64-bit</td><td><code>LVActuator_x64.dll</code></td><td>No runtime installer needed (static C runtime)</td></tr><tr><td>Windows, LabVIEW 32-bit</td><td><code>LVActuator_x86.dll</code></td><td></td></tr><tr><td>Linux x64 and <strong>NI Linux RT x64</strong> (cRIO-903x/904x/905x, PXI, IC)</td><td><code>libLVActuator_linux_x64.so</code></td><td>glibc 2.17 or newer</td></tr><tr><td><strong>NI Linux RT ARM</strong> (cRIO-906x, sbRIO, myRIO)</td><td><code>libLVActuator_nilrt_armv7.so</code></td><td>ARMv7 soft-float, like NI's toolchain</td></tr></tbody></table></div>
+<p>Every release also contains <code>lvactuator.h</code>, <code>SPEC.md</code>, this guide and the API reference.</p>
+<h2 id="3-call-sequence">3. Call sequence</h2>
+<pre><code>LVA_Init(count)                                  once
+LVA_Configure(id, config)          for every id  once   (or LVA_ConfigureSensor)
+LVA_SetCycleCount(id, saved)       optional      once
+┌─ loop (10–50 ms) ─────────────────────────────────────────────┐
+│ read inputs (DI, AI) → build input arrays                     │
+│ LVA_Execute(time_ms, health, fault_reset, count, ... )        │
+│ write outputs (DO) ← output arrays → HMI / sequence logic     │
+└───────────────────────────────────────────────────────────────┘
+LVA_Reset(id) / LVA_ResetAll()     any time (operator)
+LVA_Close()                                      once at shutdown</code></pre>
+<p>Rules:</p>
+<ul><li>Call <code>LVA_Execute</code> from <strong>one loop only</strong>, every cycle, with the LabVIEW millisecond tick (<code>Tick Count (ms)</code>, U32). Roll-over after 49.7 days is handled.</li><li>Arrays always have exactly <code>count</code> elements. <strong>Index = actuator ID</strong> (0 … count−1).</li><li>Unconfigured IDs are allowed: their outputs stay 0.</li><li>Every function returns an <strong>I32 error code</strong> (0 = OK, table in section 6.4).</li></ul>
+<figure class="visual">
+<svg viewBox="0 0 920 300" role="img" aria-label="LabVIEW block diagram layout: Init, Configure loop, control loop with LVA_Execute, Close">
+  <defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <rect class="lv-node" x="14" y="118" width="96" height="56" rx="4"/>
+  <text class="lv-node-text" x="62" y="142" text-anchor="middle">LVA_Init</text>
+  <text class="lv-small" x="62" y="160" text-anchor="middle">count</text>
+  <rect class="lv-loop" x="134" y="84" width="150" height="124"/>
+  <text class="lv-small" x="142" y="100">For Loop: each ID</text>
+  <rect class="lv-node" x="156" y="118" width="108" height="56" rx="4"/>
+  <text class="lv-node-text" x="210" y="142" text-anchor="middle">LVA_Configure</text>
+  <text class="lv-small" x="210" y="160" text-anchor="middle">id, cluster</text>
+  <rect class="lv-loop timed" x="310" y="24" width="480" height="252"/>
+  <text class="lv-small" x="320" y="42">Timed Loop: 10–50 ms</text>
+  <rect class="lv-node io" x="330" y="62" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="385" y="84" text-anchor="middle">Read DI / AI</text>
+  <text class="lv-small" x="385" y="100" text-anchor="middle">feedback, sensor</text>
+  <rect class="lv-node" x="330" y="130" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="385" y="152" text-anchor="middle">Build arrays</text>
+  <text class="lv-small" x="385" y="168" text-anchor="middle">Bool → U8</text>
+  <rect class="lv-node dll" x="480" y="70" width="140" height="150" rx="4"/>
+  <text class="lv-node-text" x="550" y="96" text-anchor="middle">LVA_Execute</text>
+  <text class="lv-small" x="550" y="116" text-anchor="middle">Tick Count (ms)</text>
+  <text class="lv-small" x="550" y="134" text-anchor="middle">health · fault_reset</text>
+  <text class="lv-small" x="550" y="152" text-anchor="middle">input arrays →</text>
+  <text class="lv-small" x="550" y="170" text-anchor="middle">→ output arrays</text>
+  <text class="lv-small" x="550" y="196" text-anchor="middle">I32 status</text>
+  <rect class="lv-node io" x="660" y="62" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="715" y="84" text-anchor="middle">Write DO</text>
+  <text class="lv-small" x="715" y="100" text-anchor="middle">engage / disengage</text>
+  <rect class="lv-node" x="660" y="130" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="715" y="152" text-anchor="middle">HMI / sequence</text>
+  <text class="lv-small" x="715" y="168" text-anchor="middle">task over, faults</text>
+  <rect class="lv-sr" x="304" y="232" width="12" height="18"/>
+  <rect class="lv-sr" x="784" y="232" width="12" height="18"/>
+  <path class="wire u8" d="M316,241 L784,241"/>
+  <text class="lv-small" x="440" y="236">shift register: pre-allocated output arrays</text>
+  <rect class="lv-node" x="814" y="118" width="96" height="56" rx="4"/>
+  <text class="lv-node-text" x="862" y="146" text-anchor="middle">LVA_Close</text>
+  <path class="wire err" d="M110,190 L134,190 M284,190 L310,190 M790,190 L814,190"/>
+  <path class="wire u8" d="M440,87 L460,87 L460,110 L480,110" marker-end="url(#arr2)"/>
+  <path class="wire u8" d="M440,155 L480,155" marker-end="url(#arr2)"/>
+  <path class="wire bool" d="M620,100 L660,87" marker-end="url(#arr2)"/>
+  <path class="wire int" d="M620,170 L660,155" marker-end="url(#arr2)"/>
+  <path class="wire u8" d="M385,112 L385,130"/>
+  <text class="lv-small" x="14" y="292">Yellow: error wire, stop on a non-zero status</text>
+</svg>
+<figcaption>Typical block diagram. Wire colours follow LabVIEW: green Boolean, blue integer, yellow error cluster.</figcaption>
+</figure>
+<h2 id="4-api-reference">4. API reference</h2>
+<h3 id="41-lva_initcount">4.1 <code>LVA_Init(count)</code></h3>
+<div class="table-wrap"><table><thead><tr><th>Parameter</th><th>Type</th><th>Meaning</th></tr></thead><tbody><tr><td><code>count</code></td><td>I32</td><td>Number of actuators, 1–256</td></tr></tbody></table></div>
+<p>Creates the engine. Calling it again replaces the engine (all configurations are lost).</p>
+<h3 id="42-lva_configureid-config--lva_configuresensorid-config-sensor">4.2 <code>LVA_Configure(id, config)</code> / <code>LVA_ConfigureSensor(id, config, sensor)</code></h3>
+<div class="table-wrap"><table><thead><tr><th>Parameter</th><th>Type</th><th>Meaning</th></tr></thead><tbody><tr><td><code>id</code></td><td>I32</td><td>Actuator ID, 0 … count−1</td></tr><tr><td><code>config</code></td><td><code>LvaActuatorConfig</code> cluster, by pointer</td><td>Section 5.1</td></tr><tr><td><code>sensor</code></td><td><code>LvaSensorConfig</code> cluster, by pointer</td><td>Section 5.2 (<code>LVA_ConfigureSensor</code> only)</td></tr></tbody></table></div>
+<p>Validates the settings (returns <code>INVALID_CONFIG</code> if a rule is broken) and restarts the actuator. The cycle count and retry total are kept. <code>LVA_Configure</code> removes a previously configured sensor.</p>
+<h3 id="43-lva_execute--lva_executesensor-once-per-loop">4.3 <code>LVA_Execute</code> / <code>LVA_ExecuteSensor</code>: once per loop</h3>
+<p><strong>Scalar inputs</strong></p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Parameter</th><th>Type</th><th>Meaning</th></tr></thead><tbody><tr><td>1</td><td><code>time_ms</code></td><td>U32</td><td>LabVIEW Tick Count (ms)</td></tr><tr><td>2</td><td><code>system_health</code></td><td>U8 (Bool)</td><td>FALSE: all outputs OFF, nothing processed</td></tr><tr><td>3</td><td><code>fault_reset</code></td><td>U8 (Bool)</td><td><strong>Common</strong>: rising edge clears the faults and retry warnings of all actuators</td></tr><tr><td>4</td><td><code>count</code></td><td>I32</td><td>Must equal <code>LVA_Init</code> count</td></tr></tbody></table></div>
+<p><strong>Input arrays</strong> (<code>count</code> elements each)</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Array</th><th>Type</th><th>Meaning</th></tr></thead><tbody><tr><td>5</td><td><code>command[]</code></td><td>I8</td><td>−1 no activity, 0 disengage, 1 engage, 2 mid</td></tr><tr><td>6</td><td><code>engaged_feedback[]</code></td><td>U8 (Bool)</td><td>Engaged limit switch / top proximity sensor</td></tr><tr><td>7</td><td><code>disengaged_feedback[]</code></td><td>U8 (Bool)</td><td>Disengaged limit switch / bottom proximity sensor</td></tr><tr><td>8</td><td><code>mid_feedback[]</code></td><td>U8 (Bool)</td><td>Mid limit switch / proximity sensor</td></tr><tr><td>9</td><td><code>interlock[]</code></td><td>U8 (Bool)</td><td>TRUE = OK. FALSE turns the outputs OFF immediately</td></tr><tr><td>10</td><td><code>permissive[]</code></td><td>U8 (Bool)</td><td>TRUE = a new command may start</td></tr><tr><td>10a</td><td><code>position_raw[]</code></td><td>SGL</td><td>**<code>LVA_ExecuteSensor</code> only**: analog sensor value (mA / V)</td></tr></tbody></table></div>
+<p><strong>Output arrays</strong> (<code>count</code> elements each, pre-allocated by the caller)</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Array</th><th>Type</th><th>Meaning</th></tr></thead><tbody><tr><td>11</td><td><code>engage[]</code></td><td>U8 (Bool)</td><td>Engage solenoid / motor <strong>up</strong> output</td></tr><tr><td>12</td><td><code>disengage[]</code></td><td>U8 (Bool)</td><td>Disengage solenoid / motor <strong>down</strong> output</td></tr><tr><td>13</td><td><code>task_over[]</code></td><td>U8 (Bool)</td><td>TRUE = command completed</td></tr><tr><td>14</td><td><code>solenoid_timer_ms[]</code></td><td>U32</td><td>Remaining solenoid pulse time (counts down)</td></tr><tr><td>15</td><td><code>feedback_timer_ms[]</code></td><td>U32</td><td>Remaining feedback delay / maximum run time (counts down)</td></tr><tr><td>16</td><td><code>position[]</code></td><td>U8</td><td>0 Unknown, 1 Disengaged, 2 Engaged, 3 Mid, 4 Moving</td></tr><tr><td>17</td><td><code>travel_time_ms[]</code></td><td>U32</td><td>Measured travel time of the last completed command</td></tr><tr><td>18</td><td><code>cycle_count[]</code></td><td>U32</td><td>Completed engage commands</td></tr><tr><td>19</td><td><code>fault_id[]</code></td><td>U16</td><td>0 = no fault, otherwise <code>ID × 8 + n</code> (section 6.3)</td></tr><tr><td>20</td><td><code>command_error[]</code></td><td>U8</td><td>Error of the last command, 0 = OK (section 6.4)</td></tr><tr><td>21</td><td><code>retry_attempt[]</code></td><td>U8</td><td>0 = first try, 1 = first retry, …</td></tr><tr><td>22</td><td><code>retry_total[]</code></td><td>U32</td><td>All retries since start (maintenance)</td></tr><tr><td>23</td><td><code>retry_warning[]</code></td><td>U8 (Bool)</td><td>TRUE after any retry, until a fault reset</td></tr><tr><td>23a</td><td><code>actual_position_pct[]</code></td><td>SGL</td><td>**<code>LVA_ExecuteSensor</code> only**: position in %</td></tr><tr><td>23b</td><td><code>speed_pct_per_s[]</code></td><td>SGL</td><td>**<code>LVA_ExecuteSensor</code> only**: speed, + towards engaged</td></tr><tr><td>23c</td><td><code>sensor_fault[]</code></td><td>U8</td><td>**<code>LVA_ExecuteSensor</code> only**: 0 none, 1 out of range, 2 no movement, 3 disagreement</td></tr><tr><td>24</td><td><code>first_out_fault_id</code></td><td>U16, by pointer</td><td>First fault since everything was last OK</td></tr></tbody></table></div>
+<p><code>LVA_ExecuteSensor</code> works for actuators with and without sensor, so a project can use it everywhere. Order in the call: <code>position_raw</code> after <code>permissive</code>; the three sensor outputs after <code>retry_warning</code>; <code>first_out_fault_id</code> last.</p>
+<figure class="visual interactive" id="clfn">
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-variant="execute" role="tab">LVA_Execute</button>
+    <button class="tab" data-variant="sensor" role="tab">LVA_ExecuteSensor</button>
+  </div>
+  <div class="clfn-layout">
+    <svg id="clfn-svg" viewBox="0 0 640 640" role="img" aria-label="Call Library Function Node terminals"></svg>
+    <aside class="clfn-detail" id="clfn-detail" aria-live="polite">
+      <p class="muted">Click a terminal to see its type, the CLFN setting and what to wire.</p>
+    </aside>
+  </div>
+  <figcaption>Interactive Call Library Function Node: terminals in call order. Colour = LabVIEW wire type.</figcaption>
+</figure>
+<h3 id="44-other-functions">4.4 Other functions</h3>
+<div class="table-wrap"><table><thead><tr><th>Function</th><th>Parameters</th><th>Purpose</th></tr></thead><tbody><tr><td><code>LVA_Reset(id)</code></td><td>I32</td><td>Clear one actuator's latched fault and retry warning</td></tr><tr><td><code>LVA_ResetAll()</code></td><td>—</td><td>Clear all latched faults and retry warnings</td></tr><tr><td><code>LVA_GetStatus(id, *status)</code></td><td>I32, <code>LvaStatus</code> cluster by pointer</td><td>Status of one actuator as of the last <code>LVA_Execute</code> (section 5.3)</td></tr><tr><td><code>LVA_SetCycleCount(id, value)</code></td><td>I32, U32</td><td>Restore a saved cycle count after a restart</td></tr><tr><td><code>LVA_SetSimulation(enabled)</code></td><td>U8</td><td>DLL generates the feedback itself (testing)</td></tr><tr><td><code>LVA_GetVersion(*major, *minor, *patch)</code></td><td>3 × U32 by pointer</td><td>Works before <code>LVA_Init</code></td></tr><tr><td><code>LVA_Close()</code></td><td>—</td><td>Release the engine</td></tr></tbody></table></div>
+<h2 id="5-configuration-clusters">5. Configuration clusters</h2>
+<p>All fields are 32-bit, so the clusters have <strong>no padding</strong> and the same layout on every platform. Build each LabVIEW cluster with the fields <strong>in exactly this order</strong>.</p>
+<h3 id="51-lvaactuatorconfig-6--u32--3-command-clusters--144-bytes">5.1 <code>LvaActuatorConfig</code> (6 × U32 + 3 command clusters = 144 bytes)</h3>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Field</th><th>Type</th><th>Values</th></tr></thead><tbody><tr><td>1</td><td><code>medium</code></td><td>U32</td><td>0 Hydraulic, 1 Pneumatic (information only)</td></tr><tr><td>2</td><td><code>acting_type</code></td><td>U32</td><td>0 Single acting (spring return), 1 Double acting</td></tr><tr><td>3</td><td><code>feedback_count</code></td><td>U32</td><td>0, 2 or 3 (3 = mid position exists)</td></tr><tr><td>4</td><td><code>max_solenoid_on_ms</code></td><td>U32</td><td>Coil protection, 0 = disabled</td></tr><tr><td>5</td><td><code>fault_type_enable</code></td><td>U32</td><td>Bit mask: bit 0 = fault 1 … bit 7 = fault 8 (255 = all)</td></tr><tr><td>6</td><td><code>interlock_latch</code></td><td>U32</td><td>1 = interlock trip is latched as fault 8</td></tr><tr><td>7</td><td><code>commands[0]</code></td><td><code>LvaCommandSettings</code></td><td><strong>Disengage</strong></td></tr><tr><td>8</td><td><code>commands[1]</code></td><td><code>LvaCommandSettings</code></td><td><strong>Engage</strong></td></tr><tr><td>9</td><td><code>commands[2]</code></td><td><code>LvaCommandSettings</code></td><td><strong>Mid</strong> (ignored without mid position)</td></tr></tbody></table></div>
+<p>**<code>LvaCommandSettings</code>** (10 × U32 = 40 bytes)</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Field</th><th>Values</th></tr></thead><tbody><tr><td>1</td><td><code>solenoid_on_time_ms</code></td><td>Pulse length; also the Bypass completion time</td></tr><tr><td>2</td><td><code>feedback_delay_ms</code></td><td>Feedback timeout; maximum run time for Momentary</td></tr><tr><td>3</td><td><code>feedback_mode</code></td><td>0 Bypass, 1 Feedback only, 2 Feedback + Time</td></tr><tr><td>4</td><td><code>feedback_check_enable</code></td><td>0 = behaves as Bypass</td></tr><tr><td>5</td><td><code>fault_enable</code></td><td>0 = no fault for this command</td></tr><tr><td>6</td><td><code>solenoid_mode</code></td><td>0 Pulse, 1 Hold until feedback</td></tr><tr><td>7</td><td><code>simulated_travel_ms</code></td><td>Simulation mode only</td></tr><tr><td>8</td><td><code>feedback_type</code></td><td>0 Continuous, 1 Momentary (proximity pulse)</td></tr><tr><td>9</td><td><code>retry_count</code></td><td>0 … 10 extra attempts</td></tr><tr><td>10</td><td><code>retry_delay_ms</code></td><td>Pause with outputs OFF between attempts</td></tr></tbody></table></div>
+<figure class="visual interactive" id="cluster">
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-cluster="actuator" role="tab">LvaActuatorConfig (144 bytes)</button>
+    <button class="tab" data-cluster="sensor" role="tab">LvaSensorConfig (56 bytes)</button>
+  </div>
+  <p class="legend" id="bytemap-legend"><span class="byte-cell g0">actuator</span> <span class="byte-cell g1">commands[0] disengage</span> <span class="byte-cell g2">commands[1] engage</span> <span class="byte-cell g3">commands[2] mid</span></p>
+  <div class="bytemap" id="bytemap"></div>
+  <p class="bytemap-info" id="bytemap-info">Hover or tap a field: offset, type and meaning. Build the LabVIEW cluster in exactly this order.</p>
+  <figcaption>Memory layout: every field is 4 bytes, so there is no padding on any platform.</figcaption>
+</figure>
+<h3 id="52-lvasensorconfig-14-fields--56-bytes">5.2 <code>LvaSensorConfig</code> (14 fields = 56 bytes)</h3>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Field</th><th>Type</th><th>Example</th></tr></thead><tbody><tr><td>1</td><td><code>feedback_source</code></td><td>U32</td><td>0 switches, 1 sensor only, 2 sensor + switches (switches drive)</td></tr><tr><td>2</td><td><code>raw_at_disengaged</code></td><td>SGL</td><td>4.0 (mA at 0 %)</td></tr><tr><td>3</td><td><code>raw_at_engaged</code></td><td>SGL</td><td>20.0 (mA at 100 %); may be lower (reversed sensor)</td></tr><tr><td>4</td><td><code>disengaged_limit_pct</code></td><td>SGL</td><td>2.0</td></tr><tr><td>5</td><td><code>engaged_limit_pct</code></td><td>SGL</td><td>98.0</td></tr><tr><td>6</td><td><code>mid_center_pct</code></td><td>SGL</td><td>50.0</td></tr><tr><td>7</td><td><code>mid_window_pct</code></td><td>SGL</td><td>3.0</td></tr><tr><td>8</td><td><code>range_low_pct</code></td><td>SGL</td><td>−5.0 (below = out of range, e.g. broken wire)</td></tr><tr><td>9</td><td><code>range_high_pct</code></td><td>SGL</td><td>105.0</td></tr><tr><td>10</td><td><code>out_of_range_delay_ms</code></td><td>U32</td><td>200</td></tr><tr><td>11</td><td><code>no_movement_distance_pct</code></td><td>SGL</td><td>2.0</td></tr><tr><td>12</td><td><code>no_movement_time_ms</code></td><td>U32</td><td>500 (0 = check off)</td></tr><tr><td>13</td><td><code>disagreement_delay_ms</code></td><td>U32</td><td>300</td></tr><tr><td>14</td><td><code>sensor_fault_enable</code></td><td>U32</td><td>7 (bit 0 range, bit 1 movement, bit 2 disagreement)</td></tr></tbody></table></div>
+<p>Derived signals have a fixed <strong>1 % hysteresis</strong> against sensor noise.</p>
+<h3 id="53-lvastatus-11--32-bit-output-of-lva_getstatus">5.3 <code>LvaStatus</code> (11 × 32-bit, output of <code>LVA_GetStatus</code>)</h3>
+<p><code>last_command</code> (I32), <code>position</code>, <code>task_over</code>, <code>engage</code>, <code>disengage</code>, <code>solenoid_timer_ms</code>, <code>feedback_timer_ms</code>, <code>travel_time_ms</code>, <code>cycle_count</code>, <code>fault_id</code>, <code>command_error</code> (all U32). Retry and sensor values are only in the <code>LVA_Execute</code> output arrays.</p>
+<h2 id="6-codes">6. Codes</h2>
+<h3 id="61-commands-command">6.1 Commands (<code>command[]</code>)</h3>
+<div class="table-wrap"><table><thead><tr><th>Value</th><th>Command</th><th>Action</th></tr></thead><tbody><tr><td>−1</td><td>No activity</td><td>Outputs OFF, state forgotten, Task Over TRUE</td></tr><tr><td>0</td><td>Disengage</td><td>Move to the disengaged position (down)</td></tr><tr><td>1</td><td>Engage</td><td>Move to the engaged position (up)</td></tr><tr><td>2</td><td>Mid</td><td>Move to mid (3-position actuators)</td></tr></tbody></table></div>
+<p>A command starts when the value <strong>changes</strong>. A new command always takes over a running one.</p>
+<figure class="visual">
+<svg viewBox="0 0 920 380" role="img" aria-label="Actuator state machine">
+  <defs>
+    <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <rect class="state stop" x="560" y="10" width="340" height="62" rx="31"/>
+  <text class="state-title" x="730" y="36" text-anchor="middle">Stopped: Interlock / Health FALSE</text>
+  <text class="state-text" x="730" y="54" text-anchor="middle">outputs OFF, then wait for a new command</text>
+
+  <rect class="state ok" x="10" y="120" width="220" height="76" rx="38"/>
+  <text class="state-title" x="120" y="152" text-anchor="middle">Idle / Completed</text>
+  <text class="state-text" x="120" y="172" text-anchor="middle">Task Over TRUE · outputs OFF *</text>
+
+  <rect class="state run" x="340" y="120" width="200" height="76" rx="38"/>
+  <text class="state-title" x="440" y="152" text-anchor="middle">Moving</text>
+  <text class="state-text" x="440" y="172" text-anchor="middle">output ON · timers run</text>
+
+  <rect class="state fault" x="660" y="120" width="240" height="76" rx="38"/>
+  <text class="state-title" x="780" y="152" text-anchor="middle">Fault (latched)</text>
+  <text class="state-text" x="780" y="172" text-anchor="middle">outputs OFF · commands ignored</text>
+
+  <rect class="state wait" x="340" y="250" width="200" height="66" rx="33"/>
+  <text class="state-title" x="440" y="278" text-anchor="middle">Retry wait</text>
+  <text class="state-text" x="440" y="296" text-anchor="middle">outputs OFF · retry delay</text>
+
+  <path class="edge" d="M230,145 L340,145" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="238" y="137">command changes</text>
+  <path class="edge" d="M340,175 L230,175" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="236" y="194">feedback OK</text>
+  <text class="edge-text" x="236" y="210">sensor edge</text>
+  <path class="edge" d="M540,158 L660,158" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="546" y="148">timeout · mismatch</text>
+  <text class="edge-text" x="546" y="178">no retries left</text>
+  <path class="edge" d="M415,196 L415,250" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="250" y="232">timeout / no movement</text>
+  <path class="edge" d="M465,250 L465,196" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="474" y="232">delay over: same direction</text>
+  <path class="edge" d="M780,196 L780,344 L120,344 L120,196" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="590" y="336">reset, then wait for a new command</text>
+  <path class="edge dashed" d="M560,41 C320,41 140,60 120,120" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="300" y="44">from any state</text>
+  <text class="state-text" x="10" y="372">* A single acting actuator keeps its solenoid ON while engaged.</text>
+</svg>
+<figcaption>States of one actuator. A new command always takes over a running one.</figcaption>
+</figure>
+<h3 id="62-positions-position">6.2 Positions (<code>position[]</code>)</h3>
+<p>0 Unknown · 1 Disengaged · 2 Engaged · 3 Mid · 4 Moving</p>
+<h3 id="63-faults-fault_id--id--8--n">6.3 Faults (<code>fault_id[] = ID × 8 + n</code>)</h3>
+<div class="table-wrap"><table><thead><tr><th>n</th><th>Fault</th><th>Retried</th></tr></thead><tbody><tr><td>1</td><td>Engage timeout</td><td>Yes (not for Momentary)</td></tr><tr><td>2</td><td>Disengage timeout</td><td>Yes (not for Momentary)</td></tr><tr><td>3</td><td>Mid timeout</td><td>Yes (not for Momentary)</td></tr><tr><td>4</td><td>Multiple feedbacks</td><td>No</td></tr><tr><td>5</td><td>Feedback mismatch</td><td>No</td></tr><tr><td>6</td><td>Position lost</td><td>No</td></tr><tr><td>7</td><td>Max solenoid ON time</td><td>No</td></tr><tr><td>8</td><td>Interlock trip (with latch)</td><td>No</td></tr></tbody></table></div>
+<p>Example: actuator 12, engage timeout → 12 × 8 + 1 = <strong>97</strong>. Decode: <code>ID = (fault_id − 1) div 8</code>, <code>n = (fault_id − 1) mod 8 + 1</code>.</p>
+<p>Sensor faults (<code>sensor_fault[]</code>): 1 out of range, 2 no movement (retried), 3 disagreement.</p>
+<figure class="visual interactive" id="decoder">
+  <div class="decoder-grid">
+    <label>Fault ID
+      <input id="decode-in" type="number" min="0" max="2048" value="97" inputmode="numeric">
+    </label>
+    <output id="decode-out" class="decoder-out"></output>
+    <label>Actuator ID
+      <input id="encode-id" type="number" min="0" max="255" value="12" inputmode="numeric">
+    </label>
+    <label>Fault
+      <select id="encode-n"></select>
+    </label>
+    <output id="encode-out" class="decoder-out"></output>
+  </div>
+  <figcaption>Fault ID decoder: FaultID = ID × 8 + n.</figcaption>
+</figure>
+<p>A fault is latched: outputs OFF, Task Over FALSE, commands ignored until reset (<code>fault_reset</code> rising edge, <code>LVA_Reset</code>, <code>LVA_ResetAll</code>).</p>
+<h3 id="64-error-codes-function-return-value-and-command_error">6.4 Error codes (function return value and <code>command_error[]</code>)</h3>
+<div class="table-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Meaning</th></tr></thead><tbody><tr><td>0</td><td>OK</td><td></td></tr><tr><td>1</td><td>INVALID_ID</td><td>ID out of range or not configured</td></tr><tr><td>2</td><td>INVALID_CMD</td><td>Command not −1, 0, 1, 2</td></tr><tr><td>3</td><td>CMD_NOT_SUPPORTED</td><td>e.g. Mid on a 2-position actuator</td></tr><tr><td>4</td><td>INVALID_CONFIG</td><td>A setting breaks a rule</td></tr><tr><td>5</td><td>POSITION_UNKNOWN</td><td>Mid with unknown position (Continuous feedback)</td></tr><tr><td>6</td><td>NULL_POINTER</td><td>An array / cluster was not wired</td></tr><tr><td>7</td><td>PERMISSIVE_MISSING</td><td>Command waiting for Permissive</td></tr><tr><td>8</td><td>ARRAY_SIZE</td><td>Array length ≠ count, or count outside 1–256</td></tr><tr><td>9</td><td>NOT_INITIALIZED</td><td><code>LVA_Init</code> not called</td></tr><tr><td>10</td><td>INTERNAL_ERROR</td><td>Unexpected error, caught inside the DLL</td></tr></tbody></table></div>
+<h2 id="7-labview-integration-step-by-step">7. LabVIEW integration step by step</h2>
+<h3 id="71-call-library-function-node-clfn-settings-for-every-function">7.1 Call Library Function Node (CLFN) settings, for every function</h3>
+<div class="table-wrap"><table><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody><tr><td>Library name or path</td><td>Path to the DLL / .so (see 7.6 for multi-target projects)</td></tr><tr><td>Calling convention</td><td><strong>C</strong></td></tr><tr><td>Thread</td><td><strong>Run in any thread</strong> (the DLL is thread-safe)</td></tr><tr><td>Return type</td><td>Numeric, <strong>Signed 32-bit Integer</strong></td></tr><tr><td>Error checking</td><td>Default</td></tr></tbody></table></div>
+<h3 id="72-parameter-types-in-the-clfn">7.2 Parameter types in the CLFN</h3>
+<div class="table-wrap"><table><thead><tr><th>C type</th><th>CLFN parameter</th></tr></thead><tbody><tr><td><code>uint32_t</code> / <code>int32_t</code> value</td><td>Numeric, U32 / I32, <strong>Pass: Value</strong></td></tr><tr><td><code>uint8_t</code> value</td><td>Numeric, U8, Value</td></tr><tr><td><code>const int8_t *</code> array</td><td>Array, Signed 8-bit, <strong>Array Data Pointer</strong></td></tr><tr><td><code>const uint8_t *</code> / <code>uint8_t *</code> array</td><td>Array, Unsigned 8-bit, Array Data Pointer</td></tr><tr><td><code>uint16_t *</code> / <code>uint32_t *</code> array</td><td>Array, U16 / U32, Array Data Pointer</td></tr><tr><td><code>float *</code> array</td><td>Array, 4-byte Single, Array Data Pointer</td></tr><tr><td><code>uint16_t *first_out_fault_id</code></td><td>Numeric, U16, <strong>Pass: Pointer to Value</strong></td></tr><tr><td>Config / status cluster</td><td><strong>Adapt to Type</strong>, <strong>Handles by Value</strong> → passes a pointer to the cluster data</td></tr></tbody></table></div>
+<h3 id="73-initialization-before-the-loop">7.3 Initialization (before the loop)</h3>
+<ol><li><code>LVA_Init(count)</code>.</li><li>For each actuator: build the <code>LvaActuatorConfig</code> cluster (typically from a configuration file / array of clusters), call <code>LVA_Configure(id, config)</code> in a For Loop. Check the return value: a non-zero code means a wrong setting.</li><li>Optional: <code>LVA_SetCycleCount(id, saved_count)</code> from your saved data.</li><li><strong>Pre-allocate every output array</strong> once with <em>Initialize Array</em> (<code>count</code> elements, correct type) and keep them in shift registers.</li></ol>
+<h3 id="74-the-control-loop-timed-loop-or-while-loop-1050-ms">7.4 The control loop (Timed Loop or While Loop, 10–50 ms)</h3>
+<ol><li>Read the digital inputs (feedback) and analog inputs (sensor).</li><li>Build the input arrays. LabVIEW Booleans: <em>Boolean To (0,1)</em> → <em>To Unsigned Byte Integer</em> to get U8 arrays.</li><li>Call <code>LVA_Execute</code> (or <code>LVA_ExecuteSensor</code>) with <em>Tick Count (ms)</em>, wire the pre-allocated output arrays into the left terminals, take the results from the right terminals and feed them back into the shift registers.</li><li>Outputs to Booleans: <em>Not Equal To 0?</em> on <code>engage[]</code> / <code>disengage[]</code> → digital outputs.</li><li>HMI / sequence: <code>task_over[]</code>, <code>position[]</code>, <code>fault_id[]</code>, timers, retry warning.</li><li>Convert a non-zero return value to a LabVIEW error cluster (e.g. custom code 5000 + return code) and stop / alarm.</li></ol>
+<figure class="visual">
+<svg viewBox="0 0 920 470" role="img" aria-label="Timing diagrams: engage with feedback and momentary conveyor stop">
+  <text class="zone-title" x="10" y="22">A. Engage, Feedback only, 500 ms pulse</text>
+  <g transform="translate(0,34)">
+    <text class="lane" x="150" y="18">command[]</text>
+    <rect class="cmd-idle" x="160" y="4" width="80" height="20" rx="3"/>
+    <rect class="cmd-run" x="240" y="4" width="670" height="20" rx="3"/>
+    <text class="cmd-label" x="250" y="18">1 = Engage</text>
+    <text class="lane" x="150" y="58">engage[]</text>
+    <path class="sig out" d="M160,60 H240 V44 H420 V60 H910"/>
+    <text class="lane" x="150" y="98">engaged_feedback[]</text>
+    <path class="sig in" d="M160,100 H560 V84 H910"/>
+    <text class="lane" x="150" y="138">task_over[]</text>
+    <path class="sig done" d="M160,124 H240 V140 H560 V124 H910"/>
+    <text class="lane" x="150" y="178">feedback_timer_ms[]</text>
+    <path class="sig num" d="M160,180 H240 V160 L560,170 V180 H910"/>
+    <text class="note" x="250" y="206">pulse 500 ms</text>
+    <text class="note" x="570" y="206">feedback → Task Over, travel time measured</text>
+  </g>
+  <text class="zone-title" x="10" y="262">B. Up/down conveyor, Momentary proximity sensor</text>
+  <g transform="translate(0,274)">
+    <text class="lane" x="150" y="18">command[]</text>
+    <rect class="cmd-idle" x="160" y="4" width="80" height="20" rx="3"/>
+    <rect class="cmd-run" x="240" y="4" width="670" height="20" rx="3"/>
+    <text class="cmd-label" x="250" y="18">1 = Engage (up)</text>
+    <text class="lane" x="150" y="58">engage[] (motor up)</text>
+    <path class="sig out" d="M160,60 H240 V44 H600 V60 H910"/>
+    <text class="lane" x="150" y="98">engaged_feedback[]</text>
+    <path class="sig in" d="M160,100 H600 V84 H640 V100 H910"/>
+    <text class="lane" x="150" y="138">position[]</text>
+    <text class="num-label" x="170" y="138">1</text>
+    <text class="num-label" x="300" y="138">4 Moving</text>
+    <text class="num-label" x="610" y="138">2 Engaged (latched while coasting off the sensor)</text>
+    <path class="mark" d="M600,40 V180"/>
+    <text class="note" x="606" y="186">output OFF in the same cycle as the sensor edge</text>
+  </g>
+</svg>
+<figcaption>Expected signal sequences. The simulator report (<code>run_scenarios.py</code>) shows these from real DLL runs.</figcaption>
+</figure>
+<h3 id="75-shutdown">7.5 Shutdown</h3>
+<p><code>LVA_Close()</code> after the loop. Save <code>cycle_count[]</code> / <code>retry_total[]</code> if you track them.</p>
+<h3 id="76-one-project-for-windows-and-ni-linux-rt">7.6 One project for Windows and NI Linux RT</h3>
+<p>Use a <strong>Conditional Disable Structure</strong> (symbol <code>TARGET_TYPE</code>) or a path constant per target to select <code>LVActuator_x64.dll</code> (Windows) or <code>/usr/local/lib/liblvactuator.so</code> (RT). Keep all CLFN calls in one small wrapper VI per function in a <code>.lvlib</code>, so the library path is set in one place.</p>
+<h3 id="77-good-practice">7.7 Good practice</h3>
+<ul><li>One actuator = one array index. Keep a table <em>ID → name / I/O channel</em>.</li><li>Change the configuration only when the actuator is idle (it restarts the actuator).</li><li>Show <code>fault_id</code>, <code>sensor_fault</code>, <code>retry_warning</code> on the HMI with the decoded text.</li><li><code>first_out_fault_id</code> shows the root cause when several actuators trip together.</li></ul>
+<h2 id="8-example-configurations">8. Example configurations</h2>
+<div class="table-wrap"><table><thead><tr><th>Actuator</th><th>Key settings</th></tr></thead><tbody><tr><td>Pneumatic clamp, 2 limit switches</td><td>acting 1, feedback_count 2, engage/disengage: mode 1 (Feedback only), solenoid_mode 0 (Pulse), on 500 ms, delay 2000 ms, retry 2 / 500 ms</td></tr><tr><td>Spring return valve</td><td>acting 0, feedback_count 2, engage: mode 2 (Feedback + Time), delay 1500 ms</td></tr><tr><td>3-position gate valve</td><td>acting 1, feedback_count 3, all commands mode 1, solenoid_mode 1 (Hold), delay 3000 ms</td></tr><tr><td>Up/down conveyor, proximity sensors</td><td>acting 1, feedback_count 3, all commands mode 1, solenoid_mode 1, <strong>feedback_type 1 (Momentary)</strong>, delay = normal travel + small margin (stopper protection)</td></tr><tr><td>Process valve with 4–20 mA sensor</td><td><code>LVA_ConfigureSensor</code>, feedback_source 1, raw 4 / 20, limits 2 / 98 %, no_movement 2 % / 500 ms</td></tr><tr><td>Damper without feedback</td><td>acting 1, feedback_count 0, mode 0 (Bypass), on 1000 ms</td></tr></tbody></table></div>
+<h2 id="9-deployment-to-ni-linux-rt">9. Deployment to NI Linux RT</h2>
+<ol><li>Copy the <code>.so</code> to the controller, e.g. with WebDAV / SFTP to <code>/usr/local/lib/</code>.</li><li>Rename / link it as <code>liblvactuator.so</code> and run <code>ldconfig</code> (SSH).</li><li>In the CLFN, use <code>liblvactuator.so</code> (or the full path).</li><li>ARM controllers (cRIO-906x, sbRIO, myRIO): use <code>libLVActuator_nilrt_armv7.so</code>; x64 controllers: <code>libLVActuator_linux_x64.so</code>.</li><li>Real-time: <code>LVA_Execute</code> does not allocate memory, starts no threads and does no I/O.</li></ol>
+<h2 id="10-testing-without-hardware">10. Testing without hardware</h2>
+<div class="table-wrap"><table><thead><tr><th>Method</th><th>How</th></tr></thead><tbody><tr><td>DLL simulation mode</td><td><code>LVA_SetSimulation(1)</code>: the DLL generates the feedback after <code>simulated_travel_ms</code></td></tr><tr><td>Python plant model in LabVIEW</td><td>Python Node with <code>simulator/plant.py</code> (<code>labview_create</code>, <code>labview_step</code>, <code>labview_sensor_raw</code>, <code>labview_inject_fault</code>)</td></tr><tr><td>Python simulator + live HTML dashboard</td><td><code>python simulator/server.py</code> → <a href="http://localhost:8080">http://localhost:8080</a></td></tr><tr><td>Automatic scenarios + HTML report</td><td><code>python simulator/run_scenarios.py</code></td></tr></tbody></table></div>
+<p>See <code>simulator/README.md</code> and <code>simulator/LABVIEW_TESTING.md</code>.</p>
+<h2 id="11-troubleshooting">11. Troubleshooting</h2>
+<div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Cause / fix</th></tr></thead><tbody><tr><td>Return code 8 (ARRAY_SIZE)</td><td>An array is not <code>count</code> long, or <code>count</code> ≠ <code>LVA_Init</code> count</td></tr><tr><td>Return code 6 (NULL_POINTER)</td><td>An array terminal is unwired / empty array passed</td></tr><tr><td>Return code 4 on Configure</td><td>A setting breaks a rule (SPEC.md section 11, 15.3, 16.1, 17.1)</td></tr><tr><td>Outputs never turn ON</td><td><code>system_health</code> FALSE, <code>interlock</code> FALSE, actuator faulted, or command unchanged since start-up (a command must <strong>change</strong> to start)</td></tr><tr><td><code>command_error</code> = 7</td><td><code>permissive[]</code> FALSE; the command starts when it turns TRUE</td></tr><tr><td><code>command_error</code> = 5</td><td>Mid with unknown position: send engage / disengage first (Momentary mid searches down automatically)</td></tr><tr><td>Fault 5 right after a move</td><td>Wrong wiring (engaged / disengaged swapped) or a sensor of another position</td></tr><tr><td>Fault 6 after completing</td><td>Feedback dropped. For proximity pulses use <code>feedback_type</code> 1 (Momentary)</td></tr><tr><td>Conveyor overruns the sensor</td><td>Sensor ON time shorter than 2 loop periods: faster loop or FPGA latch</td></tr><tr><td>LabVIEW crashes on the CLFN</td><td>Cluster field order / type differs from the header, or an output array not pre-allocated</td></tr></tbody></table></div>
+<h2 id="12-rules-and-limits">12. Rules and limits</h2>
+<ul><li>256 actuators maximum; 3 positions maximum (disengage, mid, engage).</li><li>Momentary (proximity) sensors must stay ON for <strong>at least 2 loop periods</strong>.</li><li>The stop reaction time is up to <strong>1 loop period</strong> + output latency.</li><li>The DLL is <strong>not a safety function</strong>: use hardwired limit switches / overload relays for stoppers and motors, and a safety system for personnel protection.</li></ul>
+  </main>
+</div>
+<script>
+(function () {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+    if (parent) parent.appendChild(node);
+    return node;
+  };
+
+  // ---------------- Theme toggle ----------------
+  const toggle = document.getElementById("theme-toggle");
+  toggle.addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme === "dark" ||
+      (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+  });
+
+  // ---------------- Table of contents highlight ----------------
+  const links = [...document.querySelectorAll("nav.toc a")];
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      links.forEach((a) => a.classList.toggle("active", a.hash === "#" + entry.target.id));
+    }
+  }, { rootMargin: "0px 0px -70% 0px" });
+  document.querySelectorAll("main h2").forEach((h) => observer.observe(h));
+
+  // ---------------- Call Library Function Node ----------------
+  // [name, C type, LabVIEW type, CLFN setting, wire, meaning, sensorOnly]
+  const T = {
+    u32: ["uint32_t", "U32", "Numeric U32, Pass: Value", "int"],
+    i32: ["int32_t", "I32", "Numeric I32, Pass: Value", "int"],
+    u8v: ["uint8_t", "U8 (Boolean → 0/1)", "Numeric U8, Pass: Value", "bool"],
+    i8a: ["const int8_t *", "I8 array", "Array I8, Array Data Pointer", "int"],
+    u8a: ["const uint8_t *", "U8 array (Boolean → 0/1)", "Array U8, Array Data Pointer", "bool"],
+    f32a: ["const float *", "SGL array", "Array 4-byte Single, Array Data Pointer", "float"],
+    ou8b: ["uint8_t *", "U8 array → Boolean", "Array U8, Array Data Pointer (pre-allocate)", "bool"],
+    ou8: ["uint8_t *", "U8 array", "Array U8, Array Data Pointer (pre-allocate)", "int"],
+    ou16: ["uint16_t *", "U16 array", "Array U16, Array Data Pointer (pre-allocate)", "int"],
+    ou32: ["uint32_t *", "U32 array", "Array U32, Array Data Pointer (pre-allocate)", "int"],
+    of32: ["float *", "SGL array", "Array 4-byte Single, Array Data Pointer (pre-allocate)", "float"],
+    pu16: ["uint16_t *", "U16", "Numeric U16, Pass: Pointer to Value", "int"],
+  };
+  const inputs = [
+    ["time_ms", "u32", "LabVIEW Tick Count (ms). Roll-over is handled."],
+    ["system_health", "u8v", "FALSE: all outputs OFF, nothing processed."],
+    ["fault_reset", "u8v", "Common: rising edge clears faults and retry warnings of all actuators."],
+    ["count", "i32", "Number of actuators; must equal the LVA_Init count."],
+    ["command[]", "i8a", "-1 no activity, 0 disengage, 1 engage, 2 mid. A command starts when it changes."],
+    ["engaged_feedback[]", "u8a", "Engaged limit switch / top proximity sensor."],
+    ["disengaged_feedback[]", "u8a", "Disengaged limit switch / bottom proximity sensor."],
+    ["mid_feedback[]", "u8a", "Mid limit switch / proximity sensor."],
+    ["interlock[]", "u8a", "TRUE = OK. FALSE turns the outputs OFF immediately."],
+    ["permissive[]", "u8a", "TRUE = a new command may start."],
+    ["position_raw[]", "f32a", "Analog position sensor value in mA or V.", true],
+  ];
+  const outputs = [
+    ["return value", "i32", "Error code, 0 = OK. Convert a non-zero value to an error cluster."],
+    ["engage[]", "ou8b", "Engage solenoid / motor up output → digital output."],
+    ["disengage[]", "ou8b", "Disengage solenoid / motor down output → digital output."],
+    ["task_over[]", "ou8b", "TRUE = command completed."],
+    ["solenoid_timer_ms[]", "ou32", "Remaining solenoid pulse time (counts down)."],
+    ["feedback_timer_ms[]", "ou32", "Remaining feedback delay / maximum run time (counts down)."],
+    ["position[]", "ou8", "0 Unknown, 1 Disengaged, 2 Engaged, 3 Mid, 4 Moving."],
+    ["travel_time_ms[]", "ou32", "Measured travel time of the last completed command."],
+    ["cycle_count[]", "ou32", "Completed engage commands (maintenance)."],
+    ["fault_id[]", "ou16", "0 = no fault, otherwise ID × 8 + n."],
+    ["command_error[]", "ou8", "Error of the last command, 0 = OK (e.g. 7 PERMISSIVE_MISSING)."],
+    ["retry_attempt[]", "ou8", "0 = first try, 1 = first retry, ..."],
+    ["retry_total[]", "ou32", "All retries since start."],
+    ["retry_warning[]", "ou8b", "TRUE after any retry, until a fault reset."],
+    ["actual_position_pct[]", "of32", "Sensor position in % of stroke.", true],
+    ["speed_pct_per_s[]", "of32", "Speed in %/s, positive towards engaged.", true],
+    ["sensor_fault[]", "ou8", "0 none, 1 out of range, 2 no movement, 3 disagreement.", true],
+    ["first_out_fault_id", "pu16", "First fault since everything was last OK (one value)."],
+  ];
+
+  const svg = document.getElementById("clfn-svg");
+  const detail = document.getElementById("clfn-detail");
+  let variant = "execute";
+
+  function showDetail(entry, direction) {
+    const [name, typeKey, meaning, sensorOnly] = entry;
+    const [cType, lvType, setting] = T[typeKey];
+    detail.innerHTML = `<h4>${name}</h4><p>${meaning}</p><dl>
+      <dt>Direction</dt><dd>${direction}</dd>
+      <dt>C type</dt><dd><code>${cType}</code></dd>
+      <dt>LabVIEW</dt><dd>${lvType}</dd>
+      <dt>CLFN</dt><dd>${setting}</dd>
+      ${sensorOnly ? "<dt>Only in</dt><dd>LVA_ExecuteSensor</dd>" : ""}</dl>`;
+  }
+
+  function drawNode() {
+    svg.innerHTML = "";
+    const shownIn = inputs.filter((e) => variant === "sensor" || !e[3]);
+    const shownOut = outputs.filter((e) => variant === "sensor" || !e[3]);
+    const rows = Math.max(shownIn.length, shownOut.length);
+    const top = 56, step = 30, height = top + rows * step + 20;
+    svg.setAttribute("viewBox", `0 0 640 ${height}`);
+    el("rect", { class: "clfn-body", x: 250, y: 20, width: 140, height: height - 30, rx: 6 }, svg);
+    const title = variant === "sensor" ? "LVA_ExecuteSensor" : "LVA_Execute";
+    el("text", { class: "clfn-title", x: 320, y: 42, "text-anchor": "middle" }, svg).textContent = title;
+
+    const addTerminal = (entry, index, side) => {
+      const y = top + index * step;
+      const [name, typeKey, , sensorOnly] = entry;
+      const wire = T[typeKey][3];
+      const isArray = name.endsWith("[]");
+      const group = el("g", { class: "term", tabindex: 0, role: "button",
+        "aria-label": `${name}, ${side === "in" ? "input" : "output"}` }, svg);
+      const x1 = side === "in" ? 200 : 390, x2 = side === "in" ? 250 : 440;
+      el("line", { x1, x2, y1: y, y2: y, stroke: `var(--w-${wire})`, "stroke-width": isArray ? 5 : 2.5 }, group);
+      if (isArray) el("line", { x1, x2, y1: y, y2: y, stroke: "var(--panel)", "stroke-width": 1.5 }, group);
+      el("circle", { class: "term-dot", cx: side === "in" ? 250 : 390, cy: y, r: 5, fill: `var(--w-${wire})` }, group);
+      const label = el("text", { class: "term-label" + (sensorOnly ? " sensor" : ""),
+        x: side === "in" ? 192 : 448, y: y + 4, "text-anchor": side === "in" ? "end" : "start" }, group);
+      label.textContent = name;
+      el("rect", { x: side === "in" ? 0 : 390, y: y - 13, width: 250, height: 26, fill: "transparent" }, group);
+      const select = () => {
+        svg.querySelectorAll(".term").forEach((t) => t.classList.remove("selected"));
+        group.classList.add("selected");
+        showDetail(entry, side === "in" ? "Input" : "Output");
+      };
+      group.addEventListener("click", select);
+      group.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") select(); });
+    };
+    shownIn.forEach((entry, index) => addTerminal(entry, index, "in"));
+    shownOut.forEach((entry, index) => addTerminal(entry, index, "out"));
+  }
+
+  document.querySelectorAll("#clfn .tab").forEach((tab) => tab.addEventListener("click", () => {
+    document.querySelectorAll("#clfn .tab").forEach((t) => t.classList.toggle("active", t === tab));
+    variant = tab.dataset.variant;
+    drawNode();
+  }));
+  drawNode();
+
+  // ---------------- Cluster byte map ----------------
+  const commandFields = [
+    ["solenoid_on_time_ms", "U32", "Pulse length; Bypass completion time"],
+    ["feedback_delay_ms", "U32", "Feedback timeout / maximum run time"],
+    ["feedback_mode", "U32", "0 Bypass, 1 Feedback only, 2 Feedback + Time"],
+    ["feedback_check_enable", "U32", "0 = behaves as Bypass"],
+    ["fault_enable", "U32", "0 = no fault for this command"],
+    ["solenoid_mode", "U32", "0 Pulse, 1 Hold until feedback"],
+    ["simulated_travel_ms", "U32", "Simulation mode only"],
+    ["feedback_type", "U32", "0 Continuous, 1 Momentary"],
+    ["retry_count", "U32", "0..10 extra attempts"],
+    ["retry_delay_ms", "U32", "Pause between attempts"],
+  ];
+  const clusters = {
+    actuator: [
+      ...[["medium", "U32", "0 Hydraulic, 1 Pneumatic"], ["acting_type", "U32", "0 Single, 1 Double"],
+        ["feedback_count", "U32", "0, 2 or 3"], ["max_solenoid_on_ms", "U32", "Coil protection, 0 = off"],
+        ["fault_type_enable", "U32", "Bit mask, 255 = all"], ["interlock_latch", "U32", "1 = latch as fault 8"]
+      ].map((f) => [...f, 0, "actuator"]),
+      ...commandFields.map((f) => [...f, 1, "commands[0] disengage"]),
+      ...commandFields.map((f) => [...f, 2, "commands[1] engage"]),
+      ...commandFields.map((f) => [...f, 3, "commands[2] mid"]),
+    ],
+    sensor: [
+      ["feedback_source", "U32", "0 switches, 1 sensor, 2 sensor + switches"],
+      ["raw_at_disengaged", "SGL", "Raw value at 0 %"], ["raw_at_engaged", "SGL", "Raw value at 100 %"],
+      ["disengaged_limit_pct", "SGL", "e.g. 2"], ["engaged_limit_pct", "SGL", "e.g. 98"],
+      ["mid_center_pct", "SGL", "e.g. 50"], ["mid_window_pct", "SGL", "e.g. 3"],
+      ["range_low_pct", "SGL", "e.g. -5"], ["range_high_pct", "SGL", "e.g. 105"],
+      ["out_of_range_delay_ms", "U32", "e.g. 200"], ["no_movement_distance_pct", "SGL", "e.g. 2"],
+      ["no_movement_time_ms", "U32", "e.g. 500, 0 = off"], ["disagreement_delay_ms", "U32", "e.g. 300"],
+      ["sensor_fault_enable", "U32", "bit 0 range, 1 movement, 2 disagreement"],
+    ].map((f) => [...f, f[1] === "SGL" ? 2 : 0, "sensor"]),
+  };
+  const map = document.getElementById("bytemap");
+  const info = document.getElementById("bytemap-info");
+  const legend = document.getElementById("bytemap-legend");
+  function drawCluster(name) {
+    map.innerHTML = "";
+    legend.hidden = name !== "actuator";
+    clusters[name].forEach(([field, type, meaning, group, part], index) => {
+      const offset = index * 4;
+      const cell = document.createElement("div");
+      cell.className = `byte-cell g${group}`;
+      cell.tabIndex = 0;
+      cell.innerHTML = `<span>+${offset} · ${type}</span><b>${field}</b>`;
+      const show = () => {
+        map.querySelectorAll(".hot").forEach((c) => c.classList.remove("hot"));
+        cell.classList.add("hot");
+        info.innerHTML = `<b>${part}.${field}</b>: byte offset ${offset}, ${type} (4 bytes). ${meaning}.`;
+      };
+      cell.addEventListener("mouseenter", show);
+      cell.addEventListener("focus", show);
+      cell.addEventListener("click", show);
+      map.appendChild(cell);
+    });
+  }
+  document.querySelectorAll("#cluster .tab").forEach((tab) => tab.addEventListener("click", () => {
+    document.querySelectorAll("#cluster .tab").forEach((t) => t.classList.toggle("active", t === tab));
+    drawCluster(tab.dataset.cluster);
+  }));
+  drawCluster("actuator");
+
+  // ---------------- Fault ID decoder ----------------
+  const FAULTS = ["", "Engage timeout", "Disengage timeout", "Mid timeout", "Multiple feedbacks",
+    "Feedback mismatch", "Position lost", "Max solenoid ON time", "Interlock trip"];
+  const decodeIn = document.getElementById("decode-in");
+  const decodeOut = document.getElementById("decode-out");
+  const encodeId = document.getElementById("encode-id");
+  const encodeN = document.getElementById("encode-n");
+  const encodeOut = document.getElementById("encode-out");
+  FAULTS.slice(1).forEach((name, i) => {
+    const option = document.createElement("option");
+    option.value = i + 1;
+    option.textContent = `${i + 1} · ${name}`;
+    encodeN.appendChild(option);
+  });
+  function decode() {
+    const id = Math.floor(Number(decodeIn.value));
+    if (!Number.isFinite(id) || id < 0) { decodeOut.textContent = "Enter a fault ID"; return; }
+    if (id === 0) { decodeOut.textContent = "0 = no fault"; return; }
+    const actuator = Math.floor((id - 1) / 8), n = ((id - 1) % 8) + 1;
+    decodeOut.textContent = actuator > 255 ? "Outside 1–2048" : `Actuator ${actuator}: ${FAULTS[n]} (n = ${n})`;
+  }
+  function encode() {
+    const id = Math.min(255, Math.max(0, Math.floor(Number(encodeId.value) || 0)));
+    const n = Number(encodeN.value);
+    encodeOut.textContent = `Fault ID = ${id} × 8 + ${n} = ${id * 8 + n}`;
+  }
+  decodeIn.addEventListener("input", decode);
+  encodeId.addEventListener("input", encode);
+  encodeN.addEventListener("change", encode);
+  decode();
+  encode();
+})();
+</script>
+</body>
+</html>

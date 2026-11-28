@@ -56,7 +56,7 @@ pub struct LvaActuatorConfig {
     pub fault_type_enable: u32,
     /// 1 = an interlock trip is latched as fault type 8.
     pub interlock_latch: u32,
-    /// Settings per command: [0] disengage, [1] engage, [2] mid.
+    /// Settings per command: index 0 disengage, 1 engage, 2 mid.
     pub commands: [LvaCommandSettings; 3],
 }
 
@@ -67,15 +67,23 @@ pub struct LvaActuatorConfig {
 /// Validated settings for one command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommandSettings {
+    /// Pulse length of the solenoid in ms (also the Bypass completion time).
     pub solenoid_on_time_ms: u32,
+    /// Maximum time to wait for the feedback in ms (maximum run time for Momentary).
     pub feedback_delay_ms: u32,
     /// Effective mode: Bypass when feedback check is disabled.
     pub feedback_mode: FeedbackMode,
+    /// Faults are generated for this command only when TRUE.
     pub fault_enable: bool,
+    /// Pulse or hold until feedback (double acting).
     pub solenoid_mode: SolenoidMode,
+    /// Travel time used in simulation mode.
     pub simulated_travel_ms: u32,
+    /// Continuous or Momentary feedback (SPEC.md section 16).
     pub feedback_type: FeedbackType,
+    /// Extra attempts before the fault (SPEC.md section 17).
     pub retry_count: u8,
+    /// Pause with outputs OFF between attempts.
     pub retry_delay_ms: u32,
 }
 
@@ -89,11 +97,17 @@ impl CommandSettings {
 /// Validated configuration of one actuator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActuatorConfig {
+    /// Hydraulic or pneumatic (does not change the logic).
     pub medium: Medium,
+    /// Single acting (spring return) or double acting.
     pub acting_type: ActingType,
+    /// Number of feedback signals: none, 2 or 3 (3 = mid position exists).
     pub feedback_count: FeedbackCount,
+    /// Coil protection: maximum continuous solenoid ON time in ms, 0 = disabled.
     pub max_solenoid_on_ms: u32,
+    /// Bit mask: bit 0 = fault type 1 ... bit 7 = fault type 8.
     pub fault_type_enable: u8,
+    /// An interlock trip is latched as fault type 8 when TRUE.
     pub interlock_latch: bool,
     commands: [CommandSettings; 3],
 }

@@ -4,7 +4,12 @@ Native library (DLL / .so) for LabVIEW that controls up to **256 hydraulic or
 pneumatic actuators** with one call per loop: single or double acting,
 0 / 2 / 3 feedbacks, engage / disengage / mid.
 
+- **Guide: API usage and LabVIEW integration**: [`docs/LVActuator_Guide.md`](docs/LVActuator_Guide.md),
+  visual / interactive version [`docs/LVActuator_Guide.html`](docs/LVActuator_Guide.html)
+  (open in a browser; rebuild with `python docs/build_guide.py` after editing the Markdown)
 - Behaviour: [`SPEC.md`](SPEC.md) (section numbers are referenced in the code)
+- Code reference: `cargo doc --open` (shipped as `api-reference/` in each release);
+  every public item is documented (`#![deny(missing_docs)]`)
 - C interface: [`lvactuator.h`](lvactuator.h)
 
 ## Builds

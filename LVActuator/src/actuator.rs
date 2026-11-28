@@ -32,6 +32,7 @@ use crate::types::{
 pub struct ActuatorInputs {
     /// Raw command: -1, 0, 1 or 2.
     pub command: i8,
+    /// Engaged / disengaged / mid feedback signals (limit switches or proximity sensors).
     pub feedback: Feedback,
     /// Rising edge clears a latched fault.
     pub fault_reset: bool,
@@ -61,25 +62,34 @@ impl Default for ActuatorInputs {
 pub struct CycleContext {
     /// LabVIEW millisecond tick.
     pub now_ms: u32,
+    /// FALSE: all actuators do nothing and all outputs are OFF (SPEC.md 6A).
     pub system_healthy: bool,
+    /// TRUE: the DLL generates the feedback itself (SPEC.md 14.8).
     pub simulation: bool,
 }
 
 /// Outputs of one actuator after one cycle.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ActuatorOutputs {
+    /// Engage solenoid / motor up output.
     pub engage: bool,
+    /// Disengage solenoid / motor down output.
     pub disengage: bool,
+    /// TRUE when the last command is completed (SPEC.md section 7).
     pub task_over: bool,
     /// Remaining solenoid pulse time (0 when no timed pulse is running).
     pub solenoid_remaining_ms: u32,
     /// Remaining feedback delay time (0 when not waiting for feedback).
     pub feedback_remaining_ms: u32,
+    /// Current position (SPEC.md section 9).
     pub position: Position,
+    /// Measured time from command start to feedback of the last completed command.
     pub travel_time_ms: u32,
+    /// Number of completed engage commands (maintenance counter).
     pub cycle_count: u32,
     /// `ID x 8 + n`, 0 = no fault.
     pub fault_id: u16,
+    /// Error of the last command (0 = OK), e.g. PERMISSIVE_MISSING.
     pub command_error: ErrorCode,
     /// Position sensor: scaled position in % (0 without sensor).
     pub actual_position_pct: f32,
@@ -296,6 +306,7 @@ impl Actuator {
         self.cycle_count = cycle_count;
     }
 
+    /// TRUE once `configure` has been called for this actuator.
     pub fn is_configured(&self) -> bool {
         self.config.is_some()
     }
@@ -310,6 +321,7 @@ impl Actuator {
         self.last_outputs
     }
 
+    /// Restores a saved cycle count (e.g. after a restart of the application).
     pub fn set_cycle_count(&mut self, value: u32) {
         self.cycle_count = value;
         self.last_outputs.cycle_count = value;

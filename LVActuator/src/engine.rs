@@ -15,13 +15,19 @@ pub const MAX_ACTUATORS: usize = 256;
 /// Inputs of `execute`: arrays indexed by actuator ID, plus common values.
 /// Booleans are LabVIEW Booleans (0 = FALSE, any other value = TRUE).
 pub struct ExecuteInputs<'a> {
+    /// Command per actuator: -1 no activity, 0 disengage, 1 engage, 2 mid.
     pub command: &'a [i8],
+    /// Engaged feedback per actuator.
     pub engaged_feedback: &'a [u8],
+    /// Disengaged feedback per actuator.
     pub disengaged_feedback: &'a [u8],
+    /// Mid feedback per actuator.
     pub mid_feedback: &'a [u8],
     /// Common fault reset: rising edge clears the faults of all actuators.
     pub fault_reset: bool,
+    /// Interlock per actuator: TRUE = OK, FALSE = outputs OFF.
     pub interlock: &'a [u8],
+    /// Permissive per actuator: TRUE = new commands may start.
     pub permissive: &'a [u8],
     /// Raw position sensor values; `None` when called through `LVA_Execute`.
     pub position_raw: Option<&'a [f32]>,
@@ -60,18 +66,31 @@ impl ExecuteInputs<'_> {
 
 /// Output arrays of `execute`, indexed by actuator ID.
 pub struct ExecuteOutputs<'a> {
+    /// Engage solenoid / motor up output per actuator.
     pub engage: &'a mut [u8],
+    /// Disengage solenoid / motor down output per actuator.
     pub disengage: &'a mut [u8],
+    /// Task Over per actuator.
     pub task_over: &'a mut [u8],
+    /// Remaining solenoid pulse time in ms.
     pub solenoid_timer_ms: &'a mut [u32],
+    /// Remaining feedback delay / maximum run time in ms.
     pub feedback_timer_ms: &'a mut [u32],
+    /// Position code: 0 Unknown, 1 Disengaged, 2 Engaged, 3 Mid, 4 Moving.
     pub position: &'a mut [u8],
+    /// Measured travel time of the last completed command in ms.
     pub travel_time_ms: &'a mut [u32],
+    /// Completed engage commands.
     pub cycle_count: &'a mut [u32],
+    /// Fault ID `ID x 8 + n`, 0 = no fault.
     pub fault_id: &'a mut [u16],
+    /// Error code of the last command, 0 = OK.
     pub command_error: &'a mut [u8],
+    /// Attempt of the current / last command, 0 = first try.
     pub retry_attempt: &'a mut [u8],
+    /// Total retries since start.
     pub retry_total: &'a mut [u32],
+    /// TRUE after any retry, until a fault reset.
     pub retry_warning: &'a mut [u8],
     /// Position sensor outputs; `None` when called through `LVA_Execute`.
     pub sensor: Option<SensorOutputs<'a>>,
@@ -79,8 +98,11 @@ pub struct ExecuteOutputs<'a> {
 
 /// Additional output arrays of `LVA_ExecuteSensor` (SPEC.md 15.6).
 pub struct SensorOutputs<'a> {
+    /// Scaled sensor position in % of stroke.
     pub actual_position_pct: &'a mut [f32],
+    /// Speed in %/s, positive towards engaged.
     pub speed_pct_per_s: &'a mut [f32],
+    /// Sensor fault code: 0 none, 1 out of range, 2 no movement, 3 disagreement.
     pub sensor_fault: &'a mut [u8],
 }
 
@@ -135,7 +157,9 @@ impl ExecuteOutputs<'_> {
 /// Status of one actuator as of the last `execute` call.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActuatorStatus {
+    /// Raw command value seen in the last cycle.
     pub last_command: i8,
+    /// Outputs of the last cycle.
     pub outputs: ActuatorOutputs,
 }
 
@@ -161,6 +185,7 @@ impl Engine {
         })
     }
 
+    /// Number of actuators (set by `new`).
     pub fn count(&self) -> usize {
         self.actuators.len()
     }
@@ -243,15 +268,18 @@ impl Engine {
         self.first_out_fault_id
     }
 
+    /// Clears the latched fault and retry warning of one configured actuator.
     pub fn reset(&mut self, id: usize) -> Result<(), ErrorCode> {
         self.configured_mut(id)?.reset_fault();
         Ok(())
     }
 
+    /// Clears the latched faults and retry warnings of all actuators.
     pub fn reset_all(&mut self) {
         self.actuators.iter_mut().for_each(Actuator::reset_fault);
     }
 
+    /// Status of one configured actuator as of the last `execute`.
     pub fn status(&self, id: usize) -> Result<ActuatorStatus, ErrorCode> {
         let actuator = self
             .actuators
@@ -264,11 +292,13 @@ impl Engine {
         })
     }
 
+    /// Restores a saved cycle count of one configured actuator.
     pub fn set_cycle_count(&mut self, id: usize, value: u32) -> Result<(), ErrorCode> {
         self.configured_mut(id)?.set_cycle_count(value);
         Ok(())
     }
 
+    /// Simulation mode on / off for all actuators (SPEC.md 14.8).
     pub fn set_simulation(&mut self, enabled: bool) {
         if enabled && !self.simulation {
             self.actuators

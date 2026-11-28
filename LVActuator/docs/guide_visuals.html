@@ -1,0 +1,257 @@
+<!--
+  Visual blocks for LVActuator_Guide.html.
+  build_guide.py inserts each block where the Markdown has <!-- visual:NAME -->.
+  Each block: begin:NAME ... end:NAME.
+-->
+
+<!-- begin:architecture -->
+<figure class="visual">
+<svg viewBox="0 0 920 400" role="img" aria-label="System architecture: LabVIEW application, wrapper VIs, LVActuator DLL and plant I/O">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <!-- LabVIEW side -->
+  <rect class="zone" x="10" y="10" width="420" height="380" rx="12"/>
+  <text class="zone-title" x="26" y="38">LabVIEW (Windows or NI Linux RT)</text>
+  <rect class="box" x="30" y="58" width="380" height="70" rx="8"/>
+  <text class="box-title" x="50" y="86">Application: HMI · sequence · recipes</text>
+  <text class="box-text" x="50" y="108">sets command[], interlock[], permissive[], fault_reset</text>
+  <rect class="box accent" x="30" y="150" width="380" height="96" rx="8"/>
+  <text class="box-title" x="50" y="178">Control loop (10–50 ms)</text>
+  <text class="box-text" x="50" y="200">read DI / AI → build arrays → LVA_Execute</text>
+  <text class="box-text" x="50" y="222">→ write DO · show status · log faults</text>
+  <rect class="box" x="30" y="268" width="380" height="104" rx="8"/>
+  <text class="box-title" x="50" y="296">I/O drivers (DAQmx · cRIO Scan Engine · FPGA)</text>
+  <text class="box-text" x="50" y="318">DI: limit switches / proximity sensors</text>
+  <text class="box-text" x="50" y="338">AI: 4–20 mA position sensor</text>
+  <text class="box-text" x="50" y="358">DO: solenoids / motor up-down contactors</text>
+  <!-- DLL side -->
+  <rect class="zone dll" x="490" y="10" width="420" height="380" rx="12"/>
+  <text class="zone-title" x="506" y="38">LVActuator DLL / .so</text>
+  <rect class="box" x="510" y="58" width="380" height="60" rx="8"/>
+  <text class="box-title" x="530" y="84">C interface (ffi): checks pointers, catches errors</text>
+  <text class="box-text" x="530" y="104">LVA_Init · Configure · Execute · Reset · GetStatus</text>
+  <rect class="box accent" x="510" y="136" width="380" height="60" rx="8"/>
+  <text class="box-title" x="530" y="162">Engine: up to 256 actuators, one call per loop</text>
+  <text class="box-text" x="530" y="182">no memory allocation per cycle · first-out fault</text>
+  <g>
+    <rect class="box small" x="510" y="214" width="120" height="158" rx="8"/>
+    <text class="box-title" x="522" y="238">Actuator 0</text>
+    <text class="box-text" x="522" y="260">commands</text>
+    <text class="box-text" x="522" y="280">feedback check</text>
+    <text class="box-text" x="522" y="300">faults · retry</text>
+    <text class="box-text" x="522" y="320">sensor · timers</text>
+    <text class="box-text" x="522" y="340">momentary stop</text>
+    <rect class="box small" x="640" y="214" width="120" height="158" rx="8"/>
+    <text class="box-title" x="652" y="238">Actuator 1</text>
+    <text class="box-text" x="652" y="260">independent</text>
+    <text class="box-text" x="652" y="280">state machine</text>
+    <rect class="box small" x="770" y="214" width="120" height="158" rx="8"/>
+    <text class="box-title" x="782" y="238">… Actuator 255</text>
+    <text class="box-text" x="782" y="260">a fault here never</text>
+    <text class="box-text" x="782" y="280">stops the others</text>
+  </g>
+  <!-- arrows -->
+  <path class="flow" d="M220,128 L220,150" marker-end="url(#arr)"/>
+  <path class="flow" d="M220,268 L220,246" marker-end="url(#arr)"/>
+  <path class="flow" d="M410,180 L510,95" marker-end="url(#arr)"/>
+  <path class="flow back" d="M510,110 L410,216" marker-end="url(#arr)"/>
+  <text class="flow-text" x="420" y="128">input arrays</text>
+  <text class="flow-text" x="420" y="236">output arrays</text>
+  <path class="flow" d="M700,118 L700,136" marker-end="url(#arr)"/>
+  <path class="flow" d="M700,196 L700,214" marker-end="url(#arr)"/>
+</svg>
+<figcaption>The DLL holds all actuator logic; LabVIEW only moves data between the I/O and the arrays once per loop.</figcaption>
+</figure>
+<!-- end:architecture -->
+
+<!-- begin:loop -->
+<figure class="visual">
+<svg viewBox="0 0 920 300" role="img" aria-label="LabVIEW block diagram layout: Init, Configure loop, control loop with LVA_Execute, Close">
+  <defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <rect class="lv-node" x="14" y="118" width="96" height="56" rx="4"/>
+  <text class="lv-node-text" x="62" y="142" text-anchor="middle">LVA_Init</text>
+  <text class="lv-small" x="62" y="160" text-anchor="middle">count</text>
+  <rect class="lv-loop" x="134" y="84" width="150" height="124"/>
+  <text class="lv-small" x="142" y="100">For Loop: each ID</text>
+  <rect class="lv-node" x="156" y="118" width="108" height="56" rx="4"/>
+  <text class="lv-node-text" x="210" y="142" text-anchor="middle">LVA_Configure</text>
+  <text class="lv-small" x="210" y="160" text-anchor="middle">id, cluster</text>
+  <rect class="lv-loop timed" x="310" y="24" width="480" height="252"/>
+  <text class="lv-small" x="320" y="42">Timed Loop: 10–50 ms</text>
+  <rect class="lv-node io" x="330" y="62" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="385" y="84" text-anchor="middle">Read DI / AI</text>
+  <text class="lv-small" x="385" y="100" text-anchor="middle">feedback, sensor</text>
+  <rect class="lv-node" x="330" y="130" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="385" y="152" text-anchor="middle">Build arrays</text>
+  <text class="lv-small" x="385" y="168" text-anchor="middle">Bool → U8</text>
+  <rect class="lv-node dll" x="480" y="70" width="140" height="150" rx="4"/>
+  <text class="lv-node-text" x="550" y="96" text-anchor="middle">LVA_Execute</text>
+  <text class="lv-small" x="550" y="116" text-anchor="middle">Tick Count (ms)</text>
+  <text class="lv-small" x="550" y="134" text-anchor="middle">health · fault_reset</text>
+  <text class="lv-small" x="550" y="152" text-anchor="middle">input arrays →</text>
+  <text class="lv-small" x="550" y="170" text-anchor="middle">→ output arrays</text>
+  <text class="lv-small" x="550" y="196" text-anchor="middle">I32 status</text>
+  <rect class="lv-node io" x="660" y="62" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="715" y="84" text-anchor="middle">Write DO</text>
+  <text class="lv-small" x="715" y="100" text-anchor="middle">engage / disengage</text>
+  <rect class="lv-node" x="660" y="130" width="110" height="50" rx="4"/>
+  <text class="lv-node-text" x="715" y="152" text-anchor="middle">HMI / sequence</text>
+  <text class="lv-small" x="715" y="168" text-anchor="middle">task over, faults</text>
+  <rect class="lv-sr" x="304" y="232" width="12" height="18"/>
+  <rect class="lv-sr" x="784" y="232" width="12" height="18"/>
+  <path class="wire u8" d="M316,241 L784,241"/>
+  <text class="lv-small" x="440" y="236">shift register: pre-allocated output arrays</text>
+  <rect class="lv-node" x="814" y="118" width="96" height="56" rx="4"/>
+  <text class="lv-node-text" x="862" y="146" text-anchor="middle">LVA_Close</text>
+  <path class="wire err" d="M110,190 L134,190 M284,190 L310,190 M790,190 L814,190"/>
+  <path class="wire u8" d="M440,87 L460,87 L460,110 L480,110" marker-end="url(#arr2)"/>
+  <path class="wire u8" d="M440,155 L480,155" marker-end="url(#arr2)"/>
+  <path class="wire bool" d="M620,100 L660,87" marker-end="url(#arr2)"/>
+  <path class="wire int" d="M620,170 L660,155" marker-end="url(#arr2)"/>
+  <path class="wire u8" d="M385,112 L385,130"/>
+  <text class="lv-small" x="14" y="292">Yellow: error wire, stop on a non-zero status</text>
+</svg>
+<figcaption>Typical block diagram. Wire colours follow LabVIEW: green Boolean, blue integer, yellow error cluster.</figcaption>
+</figure>
+<!-- end:loop -->
+
+<!-- begin:clfn -->
+<figure class="visual interactive" id="clfn">
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-variant="execute" role="tab">LVA_Execute</button>
+    <button class="tab" data-variant="sensor" role="tab">LVA_ExecuteSensor</button>
+  </div>
+  <div class="clfn-layout">
+    <svg id="clfn-svg" viewBox="0 0 640 640" role="img" aria-label="Call Library Function Node terminals"></svg>
+    <aside class="clfn-detail" id="clfn-detail" aria-live="polite">
+      <p class="muted">Click a terminal to see its type, the CLFN setting and what to wire.</p>
+    </aside>
+  </div>
+  <figcaption>Interactive Call Library Function Node: terminals in call order. Colour = LabVIEW wire type.</figcaption>
+</figure>
+<!-- end:clfn -->
+
+<!-- begin:cluster -->
+<figure class="visual interactive" id="cluster">
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-cluster="actuator" role="tab">LvaActuatorConfig (144 bytes)</button>
+    <button class="tab" data-cluster="sensor" role="tab">LvaSensorConfig (56 bytes)</button>
+  </div>
+  <p class="legend" id="bytemap-legend"><span class="byte-cell g0">actuator</span> <span class="byte-cell g1">commands[0] disengage</span> <span class="byte-cell g2">commands[1] engage</span> <span class="byte-cell g3">commands[2] mid</span></p>
+  <div class="bytemap" id="bytemap"></div>
+  <p class="bytemap-info" id="bytemap-info">Hover or tap a field: offset, type and meaning. Build the LabVIEW cluster in exactly this order.</p>
+  <figcaption>Memory layout: every field is 4 bytes, so there is no padding on any platform.</figcaption>
+</figure>
+<!-- end:cluster -->
+
+<!-- begin:states -->
+<figure class="visual">
+<svg viewBox="0 0 920 380" role="img" aria-label="Actuator state machine">
+  <defs>
+    <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker>
+  </defs>
+  <rect class="state stop" x="560" y="10" width="340" height="62" rx="31"/>
+  <text class="state-title" x="730" y="36" text-anchor="middle">Stopped: Interlock / Health FALSE</text>
+  <text class="state-text" x="730" y="54" text-anchor="middle">outputs OFF, then wait for a new command</text>
+
+  <rect class="state ok" x="10" y="120" width="220" height="76" rx="38"/>
+  <text class="state-title" x="120" y="152" text-anchor="middle">Idle / Completed</text>
+  <text class="state-text" x="120" y="172" text-anchor="middle">Task Over TRUE · outputs OFF *</text>
+
+  <rect class="state run" x="340" y="120" width="200" height="76" rx="38"/>
+  <text class="state-title" x="440" y="152" text-anchor="middle">Moving</text>
+  <text class="state-text" x="440" y="172" text-anchor="middle">output ON · timers run</text>
+
+  <rect class="state fault" x="660" y="120" width="240" height="76" rx="38"/>
+  <text class="state-title" x="780" y="152" text-anchor="middle">Fault (latched)</text>
+  <text class="state-text" x="780" y="172" text-anchor="middle">outputs OFF · commands ignored</text>
+
+  <rect class="state wait" x="340" y="250" width="200" height="66" rx="33"/>
+  <text class="state-title" x="440" y="278" text-anchor="middle">Retry wait</text>
+  <text class="state-text" x="440" y="296" text-anchor="middle">outputs OFF · retry delay</text>
+
+  <path class="edge" d="M230,145 L340,145" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="238" y="137">command changes</text>
+  <path class="edge" d="M340,175 L230,175" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="236" y="194">feedback OK</text>
+  <text class="edge-text" x="236" y="210">sensor edge</text>
+  <path class="edge" d="M540,158 L660,158" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="546" y="148">timeout · mismatch</text>
+  <text class="edge-text" x="546" y="178">no retries left</text>
+  <path class="edge" d="M415,196 L415,250" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="250" y="232">timeout / no movement</text>
+  <path class="edge" d="M465,250 L465,196" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="474" y="232">delay over: same direction</text>
+  <path class="edge" d="M780,196 L780,344 L120,344 L120,196" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="590" y="336">reset, then wait for a new command</text>
+  <path class="edge dashed" d="M560,41 C320,41 140,60 120,120" marker-end="url(#arr3)"/>
+  <text class="edge-text" x="300" y="44">from any state</text>
+  <text class="state-text" x="10" y="372">* A single acting actuator keeps its solenoid ON while engaged.</text>
+</svg>
+<figcaption>States of one actuator. A new command always takes over a running one.</figcaption>
+</figure>
+<!-- end:states -->
+
+<!-- begin:faultdecoder -->
+<figure class="visual interactive" id="decoder">
+  <div class="decoder-grid">
+    <label>Fault ID
+      <input id="decode-in" type="number" min="0" max="2048" value="97" inputmode="numeric">
+    </label>
+    <output id="decode-out" class="decoder-out"></output>
+    <label>Actuator ID
+      <input id="encode-id" type="number" min="0" max="255" value="12" inputmode="numeric">
+    </label>
+    <label>Fault
+      <select id="encode-n"></select>
+    </label>
+    <output id="encode-out" class="decoder-out"></output>
+  </div>
+  <figcaption>Fault ID decoder: FaultID = ID × 8 + n.</figcaption>
+</figure>
+<!-- end:faultdecoder -->
+
+<!-- begin:timing -->
+<figure class="visual">
+<svg viewBox="0 0 920 470" role="img" aria-label="Timing diagrams: engage with feedback and momentary conveyor stop">
+  <text class="zone-title" x="10" y="22">A. Engage, Feedback only, 500 ms pulse</text>
+  <g transform="translate(0,34)">
+    <text class="lane" x="150" y="18">command[]</text>
+    <rect class="cmd-idle" x="160" y="4" width="80" height="20" rx="3"/>
+    <rect class="cmd-run" x="240" y="4" width="670" height="20" rx="3"/>
+    <text class="cmd-label" x="250" y="18">1 = Engage</text>
+    <text class="lane" x="150" y="58">engage[]</text>
+    <path class="sig out" d="M160,60 H240 V44 H420 V60 H910"/>
+    <text class="lane" x="150" y="98">engaged_feedback[]</text>
+    <path class="sig in" d="M160,100 H560 V84 H910"/>
+    <text class="lane" x="150" y="138">task_over[]</text>
+    <path class="sig done" d="M160,124 H240 V140 H560 V124 H910"/>
+    <text class="lane" x="150" y="178">feedback_timer_ms[]</text>
+    <path class="sig num" d="M160,180 H240 V160 L560,170 V180 H910"/>
+    <text class="note" x="250" y="206">pulse 500 ms</text>
+    <text class="note" x="570" y="206">feedback → Task Over, travel time measured</text>
+  </g>
+  <text class="zone-title" x="10" y="262">B. Up/down conveyor, Momentary proximity sensor</text>
+  <g transform="translate(0,274)">
+    <text class="lane" x="150" y="18">command[]</text>
+    <rect class="cmd-idle" x="160" y="4" width="80" height="20" rx="3"/>
+    <rect class="cmd-run" x="240" y="4" width="670" height="20" rx="3"/>
+    <text class="cmd-label" x="250" y="18">1 = Engage (up)</text>
+    <text class="lane" x="150" y="58">engage[] (motor up)</text>
+    <path class="sig out" d="M160,60 H240 V44 H600 V60 H910"/>
+    <text class="lane" x="150" y="98">engaged_feedback[]</text>
+    <path class="sig in" d="M160,100 H600 V84 H640 V100 H910"/>
+    <text class="lane" x="150" y="138">position[]</text>
+    <text class="num-label" x="170" y="138">1</text>
+    <text class="num-label" x="300" y="138">4 Moving</text>
+    <text class="num-label" x="610" y="138">2 Engaged (latched while coasting off the sensor)</text>
+    <path class="mark" d="M600,40 V180"/>
+    <text class="note" x="606" y="186">output OFF in the same cycle as the sensor edge</text>
+  </g>
+</svg>
+<figcaption>Expected signal sequences. The simulator report (<code>run_scenarios.py</code>) shows these from real DLL runs.</figcaption>
+</figure>
+<!-- end:timing -->
