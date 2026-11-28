@@ -13,6 +13,8 @@ permissions:
   contents: read
 jobs:
   build:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -65,8 +67,17 @@ jobs:
           mkdir -p dist
           cp target/${{ matrix.target }}/release/${{ matrix.file }} dist/${{ matrix.output }}
           cp README.md lvfilter_v2.h dist/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LVFilter_Rust_${{ matrix.target }}
-          path: LVFilter_V2/dist/
-          if-no-files-found: error
+      - name: Publish tested binary to GitHub prerelease
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="lvfilter-v2-preview-${GITHUB_SHA:0:12}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LVFilter V2 engineering preview ${GITHUB_SHA:0:12}" --notes "Tested Rust binaries are uploaded individually as each platform passes its ABI tests. Check the associated Actions run for complete matrix status. Not qualified on LabVIEW or NI Linux RT hardware." || gh release view "$tag" --repo "$GITHUB_REPOSITORY"
+          fi
+          asset="LVFilter_Rust_${{ matrix.target }}.zip"
+          python -c "import shutil; shutil.make_archive('$asset'[:-4], 'zip', 'dist')"
+          gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
