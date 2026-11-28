@@ -122,3 +122,38 @@ REV, SPEED MODE, INDEX ON, POSITION REF, VELOCITY REF, SPEED REF, TORQ REF,
 4. Torque mode must set the speed limits (and torque limits) automatically.
 5. Per-motor profile: a machine variant = list of motors with their type
    (vector / V90 servo / speed-only) and telegram.
+
+## 9. Full project AL-RT (GitHub `Robokks/AL-RT`, reference only)
+
+Two variants: `Dashboard_RT` and `Dashboard_RT_WITHOUT PID` (1024 VIs, Hilscher
+PROFINET card, NI RT). Application: axle / gearbox test rig with a driving (IP)
+motor and dyno motors FA LH / FA RH / RA LH / RA RH / PTO.
+
+**Vector block library** (`Support/Sub VI/VECTOR BLOCK`): `VECTOR_BLOCK.vi`,
+`REF_RAMP_V1.1.vi`, `Ramp Rate Limit.vi`, `Zero_Move.vi`, `TORQUE DIR.vi`,
+`VECTOR_COMMAND_BUILD.vi` (one command cluster per motor → byte array FBO),
+`RAMP CHECK.vi`, `DRIVE_HEALTH_READ.vi`, `IP/LH/RH ST REF.vi`.
+
+**Control strategies** in `VECTOR_BLOCK.vi`:
+- 0, OP torque control: IP motor in speed mode, output dynos in torque mode.
+- 1, IP torque control: IP motor in torque mode (torque PID), output dynos in speed mode;
+  output torque = IP torque × UUT gear ratio, axle torque = output torque / 2.
+- Separate run / pause conditions; speed ramp and torque ramp per motor.
+
+**Ramp `REF_RAMP_V1.1.vi`** (read from the converted block diagram):
+1. On a set point change: with Fly catch, the ramp value is first set to the actual
+   (running) value. Rate = (final − current) / ramp time, coerced to ± Ramp Limit.
+   Ramp time is therefore the **time to reach the new set point**.
+2. Every scan: value += rate × scan time, stopping exactly at the final value; Ramp
+   Over = TRUE when reached.
+3. Ramp disabled: output = final value immediately.
+4. Output scaling: value / MAX SPD-TRQ × MAX COUNT, coerced to ± MAX COUNT; NaN or
+   ±Inf → 0 (`Zero_Move`), then I16.
+
+**Helpers:** `TORQUE DIR` negates the torque when the speed is positive (dyno load
+direction); `Ramp Rate Limit` coerces a rate to ± limit (0 / NaN → 1).
+
+**Torque PIDs** (`PID/IP_, LH_, RH_, FA_*, RA_*, PTO_TORQ_PID.vi`): PID with
+feed-forward; parameters include frictional torque, coast / brake mode efficiency,
+base / coast / brake feed-forward gain, PID enable, PID output limit, load-on rpm;
+full scale (e.g. 31500 / 50000) → I16 drive reference.

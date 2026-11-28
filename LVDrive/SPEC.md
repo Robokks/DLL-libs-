@@ -66,7 +66,8 @@ starts from the actual value).
 | Quick-stop deceleration | rpm/s | Used for OFF3 / quick stop |
 | Jerk (S-curve) | rpm/s² | 0 = linear ramp |
 | **Tracking source** | enum | **Setpoint**: classic ramp, independent of the actual speed. **Actual (fly catch)**: the ramp starts from the actual speed when enabled or when the mode changes, and its output is held within Tracking Window of the actual speed (no wind-up while the drive is at a torque limit) |
-| Ramp time definition | enum | **Rate** (rpm/s) or **Time for full range** (s from 0 to max speed / torque, like the reference project) |
+| Ramp time definition | enum | **Rate** (rpm/s), **Time for full range** (s from 0 to max), or **Time to target** (s to reach each new set point from the current value, as in the reference ramp) |
+| Ramp limit | rpm/s | Maximum rate for "time to target" (small ramp times cannot create a step) |
 | Tracking window | rpm | Allowed difference between ramp output and actual speed (Actual tracking) |
 
 The same ramp block is used for the **torque setpoint** in torque mode (own ramp time).
@@ -88,6 +89,9 @@ in speed mode the torque limits to the configured values (both configurable per 
 ## 7. Controllers (DLL-side loops)
 
 ### 7.1 PID block (used for speed PID, torque PID, position loop)
+
+Torque PID option (as on dyno test rigs): **feed-forward** from the set point with
+separate gains for motoring (coast) and braking, plus a frictional torque offset.
 
 | Setting | Meaning |
 |---|---|
@@ -266,6 +270,7 @@ Telegram arrays have a fixed stride of 12 words per axis for both telegrams
 | 7 | Invalid setpoint (NaN / out of range) |
 
 On a fault: setpoints to 0, OFF1 (or OFF3, configurable), state Fault.
+Invalid numbers (NaN, ±Inf) in any set point are replaced by 0 before scaling.
 
 ## 12. Functions (concept)
 
