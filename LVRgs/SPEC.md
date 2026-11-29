@@ -1,6 +1,6 @@
-# LVRgs – Robotic Gear Shifter block (specification draft v0.5)
+# LVRgs – Robotic Gear Shifter block (specification v1.0)
 
-**Status:** draft v0.3 for approval (decisions of section 10, homing 5.6, Auto / Manual 5.7, torque limit 5.8 and retry 5.9 included). Nothing implemented yet.
+**Status:** v1.0, all questions answered (section 10). Implementation in progress.
 
 ## 1. Purpose
 
@@ -66,7 +66,7 @@ directly from the table positions.
 | Last range | Range before power down (0 low / 1 high), kept by LabVIEW (file / retain) |
 | Actual X, Y, Z | Feedback from the servos, mm |
 | Tolerance X, Y, Z | In-position window per axis, mm |
-| Actual torque X, Y, Z | From the servo drives, % of rated torque |
+| Actual torque X, Y, Z | From the servo drives, in % of rated torque **or** Nm: the limits must use the same unit (unit setting for display) |
 | Time | ms counter (roll-over safe), for the step timeout |
 
 | Output | Meaning |
@@ -215,3 +215,64 @@ Path calculation only (stateless): from current gear + target gear → list of s
 5. Neutral to neutral on a range change: straight line, optional up to 4 points.
 6. Auto / Manual mode (section 5.7); Manual → Auto: homing (A, default) or position match (B).
 7. Torque limit per axis and phase (5.8) and retry (5.9). This replaces "positions only" (decision 4).
+8. Torque unit % or Nm (limits in the same unit). Retry for all phases; count, delay and
+   speed configurable (defaults 3, 500 ms, 50 %).
+
+## 11. Diagnostics (probe points, interlock IDs, trace)
+
+Every cycle the output cluster shows **where the DLL is** and **what blocks it**:
+
+| Output | Meaning |
+|---|---|
+| Location ID | Code point being executed / waited at (table below) |
+| Interlock ID | Condition currently blocking progress, 0 = none |
+| Time in location, ms | Time since the location last changed (stuck detection) |
+| Last event ID | Last event written to the trace |
+
+### 11.1 Location IDs
+
+| ID | Location |
+|---|---|
+| 0001 | Not configured |
+| 0010 | Not homed, idle |
+| 0020 | Ready, idle (Auto) |
+| 0021 | Ready, idle (Manual) |
+| 0030 | Fault latched |
+| 0040 | Stopped |
+| 1101 | Homing 1: Z to 0 |
+| 1102 | Homing 2: X / Y to home |
+| 1103 | Homing 3: waiting for operator (lever to neutral + ack) |
+| 1104 | Homing 4: X / Y to neutral of the last range |
+| 1105 | Homing 5: Z down, engaging the lever |
+| 21nn | Auto: disengage, step nn |
+| 22nn | Auto: select, step nn |
+| 23nn | Auto: engage, step nn |
+| 2501 | Retry: returning to the phase start point |
+| 2502 | Retry: waiting for the retry delay |
+| 3001 | Manual move |
+
+### 11.2 Interlock IDs
+
+| ID | Reason |
+|---|---|
+| 1 / 2 / 3 | X / Y / Z not in position |
+| 11 / 12 / 13 | X / Y / Z torque above limit (filter running) |
+| 20 | Not homed |
+| 21 | Waiting for operator ack |
+| 22 | Waiting for the retry delay |
+| 30 | Start ignored: busy |
+| 31 | Mode change ignored: busy |
+| 32 | Stop active |
+| 40 | Fault latched: waiting for fault reset |
+
+### 11.3 Trace
+
+Ring buffer of the last **256 events** in the DLL: time (ms), location ID, event ID, value.
+Read with `RGS_GetTrace(buffer, size, count)`; newest last. Events: start accepted /
+rejected, step reached, step timeout, torque blocked, retry started, phase failed, homing
+steps, operator ack, mode change, stop, fault, fault reset, configuration.
+
+### 11.4 Texts
+
+`RGS_GetLocationText`, `RGS_GetInterlockText`, `RGS_GetEventText`, `RGS_GetFaultText`
+return readable text for the HMI.
