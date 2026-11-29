@@ -74,6 +74,11 @@ class RgsApiTests(unittest.TestCase):
         self.assertEqual(b.rgs.out.fault_code, 4, "homing required")
         self.assertEqual(b.rgs.text("RGS_GetFaultText", 4), "Homing required")
 
+    def test_homing_location_when_z_already_up(self):
+        b = Bench()  # robot starts with Z = 0: homing step 1 (Z to 0) is not needed
+        b.pulse("home", 1)
+        self.assertEqual(b.rgs.out.location, 1102, "step 2, X / Y to home (not 'Z to 0')")
+
     def test_homing_sequence(self):
         b = Bench()
         b.rgs.inputs.last_range = 0

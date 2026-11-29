@@ -183,6 +183,11 @@ impl Motion {
         self.step().phase.unwrap_or(Phase::Homing)
     }
 
+    /// Steps left including the current one (1 = last step).
+    fn remaining_steps(&self) -> u32 {
+        (self.path.steps().len() - self.index) as u32
+    }
+
     /// Start point of the step at `index` (end of the previous step or the path start).
     fn point_before(&self, index: usize) -> Point {
         index
@@ -806,8 +811,10 @@ impl Machine {
             (Some(m), _) => match (m.retry, m.kind) {
                 (Retry::Returning { .. }, _) => diag::LOC_RETRY_RETURN,
                 (Retry::Waiting { .. }, _) => diag::LOC_RETRY_WAIT,
-                (Retry::Off, Kind::HomeToHome) => diag::LOC_HOMING + 1 + m.index as u32,
-                (Retry::Off, Kind::HomeEngage) => diag::LOC_HOMING + 4 + m.index as u32,
+                // Each homing move has 2 steps; a step already done at the start (e.g. Z
+                // already 0) is left out of the path, so count from the end.
+                (Retry::Off, Kind::HomeToHome) => diag::LOC_HOMING + 3 - m.remaining_steps(),
+                (Retry::Off, Kind::HomeEngage) => diag::LOC_HOMING + 6 - m.remaining_steps(),
                 (Retry::Off, Kind::Manual) => diag::LOC_MANUAL,
                 (Retry::Off, Kind::Shift { .. }) => {
                     let phase = m.phase() as u32 + 1;

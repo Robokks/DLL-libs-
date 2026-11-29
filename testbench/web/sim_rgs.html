@@ -120,8 +120,9 @@ td.n { font-family: var(--font-num); text-align: right; }
       </section>
       <section class="panel"><h2>Robot and faults</h2>
         <div class="body">
-          <label class="f">Simulation speed <input id="simSpeed" type="range" min="0.25" max="4" step="0.25" value="1"></label>
-          <label class="f">Drive speed, % of command <input id="driveSpeed" type="range" min="0" max="100" step="5" value="100"></label>
+          <label class="f">Simulation speed: <b id="simSpeedValue">1×</b><input id="simSpeed" type="range" min="0.25" max="4" step="0.25" value="1"></label>
+          <label class="f">Drive speed, % of command: <b id="driveSpeedValue">100 %</b><input id="driveSpeed" type="range" min="0" max="100" step="5" value="100"></label>
+          <p class="hint" id="driveWarn" hidden style="color:var(--warn)">Fault injection active: the robot moves slower than the DLL commands. Long moves will end in a step timeout (fault 5). Set 100 % for normal operation.</p>
           <div class="row">
             <button type="button" id="block">Block synchronizer</button>
             <button type="button" id="spike">Torque spike</button>
@@ -399,6 +400,13 @@ document.getElementById("stop").addEventListener("click", e => { stopHeld = !sto
 document.getElementById("block").addEventListener("click", () => api("block", {}));
 document.getElementById("spike").addEventListener("click", () => api("spike", {}));
 document.getElementById("nudge").addEventListener("click", () => api("nudge", {}));
+function showSliders() {
+  const sim = +document.getElementById("simSpeed").value, drive = +document.getElementById("driveSpeed").value;
+  document.getElementById("simSpeedValue").textContent = `${sim}×`;
+  document.getElementById("driveSpeedValue").textContent = `${drive} %`;
+  document.getElementById("driveWarn").hidden = drive >= 100;
+}
+["simSpeed", "driveSpeed"].forEach(id => document.getElementById(id).addEventListener("input", showSliders));
 document.getElementById("preset").innerHTML = Object.keys(PRESETS).map(n => `<option>${n}</option>`).join("");
 document.getElementById("preset").addEventListener("change", e => { preset = e.target.value; path = []; target = 15; configure(); });
 
