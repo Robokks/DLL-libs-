@@ -95,6 +95,12 @@ pub enum Event {
     Fault = 80,
     /// Fault reset.
     FaultReset = 81,
+    /// Fault reset at a known path position: next shift starts via neutral
+    /// (value = row ID the path recovers from).
+    RecoverViaNeutral = 82,
+    /// Position lost while idle (moved by hand or off the select position):
+    /// homing required (value = axis 1..3 that left its tolerance).
+    PositionLost = 83,
 }
 
 /// One trace entry.
@@ -234,6 +240,8 @@ pub fn event_text(id: u32) -> &'static str {
         70 => "Stopped",
         80 => "Fault",
         81 => "Fault reset",
+        82 => "Fault reset: position known, next shift goes via neutral",
+        83 => "Position lost (moved by hand): homing required",
         _ => "Unknown event",
     }
 }

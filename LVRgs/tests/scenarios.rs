@@ -186,3 +186,38 @@ fn engage_blocked_retries_then_faults_at_gate_neutral() {
     );
     assert_eq!(rig.out.location, 30.0);
 }
+
+#[test]
+fn fault_reset_on_the_path_shifts_via_neutral_without_homing() {
+    let mut rig = Rig::new();
+    rig.home();
+    rig.block_engage = 1;
+    rig.shift(3.0, 0.0);
+    assert_eq!(rig.out.fault_code, 9.0);
+    rig.block_engage = 0;
+    rig.pulse(|i, v| i.fault_reset = v);
+    assert_eq!(rig.out.homed, 1.0, "position known: no homing");
+    assert_eq!(rig.out.interlock, 0.0);
+    rig.shift(1.0, 0.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear), (0.0, 1.0));
+}
+
+#[test]
+fn lever_moved_by_hand_needs_homing() {
+    for during_fault in [false, true] {
+        let mut rig = Rig::new();
+        rig.home();
+        if during_fault {
+            rig.block_engage = 1;
+            rig.shift(3.0, 0.0);
+            rig.block_engage = 0;
+        } else {
+            rig.shift(1.0, 0.0);
+        }
+        rig.input.actual[0] += 5.0; // pushed off the select position
+        rig.cycle();
+        rig.pulse(|i, v| i.fault_reset = v);
+        assert_eq!(rig.out.homed, 0.0, "during fault {during_fault}");
+        assert_eq!(rig.out.interlock, 20.0);
+    }
+}

@@ -114,7 +114,7 @@ pub enum State {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
-    Shift { to: usize },
+    Shift { from: usize, to: usize },
     HomeToHome,
     HomeEngage,
     Manual,
@@ -221,6 +221,8 @@ pub struct Machine {
     manual_moved: bool,
     motion: Option<Motion>,
     hold: Option<Point>,
+    /// Row whose lane the lever is in after a faulted shift (gear unknown).
+    recover: Option<usize>,
     fault: Fault,
     done: bool,
     retries: u32,
@@ -248,6 +250,7 @@ impl Machine {
             manual_moved: false,
             motion: None,
             hold: None,
+            recover: None,
             fault: Fault::None,
             done: false,
             retries: 0,
@@ -290,11 +293,59 @@ impl Machine {
     }
 
     fn set_fault(&mut self, now: u32, fault: Fault, actual: Point) {
+        if let Some(m) = &self.motion {
+            if let Kind::Shift { from, to } = m.kind {
+                self.recover = Some(self.lane_of(m, from, to));
+            }
+        }
         self.fault = fault;
         self.state = State::Fault;
         self.motion = None;
         self.hold = Some(actual);
         self.event(now, Event::Fault, fault as i32 as f64);
+    }
+
+    /// Row whose lane holds the lever during a shift step: the start gear while
+    /// disengaging, the neutral line while selecting, the target gear while engaging.
+    fn lane_of(&self, m: &Motion, from: usize, to: usize) -> usize {
+        let index = match m.retry {
+            Retry::Off => m.index,
+            Retry::Returning { phase_start, .. } | Retry::Waiting { phase_start, .. } => phase_start,
+        };
+        match m.path.steps()[index].phase {
+            Some(Phase::Disengage) => from,
+            Some(Phase::Engage) => to,
+            _ => {
+                // Neutral of the last neutral passed, else of the start range.
+                let high = m.path.steps()[..index]
+                    .iter()
+                    .rev()
+                    .find_map(|s| s.row.filter(|&r| is_neutral_row(r)))
+                    .map_or(self.config.rows[from].high, |r| self.config.rows[r].high);
+                Config::neutral_row(high)
+            }
+        }
+    }
+
+    /// Idle in Auto with a known position: the lever must stay where it was left.
+    fn check_drift(&mut self, now: u32, actual: Point, tolerance: [f64; 3]) {
+        if self.manual || !self.homed || self.motion.is_some() {
+            return;
+        }
+        let Some(hold) = self.hold else {
+            return;
+        };
+        let (a, h) = (actual.to_array(), hold.to_array());
+        if let Some(axis) = (0..3).find(|&i| (a[i] - h[i]).abs() > tolerance[i]) {
+            self.homed = false;
+            self.current = None;
+            self.recover = None;
+            self.hold = Some(actual);
+            if self.state == State::Ready {
+                self.state = State::NotHomed;
+            }
+            self.event(now, Event::PositionLost, axis as f64 + 1.0);
+        }
     }
 
     /// One cycle.
@@ -308,6 +359,7 @@ impl Machine {
         let mut interlock = 0;
 
         self.mode_change(now, input.mode >= 0.5, actual, tolerance, &mut interlock);
+        self.check_drift(now, actual, tolerance);
 
         if input.stop >= 0.5 {
             if self.motion.is_some() {
@@ -417,24 +469,27 @@ impl Machine {
     fn fault_reset(&mut self, now: u32, actual: Point, tolerance: [f64; 3]) {
         self.fault = Fault::None;
         self.event(now, Event::FaultReset, 0.0);
-        let matched = self.config.match_row(actual, tolerance);
-        match matched.filter(|_| self.homed) {
-            Some(row) if !self.manual_moved => {
-                self.current = Some(row);
-                self.state = State::Ready;
-            }
-            _ if self.manual => {
-                self.state = if self.homed {
-                    State::Ready
-                } else {
-                    State::NotHomed
-                }
-            }
-            _ => {
-                self.homed = false;
-                self.current = None;
-                self.state = State::NotHomed;
-            }
+        if self.manual {
+            self.recover = None;
+            self.state = if self.homed { State::Ready } else { State::NotHomed };
+            return;
+        }
+        // A lever moved since the fault was caught by check_drift (homed = false).
+        let matched = self.config.match_row(actual, tolerance).filter(|_| self.homed);
+        if let Some(row) = matched.filter(|_| !self.manual_moved) {
+            self.current = Some(row);
+            self.recover = None;
+            self.state = State::Ready;
+        } else if let Some(row) = self.recover.filter(|_| self.homed && !self.manual_moved) {
+            // Still on the planned path: gear unknown, next shift goes via neutral.
+            self.current = None;
+            self.state = State::Ready;
+            self.event(now, Event::RecoverViaNeutral, Config::gear_id(row));
+        } else {
+            self.homed = false;
+            self.current = None;
+            self.recover = None;
+            self.state = State::NotHomed;
         }
     }
 
@@ -476,6 +531,7 @@ impl Machine {
         self.last_range_high = input.last_range >= 0.5;
         self.homed = false;
         self.current = None;
+        self.recover = None;
         let (x, y) = if self.config.home_to_neutral {
             let neutral = self.config.rows[Config::neutral_row(self.last_range_high)].point;
             (neutral.x, neutral.y)
@@ -526,7 +582,7 @@ impl Machine {
             Some(row) if self.config.rows[row].high != high => Err(Fault::RangeMismatch),
             Some(row) => Ok(row),
         };
-        let (to, from) = match (checked, self.current) {
+        let (to, from) = match (checked, self.current.or(self.recover)) {
             (Ok(to), Some(from)) => (to, from),
             (Err(fault), _) => {
                 self.event(now, Event::StartRejected, fault as i32 as f64);
@@ -539,7 +595,7 @@ impl Machine {
             }
         };
         self.retries = 0;
-        if to == from {
+        if to == from && self.current.is_some() {
             self.done = true;
             self.event(now, Event::AlreadyThere, Config::gear_id(to));
             return;
@@ -551,7 +607,8 @@ impl Machine {
             self.done = true;
             return;
         }
-        self.begin(now, Kind::Shift { to }, path, actual, State::Moving);
+        self.recover = None;
+        self.begin(now, Kind::Shift { from, to }, path, actual, State::Moving);
     }
 
     fn begin(&mut self, now: u32, kind: Kind, path: Path, start: Point, state: State) {
@@ -794,7 +851,7 @@ impl Machine {
                 };
                 self.event(now, Event::ManualDone, 0.0);
             }
-            Kind::Shift { to } => {
+            Kind::Shift { to, .. } => {
                 self.current = Some(to);
                 self.done = true;
                 self.state = State::Ready;
@@ -922,4 +979,9 @@ fn phase_fault(phase: Option<Phase>) -> Fault {
         Some(Phase::Select) => Fault::SelectFailed,
         _ => Fault::EngageFailed,
     }
+}
+
+/// True for the N-L and N-H rows.
+fn is_neutral_row(row: usize) -> bool {
+    row == Config::neutral_row(false) || row == Config::neutral_row(true)
 }

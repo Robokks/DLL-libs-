@@ -201,6 +201,18 @@ Invalid gear ID, gear disabled, range mismatch, homing required, step timeout,
 outside limits (manual), engage / disengage / select failed (after retries),
 configuration invalid.
 
+**Fault reset (Auto)** decides from the actual position:
+
+| Lever after the fault | Result |
+|---|---|
+| On a table position (gear or neutral, within tolerance) | Ready, that gear is current |
+| Where the faulted shift left it (within tolerance of the fault position) | Ready, gear unknown; the next shift first goes back to neutral (disengage from that lane), then selects and engages; event 82 |
+| Moved since the fault, or homing was running | Not homed: homing required (interlock 20) |
+
+**Position watch:** while idle in Auto and homed, the lever must stay within the
+tolerance of the position the DLL left it at. If any axis leaves it (lever pushed by
+hand, servo off), Homed = 0 at once and event 83 (value = axis 1..3) is logged.
+
 ## 9. Formula Node version
 
 Path calculation only (stateless): from current gear + target gear → list of steps
