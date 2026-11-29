@@ -46,9 +46,8 @@ The files come from the GitHub release (one zip per platform), together with `lv
 
 On Windows put the DLL next to the VIs (or the built EXE).
 
-**Deploying to NI Linux RT.** Copy the `.so` to `/usr/local/lib/` (SFTP or WebDAV), then run
-`ldconfig` once over SSH, or reboot. A missing library shows as error 7 or 13 when the VI
-loads.
+**NI Linux RT** controllers get the library from an installable `.ipk` package, from the
+RT build specification, or by copying it: see section 12.
 
 ## 3. Call sequence
 
@@ -375,7 +374,66 @@ is for the wrong platform (32 / 64-bit, x64 / ARM).
 Keep the node calls inside these small VIs, so the rest of the application never sees
 pointers or indexes.
 
-## 12. Timing and RT notes
+## 12. NI Linux RT: install and call
+
+### 12.1 Which package
+
+| Controller | Package (GitHub release) | opkg architecture |
+|---|---|---|
+| cRIO-903x / 904x / 905x, PXI RT, IC (x64) | `lvrigcalc_<version>_core2-64.ipk` | `core2-64` |
+| cRIO-906x, sbRIO, myRIO (ARMv7) | `lvrigcalc_<version>_cortexa9-vfpv3.ipk` | `cortexa9-vfpv3` |
+
+Each package installs **`/usr/local/lib/liblvrigcalc.so`** and runs `ldconfig` after install
+and removal, so LabVIEW finds the library by name.
+
+### 12.2 Install with opkg (recommended)
+
+1. Enable **SSH** on the controller (NI MAX ▸ the target ▸ System Settings ▸ Enable Secure
+   Shell Server), and copy the `.ipk` to it, e.g. `scp lvrigcalc_0.2.0_core2-64.ipk admin@<ip>:/tmp/`.
+2. Log in over SSH as `admin` and install:
+
+```
+opkg install /tmp/lvrigcalc_0.2.0_core2-64.ipk
+opkg list-installed | grep lvrigcalc      # check the version
+ls -l /usr/local/lib/liblvrigcalc.so
+```
+
+3. Update: `opkg install` the newer package (or `opkg upgrade` from a feed). Remove:
+   `opkg remove lvrigcalc`.
+4. Many controllers: put the `.ipk` files in a folder, run `opkg-make-index` (or
+   `opkg-utils`) there to create a feed, and add it to the controllers with
+   `opkg` / SystemLink.
+
+If opkg reports an incompatible architecture, the package is for the other controller family
+(x64 vs ARM); check `uname -m` on the controller (`x86_64` or `armv7l`).
+
+### 12.3 Without opkg
+
+- **Copy:** SFTP the release `.so` to `/usr/local/lib/liblvrigcalc.so`, then run `ldconfig`
+  over SSH (or reboot).
+- **RT build specification:** add the `.so` to the project under the RT target; in the
+  **Real-Time Application** build spec put it in **Always Included**, add the destination
+  `/usr/local/lib`, and set the file to that destination in **Source File Settings**.
+  **Run as startup** then deploys it together with `startup.rtexe`.
+- **LabVIEW Package build spec** (LabVIEW 2020 and newer): builds an NI package with the
+  RT application and the `.so`, installed from NI MAX or SystemLink.
+
+### 12.4 Calling it in the RT code
+
+- Put the VIs under the **RT target** in the project. Only code running on the controller
+  can call the `.so`; the host PC cannot.
+- Call Library Function Node library name: `/usr/local/lib/liblvrigcalc.so` (or
+  `liblvrigcalc.*`), calling convention **C**, **Run in any thread**.
+- `LRC_Init` and `LRC_Configure` before the loop (they allocate). In the loop only
+  `LRC_Execute` (and `LRC_SetDiffLock` when needed): it does not allocate, so it suits a
+  **Timed Loop**.
+- Create the output arrays before the loop and keep them in shift registers.
+- No front-panel indicators in the timed loop: send the results to the host with a
+  network stream, network-published shared variable or RT FIFO.
+- Check on the target: `LRC_GetVersion` returns the installed version. LabVIEW error 7 or
+  13 when loading means the file is missing or for the other architecture.
+
+## 13. Timing and RT notes
 
 - One `LRC_Execute` for 16 stations takes microseconds; it fits any loop from 1 ms up.
 - Averaging is per call: with a 10 ms loop, `averaging_samples` = 50 averages 0.5 s.
@@ -385,14 +443,14 @@ pointers or indexes.
 - Pass NaN for a broken sensor instead of 0: 0 is a valid measurement and gives wrong
   efficiency, NaN marks the result invalid.
 
-## 13. Without a DLL: Formula Node
+## 14. Without a DLL: Formula Node
 
 `formula_node/rig_calc.formula.txt` is the same calculation for one station as LabVIEW
 Formula Node code, checked identical to the DLL on 20 000 random cases. It has no
 averaging and no SGB gear detection (do those in LabVIEW). Terminal list and setup:
 `formula_node/README.md`.
 
-## 14. Testing before the rig is ready
+## 15. Testing before the rig is ready
 
 - **Simulator** (`simulator/rig_simulator.html`, opens in a browser): the same code as the
   DLL. Build a condition (gear, speed, torque, efficiency, splits, faults), copy the
@@ -400,7 +458,7 @@ averaging and no SGB gear detection (do those in LabVIEW). Terminal list and set
 - **Python** (`tools/lvrigcalc_dll.py`): loads the real DLL / .so, for scripted checks
   on the target.
 
-## 15. Integration checklist
+## 16. Integration checklist
 
 1. Right file for the target (32 / 64-bit, x64 / ARM), found by LabVIEW (no error 7 / 13).
 2. Every node: C calling convention, any thread, I32 return.

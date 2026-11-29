@@ -34,12 +34,14 @@ jobs:
             python_arch: x64
             file: liblvrigcalc.so
             output: libLVRigCalc_linux_x64.so
+            ipk_arch: x64
           # NI Linux RT ARM controllers (cRIO-906x, sbRIO, myRIO): ARMv7, soft-float ABI.
           - os: ubuntu-22.04
             target: armv7-unknown-linux-gnueabi
             python_arch: x64
             file: liblvrigcalc.so
             output: libLVRigCalc_nilrt_armv7.so
+            ipk_arch: armv7
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -110,6 +112,16 @@ jobs:
           cp docs/LVRigCalc_LabVIEW_Guide.md docs/LVRigCalc_LabVIEW_Guide.html dist/
           cp simulator/rig_simulator.html dist/
           cp -r formula_node dist/formula_node
+          cp packaging/README.md dist/PACKAGES.md
+      - name: Build NI Linux RT package (.ipk)
+        if: matrix.ipk_arch
+        run: |
+          python packaging/build_ipk.py --library target/${{ matrix.target }}/release/${{ matrix.file }} --arch ${{ matrix.ipk_arch }} --out dist
+          # Check the package layout with the Debian tools (same ar / tar.gz format).
+          ipk=$(ls dist/*.ipk)
+          test "$(ar t "$ipk" | tr '\n' ' ')" = "debian-binary control.tar.gz data.tar.gz "
+          dpkg-deb -I "$ipk"
+          dpkg-deb -c "$ipk" | grep -q './usr/local/lib/liblvrigcalc.so'
           cp tools/lvrigcalc_dll.py dist/
           if [ -d target/doc ]; then cp -r target/doc dist/api-reference; fi
       - name: Publish tested binary to GitHub prerelease
@@ -126,3 +138,6 @@ jobs:
           asset="LVRigCalc_${{ matrix.target }}.zip"
           python -c "import shutil; shutil.make_archive('$asset'[:-4], 'zip', 'dist')"
           gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+          for ipk in dist/*.ipk; do
+            if [ -e "$ipk" ]; then gh release upload "$tag" "$ipk" --repo "$GITHUB_REPOSITORY" --clobber; fi
+          done
