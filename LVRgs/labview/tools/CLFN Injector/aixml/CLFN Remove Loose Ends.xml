@@ -1,0 +1,29 @@
+<VI _name="CLFN Remove Loose Ends.vi" description="Calls RemoveLooseEnds on every wire in the list (VI Scripting). After the stub node is deleted\2C each wire that fed a stub input still has a dangling branch; this removes it. Not-a-Refnum entries are skipped.">
+  <Control _name="wires" type="array{ref{LV.Wire}}" description="Wires that fed stub inputs (CLFN Move Wire.vi: wire to clean)." uid="4200" uid_parent="root" value="[]" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4201" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4201.value" />
+  <Structure _name="For Loop" uid="4300" uid_parent="root" count="" maxin="" maxout="">
+    <Tunnel _id="In1" uid="4301" uid_parent="4300" mode="index" inputs="value:4200.value" outputs="value:4301.value" />
+    <ShiftReg uid="4302" uid_parent="4300">
+      <Left uid="4303" uid_parent="4302" inputs="value:4201.value" outputs="value:4303.value" />
+      <Right uid="4304" uid_parent="4302" inputs="value:4320.value" outputs="value:4304.value" />
+    </ShiftReg>
+    <Node _name="Not A Number/Path/Refnum?" uid="4305" uid_parent="4300" inputs="number/path/refnum:4301.value" outputs="NaN/Path/Refnum?:4305.none" />
+    <Structure _name="Case Structure" uid="4310" uid_parent="4300" selectin="4305.none">
+      <Tunnel _id="In1" uid="4311" uid_parent="4310" inputs="value:4303.value" />
+      <Tunnel _id="In2" uid="4312" uid_parent="4310" inputs="value:4301.value" />
+      <CaseFrame selector="True" uid="4330" uid_parent="4310" selectout="">
+        <Tunnel _id="In1" uid="4331" uid_parent="4330" outputs="value:4331.value" />
+        <Tunnel _id="In2" uid="4332" uid_parent="4330" outputs="value:" />
+        <Tunnel _id="Out1" uid="4333" uid_parent="4330" inputs="value:4331.value" />
+      </CaseFrame>
+      <CaseFrame selector="False" uid="4340" uid_parent="4310" selectout="">
+        <Tunnel _id="In1" uid="4341" uid_parent="4340" outputs="value:4341.value" />
+        <Tunnel _id="In2" uid="4342" uid_parent="4340" outputs="value:4342.value" />
+        <Node _name="Invoke Node" uid="4343" uid_parent="4340" target="RemoveLooseEnds" type="{LV.Wire}" inputs="reference:4342.value,error in (no error):4341.value" outputs="reference out:,error out:4343.err" />
+        <Tunnel _id="Out1" uid="4344" uid_parent="4340" inputs="value:4343.err" />
+      </CaseFrame>
+      <Tunnel _id="Out1" uid="4320" uid_parent="4310" outputs="value:4320.value" />
+    </Structure>
+  </Structure>
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4400" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4304.value" />
+</VI>

@@ -1,0 +1,528 @@
+{
+  "application": "LVRgs wrappers, steps 2-3 (Get Version, Error Converter, Get Text)",
+  "root": ".",
+  "panePattern": 4815,
+  "types": {
+    "err": "cluster{bool.status,int32.code,string.source}"
+  },
+  "vis": [
+    {
+      "path": "Private\\CLFN Stubs\\RGS_GetErrorText.vi",
+      "kind": "existing",
+      "builder": "stubs",
+      "purpose": "Stand-in for the Call Library node int32 RGS_GetErrorText(int32 code, char* buffer, uint32 size). Replaced by the injector.",
+      "inputs": [
+        {
+          "name": "code",
+          "type": "int32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "buffer",
+          "type": "string",
+          "conIdx": 10,
+          "connection": "recommended"
+        },
+        {
+          "name": "size",
+          "type": "uint32",
+          "conIdx": 9,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "return type",
+          "type": "int32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "buffer out",
+          "type": "string",
+          "conIdx": 2,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Private\\CLFN Stubs\\RGS_GetFaultText.vi",
+      "kind": "existing",
+      "builder": "stubs",
+      "purpose": "Stand-in for int32 RGS_GetFaultText(int32 code, char* buffer, uint32 size).",
+      "inputs": [
+        {
+          "name": "code",
+          "type": "int32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "buffer",
+          "type": "string",
+          "conIdx": 10,
+          "connection": "recommended"
+        },
+        {
+          "name": "size",
+          "type": "uint32",
+          "conIdx": 9,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "return type",
+          "type": "int32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "buffer out",
+          "type": "string",
+          "conIdx": 2,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Private\\CLFN Stubs\\RGS_GetLocationText.vi",
+      "kind": "existing",
+      "builder": "stubs",
+      "purpose": "Stand-in for int32 RGS_GetLocationText(uint32 id, char* buffer, uint32 size).",
+      "inputs": [
+        {
+          "name": "id",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "buffer",
+          "type": "string",
+          "conIdx": 10,
+          "connection": "recommended"
+        },
+        {
+          "name": "size",
+          "type": "uint32",
+          "conIdx": 9,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "return type",
+          "type": "int32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "buffer out",
+          "type": "string",
+          "conIdx": 2,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Private\\CLFN Stubs\\RGS_GetInterlockText.vi",
+      "kind": "existing",
+      "builder": "stubs",
+      "purpose": "Stand-in for int32 RGS_GetInterlockText(uint32 id, char* buffer, uint32 size).",
+      "inputs": [
+        {
+          "name": "id",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "buffer",
+          "type": "string",
+          "conIdx": 10,
+          "connection": "recommended"
+        },
+        {
+          "name": "size",
+          "type": "uint32",
+          "conIdx": 9,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "return type",
+          "type": "int32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "buffer out",
+          "type": "string",
+          "conIdx": 2,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Private\\CLFN Stubs\\RGS_GetEventText.vi",
+      "kind": "existing",
+      "builder": "stubs",
+      "purpose": "Stand-in for int32 RGS_GetEventText(uint32 id, char* buffer, uint32 size).",
+      "inputs": [
+        {
+          "name": "id",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "buffer",
+          "type": "string",
+          "conIdx": 10,
+          "connection": "recommended"
+        },
+        {
+          "name": "size",
+          "type": "uint32",
+          "conIdx": 9,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "return type",
+          "type": "int32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "buffer out",
+          "type": "string",
+          "conIdx": 2,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Private\\CLFN Stubs\\RGS_GetVersion.vi",
+      "kind": "existing",
+      "builder": "stubs",
+      "purpose": "Stand-in for int32 RGS_GetVersion(uint32* major, uint32* minor, uint32* patch).",
+      "inputs": [
+        {
+          "name": "major",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "minor",
+          "type": "uint32",
+          "conIdx": 10,
+          "connection": "recommended"
+        },
+        {
+          "name": "patch",
+          "type": "uint32",
+          "conIdx": 9,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "return type",
+          "type": "int32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "major out",
+          "type": "uint32",
+          "conIdx": 2,
+          "connection": "recommended"
+        },
+        {
+          "name": "minor out",
+          "type": "uint32",
+          "conIdx": 1,
+          "connection": "recommended"
+        },
+        {
+          "name": "patch out",
+          "type": "uint32",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Private\\RGS Error Converter.vi",
+      "builder": "errconv",
+      "purpose": "Converts an RGS DLL return code to a LabVIEW error: 0 = no error; otherwise status TRUE, code 5000 + DLL code, source '<calling VI name>: <RGS_GetErrorText text>'. An incoming error passes through unchanged.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetErrorText.vi"
+      ],
+      "inputs": [
+        {
+          "name": "Return Code",
+          "type": "int32",
+          "conIdx": 11,
+          "connection": "required",
+          "description": "Return code of an RGS DLL function (0 = OK, 4 invalid config, 6 null pointer, 9 not initialized, 10 internal)."
+        },
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Public\\RGS Get Version.vi",
+      "builder": "version",
+      "purpose": "Reads the DLL version (RGS_GetVersion). Works without RGS Init. Proves that the library loads with the right bitness.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetVersion.vi",
+        "Private\\RGS Error Converter.vi"
+      ],
+      "inputs": [
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Major",
+          "type": "uint32",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "Minor",
+          "type": "uint32",
+          "conIdx": 2,
+          "connection": "recommended"
+        },
+        {
+          "name": "Patch",
+          "type": "uint32",
+          "conIdx": 1,
+          "connection": "recommended"
+        },
+        {
+          "name": "Version",
+          "type": "string",
+          "conIdx": 5,
+          "connection": "recommended",
+          "description": "major.minor.patch, e.g. 0.1.0"
+        },
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Public\\Get Text\\RGS Get Location Text.vi",
+      "builder": "text",
+      "purpose": "Text of a location ID (output Location ID of RGS Execute, SPEC.md 11.1). RGS_GetLocationText.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetLocationText.vi",
+        "Private\\RGS Error Converter.vi"
+      ],
+      "inputs": [
+        {
+          "name": "ID",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Text",
+          "type": "string",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Public\\Get Text\\RGS Get Interlock Text.vi",
+      "builder": "text",
+      "purpose": "Text of an interlock ID (SPEC.md 11.2). RGS_GetInterlockText.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetInterlockText.vi",
+        "Private\\RGS Error Converter.vi"
+      ],
+      "inputs": [
+        {
+          "name": "ID",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Text",
+          "type": "string",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Public\\Get Text\\RGS Get Event Text.vi",
+      "builder": "text",
+      "purpose": "Text of an event ID (SPEC.md 11.3). RGS_GetEventText.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetEventText.vi",
+        "Private\\RGS Error Converter.vi"
+      ],
+      "inputs": [
+        {
+          "name": "ID",
+          "type": "uint32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Text",
+          "type": "string",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Public\\Get Text\\RGS Get Fault Text.vi",
+      "builder": "text",
+      "purpose": "Text of a fault code (output Fault Code of RGS Execute, SPEC.md 8). RGS_GetFaultText.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetFaultText.vi",
+        "Private\\RGS Error Converter.vi"
+      ],
+      "inputs": [
+        {
+          "name": "Code",
+          "type": "int32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Text",
+          "type": "string",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    },
+    {
+      "path": "Public\\Get Text\\RGS Get Error Text.vi",
+      "builder": "text",
+      "purpose": "Text of an RGS DLL return code. RGS_GetErrorText.",
+      "calls": [
+        "Private\\CLFN Stubs\\RGS_GetErrorText.vi",
+        "Private\\RGS Error Converter.vi"
+      ],
+      "inputs": [
+        {
+          "name": "Code",
+          "type": "int32",
+          "conIdx": 11,
+          "connection": "required"
+        },
+        {
+          "name": "error in (no error)",
+          "type": "@err",
+          "conIdx": 8,
+          "connection": "recommended"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Text",
+          "type": "string",
+          "conIdx": 3,
+          "connection": "recommended"
+        },
+        {
+          "name": "error out",
+          "type": "@err",
+          "conIdx": 0,
+          "connection": "recommended"
+        }
+      ]
+    }
+  ]
+}

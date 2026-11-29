@@ -1,0 +1,20 @@
+<VI _name="CLFN Check Unmatched Terminal.vi" description="Handles a stub terminal that has no parameter of the same name and direction in the function spec. Unwired: it is only reported (its connection is simply dropped). Wired: error 5003\2C because that wire would be lost.">
+  <Control _name="stub terminal" type="ref{LV.Terminal}" description="The unmatched terminal of the stub subVI node." uid="4200" uid_parent="root" value="" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="name" type="string" description="The terminal's label\2C for the report and the error text." uid="4201" uid_parent="root" value="" conIdx="10" connection="recommended" outputs="value:4201.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4202.value" />
+  <Node _name="Property Node" uid="4210" uid_parent="root" fields="read+Connected Wire" type="{LV.Terminal}" inputs="reference:4200.value,error in (no error):4202.value" outputs="reference out:,error out:4210.err,Connected Wire:4210.wire" />
+  <Node _name="Not A Number/Path/Refnum?" uid="4211" uid_parent="root" inputs="number/path/refnum:4210.wire" outputs="NaN/Path/Refnum?:4211.unwired" />
+  <Constant _name="error text 1" type="string" uid="4220" uid_parent="root" value="CLFN Replace One Node.vi\3A stub terminal '" outputs="value:4220.value" />
+  <Constant _name="error text 2" type="string" uid="4221" uid_parent="root" value="' is wired but the function spec has no parameter of that name and direction" outputs="value:4221.value" />
+  <Node _name="Concatenate Strings" uid="4222" uid_parent="root" inputs="string:4220.value,string:4201.value,string:4221.value" outputs="concatenated string:4222.text" />
+  <Constant _name="terminal error" type="cluster{bool.status,int32.code,string.source}" uid="4223" uid_parent="root" value="[true,5003,]" outputs="value:4223.value" />
+  <Node _name="Bundle By Name" uid="4224" uid_parent="root" fields="source" inputs="source:4222.text,input cluster:4223.value" outputs="output cluster:4224.err" />
+  <Node _name="Or" uid="4225" uid_parent="root" inputs="x:4210.err,y:4211.unwired" outputs="x .or. y?:4225.keep" />
+  <Node _name="Select" uid="4226" uid_parent="root" inputs="t:4210.err,s:4225.keep,f:4224.err" outputs="s? t\3Af:4226.err" />
+  <Constant _name="unwired text" type="string" uid="4230" uid_parent="root" value=" -&gt; not in the spec (unwired\2C left out)" outputs="value:4230.value" />
+  <Constant _name="wired text" type="string" uid="4231" uid_parent="root" value=" -&gt; not in the spec but WIRED (error 5003)" outputs="value:4231.value" />
+  <Node _name="Select" uid="4232" uid_parent="root" inputs="t:4230.value,s:4211.unwired,f:4231.value" outputs="s? t\3Af:4232.text" />
+  <Node _name="Concatenate Strings" uid="4233" uid_parent="root" inputs="string:4201.value,string:4232.text" outputs="concatenated string:4233.line" />
+  <Indicator _name="report line" type="string" uid="4300" uid_parent="root" value="" conIdx="3" connection="recommended" inputs="value:4233.line" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4301" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4226.err" />
+</VI>

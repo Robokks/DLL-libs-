@@ -1,0 +1,110 @@
+<VI _name="CLFN Move Wire.vi" description="Moves the wire on one terminal of the stub subVI node onto the matching terminal of the new Call Library Function node (VI Scripting).\0A\0AStub OUTPUT terminal (Is Source? TRUE): the wire is deleted and every sink it fed (indicators\2C tunnels\2C other nodes) is wired to the CLFN terminal instead.\0AStub INPUT terminal: the wire's source (control\2C constant\2C tunnel or node output) is wired to the CLFN terminal as a new branch; the old branch to the stub is left for the caller to remove with RemoveLooseEnds after the stub is deleted\2C so it is returned as wire to clean.\0AAn unwired stub terminal is left alone.">
+  <Control _name="stub terminal" type="ref{LV.Terminal}" description="A terminal of the stub subVI node." uid="4200" uid_parent="root" value="" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="CLFN terminal" type="ref{LV.Terminal}" description="The terminal of the Call Library Function node with the same parameter and direction." uid="4201" uid_parent="root" value="" conIdx="10" connection="required" outputs="value:4201.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4202.value" />
+  <Node _name="Property Node" uid="4210" uid_parent="root" fields="read+Is Source?,read+Connected Wire" type="{LV.Terminal}" inputs="reference:4200.value,error in (no error):4202.value" outputs="reference out:,error out:4210.err,Is Source?:4210.src,Connected Wire:4210.wire" />
+  <Node _name="Not A Number/Path/Refnum?" uid="4220" uid_parent="root" inputs="number/path/refnum:4210.wire" outputs="NaN/Path/Refnum?:4220.unwired" />
+  <Constant _name="no wire" type="ref{LV.Wire}" uid="4230" uid_parent="root" value="" outputs="value:4230.value" />
+  <Structure _name="Case Structure" uid="4300" uid_parent="root" selectin="4220.unwired">
+    <Tunnel _id="In1" uid="4301" uid_parent="4300" inputs="value:4210.err" />
+    <Tunnel _id="In2" uid="4302" uid_parent="4300" inputs="value:4210.wire" />
+    <Tunnel _id="In3" uid="4303" uid_parent="4300" inputs="value:4210.src" />
+    <Tunnel _id="In4" uid="4304" uid_parent="4300" inputs="value:4201.value" />
+    <Tunnel _id="In5" uid="4305" uid_parent="4300" inputs="value:4230.value" />
+    <CaseFrame selector="True" uid="4310" uid_parent="4300" selectout="">
+      <Tunnel _id="In1" uid="4311" uid_parent="4310" outputs="value:4311.value" />
+      <Tunnel _id="In2" uid="4312" uid_parent="4310" outputs="value:" />
+      <Tunnel _id="In3" uid="4313" uid_parent="4310" outputs="value:" />
+      <Tunnel _id="In4" uid="4314" uid_parent="4310" outputs="value:" />
+      <Tunnel _id="In5" uid="4315" uid_parent="4310" outputs="value:4315.value" />
+      <Tunnel _id="Out1" uid="4316" uid_parent="4310" inputs="value:4311.value" />
+      <Tunnel _id="Out2" uid="4317" uid_parent="4310" inputs="value:4315.value" />
+    </CaseFrame>
+    <CaseFrame selector="False" uid="4320" uid_parent="4300" selectout="">
+      <Tunnel _id="In1" uid="4321" uid_parent="4320" outputs="value:4321.value" />
+      <Tunnel _id="In2" uid="4322" uid_parent="4320" outputs="value:4322.value" />
+      <Tunnel _id="In3" uid="4323" uid_parent="4320" outputs="value:4323.value" />
+      <Tunnel _id="In4" uid="4324" uid_parent="4320" outputs="value:4324.value" />
+      <Tunnel _id="In5" uid="4325" uid_parent="4320" outputs="value:4325.value" />
+      <Node _name="Property Node" uid="4330" uid_parent="4320" fields="read+Terminals[]" type="{LV.Wire}" inputs="reference:4322.value,error in (no error):4321.value" outputs="reference out:,error out:4330.err,Terminals[]:4330.terms" />
+      <Structure _name="For Loop" uid="4340" uid_parent="4320" count="" maxin="" maxout="">
+        <Tunnel _id="In1" uid="4341" uid_parent="4340" mode="index" inputs="value:4330.terms" outputs="value:4341.value" />
+        <Node _name="Property Node" uid="4342" uid_parent="4340" fields="read+Is Source?" type="{LV.Terminal}" inputs="reference:4341.value,error in (no error):4344.value" outputs="reference out:,error out:4342.err,Is Source?:4342.src" />
+        <ShiftReg uid="4343" uid_parent="4340">
+          <Left uid="4344" uid_parent="4343" inputs="value:4330.err" outputs="value:4344.value" />
+          <Right uid="4345" uid_parent="4343" inputs="value:4342.err" outputs="value:4345.value" />
+        </ShiftReg>
+        <Tunnel _id="Out1" uid="4346" uid_parent="4340" mode="index" inputs="value:4342.src" outputs="value:4346.value" />
+      </Structure>
+      <Structure _name="Case Structure" uid="4400" uid_parent="4320" selectin="4323.value">
+        <Tunnel _id="In1" uid="4401" uid_parent="4400" inputs="value:4345.value" />
+        <Tunnel _id="In2" uid="4402" uid_parent="4400" inputs="value:4322.value" />
+        <Tunnel _id="In3" uid="4403" uid_parent="4400" inputs="value:4330.terms" />
+        <Tunnel _id="In4" uid="4404" uid_parent="4400" inputs="value:4346.value" />
+        <Tunnel _id="In5" uid="4405" uid_parent="4400" inputs="value:4324.value" />
+        <Tunnel _id="In6" uid="4406" uid_parent="4400" inputs="value:4325.value" />
+        <CaseFrame selector="True" uid="4410" uid_parent="4400" selectout="">
+          <Tunnel _id="In1" uid="4411" uid_parent="4410" outputs="value:4411.value" />
+          <Tunnel _id="In2" uid="4412" uid_parent="4410" outputs="value:4412.value" />
+          <Tunnel _id="In3" uid="4413" uid_parent="4410" outputs="value:4413.value" />
+          <Tunnel _id="In4" uid="4414" uid_parent="4410" outputs="value:4414.value" />
+          <Tunnel _id="In5" uid="4415" uid_parent="4410" outputs="value:4415.value" />
+          <Tunnel _id="In6" uid="4416" uid_parent="4410" outputs="value:4416.value" />
+          <Node _name="Invoke Node" uid="4420" uid_parent="4410" target="Delete" type="{LV.Wire}" inputs="reference:4412.value,error in (no error):4411.value" outputs="reference out:,error out:4420.err" />
+          <Structure _name="For Loop" uid="4430" uid_parent="4410" count="" maxin="" maxout="">
+            <Tunnel _id="In1" uid="4431" uid_parent="4430" mode="index" inputs="value:4413.value" outputs="value:4431.value" />
+            <Tunnel _id="In2" uid="4432" uid_parent="4430" mode="index" inputs="value:4414.value" outputs="value:4432.value" />
+            <Tunnel _id="In3" uid="4433" uid_parent="4430" inputs="value:4415.value" outputs="value:4433.value" />
+            <ShiftReg uid="4434" uid_parent="4430">
+              <Left uid="4435" uid_parent="4434" inputs="value:4420.err" outputs="value:4435.value" />
+              <Right uid="4436" uid_parent="4434" inputs="value:4450.value" outputs="value:4436.value" />
+            </ShiftReg>
+            <Structure _name="Case Structure" uid="4440" uid_parent="4430" selectin="4432.value">
+              <Tunnel _id="In1" uid="4441" uid_parent="4440" inputs="value:4435.value" />
+              <Tunnel _id="In2" uid="4442" uid_parent="4440" inputs="value:4431.value" />
+              <Tunnel _id="In3" uid="4443" uid_parent="4440" inputs="value:4433.value" />
+              <CaseFrame selector="True" uid="4444" uid_parent="4440" selectout="">
+                <Tunnel _id="In1" uid="4445" uid_parent="4444" outputs="value:4445.value" />
+                <Tunnel _id="In2" uid="4446" uid_parent="4444" outputs="value:" />
+                <Tunnel _id="In3" uid="4447" uid_parent="4444" outputs="value:" />
+                <Tunnel _id="Out1" uid="4448" uid_parent="4444" inputs="value:4445.value" />
+              </CaseFrame>
+              <CaseFrame selector="False" uid="4460" uid_parent="4440" selectout="">
+                <Tunnel _id="In1" uid="4461" uid_parent="4460" outputs="value:4461.value" />
+                <Tunnel _id="In2" uid="4462" uid_parent="4460" outputs="value:4462.value" />
+                <Tunnel _id="In3" uid="4463" uid_parent="4460" outputs="value:4463.value" />
+                <Node _name="Invoke Node" uid="4464" uid_parent="4460" target="Connect Wire" type="{LV.Terminal}" inputs="reference:4462.value,error in (no error):4461.value,Wire Source:4463.value,Auto Wire? (T):,Wiring Specs:,Auto Route? (F):" outputs="reference out:,error out:4464.err" />
+                <Tunnel _id="Out1" uid="4465" uid_parent="4460" inputs="value:4464.err" />
+              </CaseFrame>
+              <Tunnel _id="Out1" uid="4450" uid_parent="4440" outputs="value:4450.value" />
+            </Structure>
+          </Structure>
+          <Tunnel _id="Out1" uid="4417" uid_parent="4410" inputs="value:4436.value" />
+          <Tunnel _id="Out2" uid="4418" uid_parent="4410" inputs="value:4416.value" />
+        </CaseFrame>
+        <CaseFrame selector="False" uid="4470" uid_parent="4400" selectout="">
+          <Tunnel _id="In1" uid="4471" uid_parent="4470" outputs="value:4471.value" />
+          <Tunnel _id="In2" uid="4472" uid_parent="4470" outputs="value:4472.value" />
+          <Tunnel _id="In3" uid="4473" uid_parent="4470" outputs="value:4473.value" />
+          <Tunnel _id="In4" uid="4474" uid_parent="4470" outputs="value:4474.value" />
+          <Tunnel _id="In5" uid="4475" uid_parent="4470" outputs="value:4475.value" />
+          <Tunnel _id="In6" uid="4476" uid_parent="4470" outputs="value:" />
+          <Constant _name="source" type="bool" uid="4477" uid_parent="4470" value="true" outputs="value:4477.value" />
+          <Node _name="Search 1D Array" uid="4478" uid_parent="4470" inputs="1D array:4474.value,element:4477.value,start index (0):" outputs="index of element:4478.idx" />
+          <Node _name="Index Array" uid="4479" uid_parent="4470" inputs="array:4473.value,index:4478.idx" outputs="element:4479.source" />
+          <Node _name="Invoke Node" uid="4480" uid_parent="4470" target="Connect Wire" type="{LV.Terminal}" inputs="reference:4475.value,error in (no error):4471.value,Wire Source:4479.source,Auto Wire? (T):,Wiring Specs:,Auto Route? (F):" outputs="reference out:,error out:4480.err" />
+          <Tunnel _id="Out1" uid="4481" uid_parent="4470" inputs="value:4480.err" />
+          <Tunnel _id="Out2" uid="4482" uid_parent="4470" inputs="value:4472.value" />
+        </CaseFrame>
+        <Tunnel _id="Out1" uid="4407" uid_parent="4400" outputs="value:4407.value" />
+        <Tunnel _id="Out2" uid="4408" uid_parent="4400" outputs="value:4408.value" />
+      </Structure>
+      <Tunnel _id="Out1" uid="4326" uid_parent="4320" inputs="value:4407.value" />
+      <Tunnel _id="Out2" uid="4327" uid_parent="4320" inputs="value:4408.value" />
+    </CaseFrame>
+    <Tunnel _id="Out1" uid="4306" uid_parent="4300" outputs="value:4306.value" />
+    <Tunnel _id="Out2" uid="4307" uid_parent="4300" outputs="value:4307.value" />
+  </Structure>
+  <Indicator _name="wire to clean" type="ref{LV.Wire}" description="For a stub INPUT: the source wire, which keeps a loose branch once the stub is deleted - call RemoveLooseEnds on it then. Not a Refnum otherwise." uid="4500" uid_parent="root" value="" conIdx="3" connection="recommended" inputs="value:4307.value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4501" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4306.value" />
+</VI>

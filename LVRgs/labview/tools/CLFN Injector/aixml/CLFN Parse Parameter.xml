@@ -1,0 +1,100 @@
+<VI _name="CLFN Parse Parameter.vi" description="Converts one parameter of a CLFN function spec (name, type token, minimum size) into one element of the {LV.CallLibrary} ParamInfo array.\0A\0AType tokens: I8 I16 I32 I64 U8 U16 U32 U64 SGL DBL = numeric by value; a trailing * = Pointer to Value (U32*); a trailing [] = 1D array passed as Array Data Pointer (DBL[]), [][] = 2D; CStr = string passed as C String Pointer; void = no value (return value only). minimum size is copied into Minimum Size (e.g. 512).\0A\0Avalid is FALSE when the token is not one of the above; parameter info then holds what could be read.">
+  <Control _name="parameter" type="cluster{string.name,string.type,string.minimum size}" description="One spec parameter: name (the stub terminal label), type token, minimum size (optional, strings and arrays)." uid="4200" uid_parent="root" value="[,,]" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Constant _name="parameter defaults" type="array{cluster{string.Parameter Name,int32.Num Dimensions,uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}.Parameter Type,uint16{I8,I16,I32,I64,U8,U16,U32,U64,SGL,DBL,PTR INT,PTR UINT}.Numeric Type,uint16{By Value,Pointer To Value}.Param Passing,uint16{Array Data Pointer,Array Handle,Array Handle Pointer}.Array Passing,uint16{C String Pointer,Pascal String Pointer,String Handle,String Handle Pointer}.String Passing,uint16{By Value,Pointer To Value}.Adapt Format,uint16{ActiveX Variant Pointer,IDispatch* Pointer,IUnknown* Pointer}.ActiveX Types,bool.Const (unused),string.Minimum Size}.Parameter Info}" uid="4271" uid_parent="root" value="[[,0,0,2,0,0,0,0,0,false,]]" outputs="value:4271.value" />
+  <Node _name="Index Array" uid="4274" uid_parent="root" inputs="array:4271.value,index:" outputs="element:4274.element" />
+  <Constant _name="star pattern" type="string" uid="4272" uid_parent="root" value="\5C*$" outputs="value:4272.value" />
+  <Constant _name="bracket pattern" type="string" uid="4273" uid_parent="root" value="\5C[" outputs="value:4273.value" />
+  <Constant _name="numeric type names" type="array{string}" uid="4270" uid_parent="root" value="[I8,I16,I32,I64,U8,U16,U32,U64,SGL,DBL]" outputs="value:4270.value" />
+  <Node _name="Unbundle By Name" uid="4310" uid_parent="root" fields="name,type,minimum size" inputs="input cluster:4200.value" outputs="name:4310.name,type:4310.type,minimum size:4310.minsize" />
+  <Node _name="Match Pattern" uid="4320" uid_parent="root" inputs="string:4310.type,regular expression:4272.value,offset (0):" outputs="before substring:4320.before,match substring:4320.match,after substring:,offset past match:" />
+  <Node _name="Match Pattern" uid="4330" uid_parent="root" inputs="string:4320.before,regular expression:4273.value,offset (0):" outputs="before substring:4330.base,match substring:4330.match,after substring:4330.after,offset past match:" />
+  <Node _name="Concatenate Strings" uid="4340" uid_parent="root" inputs="string:4330.match,string:4330.after,string:4320.match" outputs="concatenated string:4340.suffix" />
+  <Node _name="Bundle By Name" uid="4350" uid_parent="root" fields="Parameter Name,Minimum Size" inputs="Parameter Name:4310.name,Minimum Size:4310.minsize,input cluster:4274.element" outputs="output cluster:4350.named" />
+  <Structure _name="Case Structure" uid="4400" uid_parent="root" selectin="4330.base">
+    <Tunnel _id="In1" uid="4401" uid_parent="4400" inputs="value:4350.named" />
+    <Tunnel _id="In2" uid="4402" uid_parent="4400" inputs="value:4340.suffix" />
+    <Tunnel _id="In3" uid="4403" uid_parent="4400" inputs="value:4270.value" />
+    <CaseFrame selector="&quot;CStr&quot;" uid="4410" uid_parent="4400" selectout="">
+      <Tunnel _id="In1" uid="4411" uid_parent="4410" outputs="value:4411.value" />
+      <Tunnel _id="In2" uid="4412" uid_parent="4410" outputs="value:4412.value" />
+      <Tunnel _id="In3" uid="4413" uid_parent="4410" outputs="value:" />
+      <Constant _name="String" type="uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}" uid="4414" uid_parent="4410" value="2" outputs="value:4414.value" />
+      <Constant _name="C String Pointer" type="uint16{C String Pointer,Pascal String Pointer,String Handle,String Handle Pointer}" uid="4415" uid_parent="4410" value="0" outputs="value:4415.value" />
+      <Node _name="Bundle By Name" uid="4416" uid_parent="4410" fields="Parameter Type,String Passing" inputs="Parameter Type:4414.value,String Passing:4415.value,input cluster:4411.value" outputs="output cluster:4416.c" />
+      <Node _name="Empty String/Path?" uid="4417" uid_parent="4410" inputs="string/path:4412.value" outputs="empty?:4417.ok" />
+      <Tunnel _id="Out1" uid="4418" uid_parent="4410" inputs="value:4416.c" />
+      <Tunnel _id="Out2" uid="4419" uid_parent="4410" inputs="value:4417.ok" />
+    </CaseFrame>
+    <CaseFrame selector="&quot;void&quot;" uid="4420" uid_parent="4400" selectout="">
+      <Tunnel _id="In1" uid="4421" uid_parent="4420" outputs="value:4421.value" />
+      <Tunnel _id="In2" uid="4422" uid_parent="4420" outputs="value:4422.value" />
+      <Tunnel _id="In3" uid="4423" uid_parent="4420" outputs="value:" />
+      <Constant _name="Void" type="uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}" uid="4424" uid_parent="4420" value="9" outputs="value:4424.value" />
+      <Node _name="Bundle By Name" uid="4426" uid_parent="4420" fields="Parameter Type" inputs="Parameter Type:4424.value,input cluster:4421.value" outputs="output cluster:4426.c" />
+      <Node _name="Empty String/Path?" uid="4427" uid_parent="4420" inputs="string/path:4422.value" outputs="empty?:4427.ok" />
+      <Tunnel _id="Out1" uid="4428" uid_parent="4420" inputs="value:4426.c" />
+      <Tunnel _id="Out2" uid="4429" uid_parent="4420" inputs="value:4427.ok" />
+    </CaseFrame>
+    <CaseFrame selector="Default" uid="4430" uid_parent="4400" selectout="4430.base">
+      <Tunnel _id="In1" uid="4431" uid_parent="4430" outputs="value:4431.value" />
+      <Tunnel _id="In2" uid="4432" uid_parent="4430" outputs="value:4432.value" />
+      <Tunnel _id="In3" uid="4433" uid_parent="4430" outputs="value:4433.value" />
+      <Node _name="Search 1D Array" uid="4434" uid_parent="4430" inputs="1D array:4433.value,element:4430.base,start index (0):" outputs="index of element:4434.idx" />
+      <Node _name="Greater Or Equal To 0?" uid="4435" uid_parent="4430" inputs="x:4434.idx" outputs="x &gt;= 0?:4435.known" />
+      <Node _name="To Unsigned Word Integer" uid="4436" uid_parent="4430" inputs="number:4434.idx" outputs="unsigned 16bit integer:4436.u16" />
+      <Constant _name="numeric type" type="uint16{I8,I16,I32,I64,U8,U16,U32,U64,SGL,DBL,PTR INT,PTR UINT}" uid="4437" uid_parent="4430" value="2" outputs="value:4437.value" />
+      <Node _name="Type Cast" uid="4438" uid_parent="4430" inputs="x:4436.u16,type:4437.value" outputs="*(type *) &amp;x:4438.numtype" />
+      <Node _name="Bundle By Name" uid="4439" uid_parent="4430" fields="Numeric Type" inputs="Numeric Type:4438.numtype,input cluster:4431.value" outputs="output cluster:4439.c" />
+      <Structure _name="Case Structure" uid="4500" uid_parent="4430" selectin="4432.value">
+        <Tunnel _id="In1" uid="4501" uid_parent="4500" inputs="value:4439.c" />
+        <CaseFrame selector="&quot;*&quot;" uid="4510" uid_parent="4500" selectout="">
+          <Tunnel _id="In1" uid="4511" uid_parent="4510" outputs="value:4511.value" />
+          <Constant _name="Numeric" type="uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}" uid="4512" uid_parent="4510" value="0" outputs="value:4512.value" />
+          <Constant _name="Pointer To Value" type="uint16{By Value,Pointer To Value}" uid="4513" uid_parent="4510" value="1" outputs="value:4513.value" />
+          <Node _name="Bundle By Name" uid="4514" uid_parent="4510" fields="Parameter Type,Param Passing" inputs="Parameter Type:4512.value,Param Passing:4513.value,input cluster:4511.value" outputs="output cluster:4514.c" />
+          <Constant _name="ok" type="bool" uid="4515" uid_parent="4510" value="true" outputs="value:4515.value" />
+          <Tunnel _id="Out1" uid="4516" uid_parent="4510" inputs="value:4514.c" />
+          <Tunnel _id="Out2" uid="4517" uid_parent="4510" inputs="value:4515.value" />
+        </CaseFrame>
+        <CaseFrame selector="&quot;[]&quot;" uid="4520" uid_parent="4500" selectout="">
+          <Tunnel _id="In1" uid="4521" uid_parent="4520" outputs="value:4521.value" />
+          <Constant _name="Array" type="uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}" uid="4522" uid_parent="4520" value="1" outputs="value:4522.value" />
+          <Constant _name="dimensions" type="int32" uid="4523" uid_parent="4520" value="1" outputs="value:4523.value" />
+          <Constant _name="Array Data Pointer" type="uint16{Array Data Pointer,Array Handle,Array Handle Pointer}" uid="4524" uid_parent="4520" value="0" outputs="value:4524.value" />
+          <Node _name="Bundle By Name" uid="4525" uid_parent="4520" fields="Parameter Type,Num Dimensions,Array Passing" inputs="Parameter Type:4522.value,Num Dimensions:4523.value,Array Passing:4524.value,input cluster:4521.value" outputs="output cluster:4525.c" />
+          <Constant _name="ok" type="bool" uid="4526" uid_parent="4520" value="true" outputs="value:4526.value" />
+          <Tunnel _id="Out1" uid="4527" uid_parent="4520" inputs="value:4525.c" />
+          <Tunnel _id="Out2" uid="4528" uid_parent="4520" inputs="value:4526.value" />
+        </CaseFrame>
+        <CaseFrame selector="&quot;[][]&quot;" uid="4530" uid_parent="4500" selectout="">
+          <Tunnel _id="In1" uid="4531" uid_parent="4530" outputs="value:4531.value" />
+          <Constant _name="Array" type="uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}" uid="4532" uid_parent="4530" value="1" outputs="value:4532.value" />
+          <Constant _name="dimensions" type="int32" uid="4533" uid_parent="4530" value="2" outputs="value:4533.value" />
+          <Constant _name="Array Data Pointer" type="uint16{Array Data Pointer,Array Handle,Array Handle Pointer}" uid="4534" uid_parent="4530" value="0" outputs="value:4534.value" />
+          <Node _name="Bundle By Name" uid="4535" uid_parent="4530" fields="Parameter Type,Num Dimensions,Array Passing" inputs="Parameter Type:4532.value,Num Dimensions:4533.value,Array Passing:4534.value,input cluster:4531.value" outputs="output cluster:4535.c" />
+          <Constant _name="ok" type="bool" uid="4536" uid_parent="4530" value="true" outputs="value:4536.value" />
+          <Tunnel _id="Out1" uid="4537" uid_parent="4530" inputs="value:4535.c" />
+          <Tunnel _id="Out2" uid="4538" uid_parent="4530" inputs="value:4536.value" />
+        </CaseFrame>
+        <CaseFrame selector="Default" uid="4540" uid_parent="4500" selectout="4540.suffix">
+          <Tunnel _id="In1" uid="4541" uid_parent="4540" outputs="value:4541.value" />
+          <Constant _name="Numeric" type="uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}" uid="4542" uid_parent="4540" value="0" outputs="value:4542.value" />
+          <Constant _name="By Value" type="uint16{By Value,Pointer To Value}" uid="4543" uid_parent="4540" value="0" outputs="value:4543.value" />
+          <Node _name="Bundle By Name" uid="4544" uid_parent="4540" fields="Parameter Type,Param Passing" inputs="Parameter Type:4542.value,Param Passing:4543.value,input cluster:4541.value" outputs="output cluster:4544.c" />
+          <Node _name="Empty String/Path?" uid="4545" uid_parent="4540" inputs="string/path:4540.suffix" outputs="empty?:4545.ok" />
+          <Tunnel _id="Out1" uid="4546" uid_parent="4540" inputs="value:4544.c" />
+          <Tunnel _id="Out2" uid="4547" uid_parent="4540" inputs="value:4545.ok" />
+        </CaseFrame>
+        <Tunnel _id="Out1" uid="4502" uid_parent="4500" outputs="value:4502.value" />
+        <Tunnel _id="Out2" uid="4503" uid_parent="4500" outputs="value:4503.value" />
+      </Structure>
+      <Node _name="And" uid="4440" uid_parent="4430" inputs="x:4435.known,y:4503.value" outputs="x .and. y?:4440.ok" />
+      <Tunnel _id="Out1" uid="4441" uid_parent="4430" inputs="value:4502.value" />
+      <Tunnel _id="Out2" uid="4442" uid_parent="4430" inputs="value:4440.ok" />
+    </CaseFrame>
+    <Tunnel _id="Out1" uid="4404" uid_parent="4400" outputs="value:4404.value" />
+    <Tunnel _id="Out2" uid="4405" uid_parent="4400" outputs="value:4405.value" />
+  </Structure>
+  <Indicator _name="parameter info" type="cluster{string.Parameter Name,int32.Num Dimensions,uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}.Parameter Type,uint16{I8,I16,I32,I64,U8,U16,U32,U64,SGL,DBL,PTR INT,PTR UINT}.Numeric Type,uint16{By Value,Pointer To Value}.Param Passing,uint16{Array Data Pointer,Array Handle,Array Handle Pointer}.Array Passing,uint16{C String Pointer,Pascal String Pointer,String Handle,String Handle Pointer}.String Passing,uint16{By Value,Pointer To Value}.Adapt Format,uint16{ActiveX Variant Pointer,IDispatch* Pointer,IUnknown* Pointer}.ActiveX Types,bool.Const (unused),string.Minimum Size}.Parameter Info" description="One ParamInfo element: Parameter Name, Num Dimensions, Parameter Type, Numeric Type, Param Passing, Array Passing, String Passing, Minimum Size set from the spec; the rest default." uid="4700" uid_parent="root" value="[,0,0,2,0,0,0,0,0,false,]" conIdx="3" connection="recommended" inputs="value:4404.value" />
+  <Indicator _name="valid" type="bool" description="TRUE when the type token was understood." uid="4701" uid_parent="root" value="false" conIdx="2" connection="recommended" inputs="value:4405.value" />
+</VI>

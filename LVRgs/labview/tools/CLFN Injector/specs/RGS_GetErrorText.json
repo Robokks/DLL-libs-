@@ -1,0 +1,28 @@
+{
+  "library": "lvrgs.*",
+  "function": "RGS_GetErrorText",
+  "calling convention": "C",
+  "any thread": true,
+  "parameters": [
+    {
+      "name": "return type",
+      "type": "I32",
+      "minimum size": ""
+    },
+    {
+      "name": "code",
+      "type": "I32",
+      "minimum size": ""
+    },
+    {
+      "name": "buffer",
+      "type": "CStr",
+      "minimum size": "512"
+    },
+    {
+      "name": "size",
+      "type": "U32",
+      "minimum size": ""
+    }
+  ]
+}

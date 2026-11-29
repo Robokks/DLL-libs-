@@ -1,0 +1,8 @@
+# Test copy of the release DLL (LVRgs_x64.dll / _x86.dll renamed); never committed
+lvrgs.dll
+lvrgs.so
+
+# LabVIEW per-user state
+*.aliases
+*.lvlps
+.*.UserState/

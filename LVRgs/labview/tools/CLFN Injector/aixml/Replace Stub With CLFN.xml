@@ -1,0 +1,51 @@
+<VI _name="Replace Stub With CLFN.vi" description="CLFN Injector - replaces every call of a placeholder (stub) subVI on a VI's block diagram with a fully configured Call Library Function node\2C keeps every wire and saves the VI.\0A\0AWhy: AIXML cannot create or configure a Call Library Function node\2C so wrapper VIs are generated with typed stub subVIs where the node belongs; this VI swaps each stub for the real node by VI Scripting.\0A\0AInputs: target VI (path)\2C stub VI name (e.g. RGS_GetVersion.vi)\2C function spec (JSON; format in CLFN Spec From JSON.vi and README.md)\2C save target? (default TRUE).\0AStub convention: stub input labels = parameter names; stub output 'X out' = output of parameter X; stub output 'return type' = return value.\0A\0AErrors: 5001 invalid spec\2C 5002 no call of the stub in the target\2C 5003 a wired stub terminal without a matching parameter. On error the target is NOT saved; close it without saving.">
+  <Control _name="target VI" type="path" description="The VI whose block diagram calls the stub. It is edited and saved in place." uid="4200" uid_parent="root" value="" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="stub VI name" type="string" description="File name of the stub subVI\2C e.g. RGS_GetVersion.vi (matched case-insensitively)." uid="4201" uid_parent="root" value="" conIdx="10" connection="required" outputs="value:4201.value" />
+  <Control _name="function spec (JSON)" type="string" description="The Call Library Function node specification as JSON; see README.md." uid="4202" uid_parent="root" value="" conIdx="9" connection="required" outputs="value:4202.value" />
+  <Control _name="save target? (T)" type="bool" description="TRUE: save the target VI after a successful replacement." uid="4203" uid_parent="root" value="true" conIdx="7" connection="recommended" outputs="value:4203.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4204" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4204.value" />
+  <Call uid="4210" uid_parent="root" target="CLFN Spec From JSON.vi" inputs="function spec (JSON):4202.value,error in (no error):4204.value" outputs="library path:4210.lib,function name:4210.fn,parameter info:4210.pi,calling convention:4210.cc,any thread:4210.at,error out:4210.err" />
+  <Constant _name="CLFN settings" type="cluster{path.library path,string.function name,uint32.calling convention,bool.any thread,array{cluster{string.Parameter Name,int32.Num Dimensions,uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}.Parameter Type,uint16{I8,I16,I32,I64,U8,U16,U32,U64,SGL,DBL,PTR INT,PTR UINT}.Numeric Type,uint16{By Value,Pointer To Value}.Param Passing,uint16{Array Data Pointer,Array Handle,Array Handle Pointer}.Array Passing,uint16{C String Pointer,Pascal String Pointer,String Handle,String Handle Pointer}.String Passing,uint16{By Value,Pointer To Value}.Adapt Format,uint16{ActiveX Variant Pointer,IDispatch* Pointer,IUnknown* Pointer}.ActiveX Types,bool.Const (unused),string.Minimum Size}.Parameter Info}.parameter info}" uid="4220" uid_parent="root" value="[,,0,true,[]]" outputs="value:4220.value" />
+  <Node _name="Bundle By Name" uid="4221" uid_parent="root" fields="library path,function name,calling convention,any thread,parameter info" inputs="library path:4210.lib,function name:4210.fn,calling convention:4210.cc,any thread:4210.at,parameter info:4210.pi,input cluster:4220.value" outputs="output cluster:4221.settings" />
+  <Node _name="Open VI Reference" uid="4230" uid_parent="root" inputs="application reference (local):,vi path:4200.value,options:,error in (no error):4210.err,type specifier VI Refnum (for type only):,password (&quot;&quot;):" outputs="vi reference:4230.vi,error out:4230.err" />
+  <Call uid="4240" uid_parent="root" target="CLFN Find Stub Calls.vi" inputs="VI reference:4230.vi,stub VI name:4201.value,error in (no error):4230.err" outputs="VI reference out:4240.vi,stub calls:4240.calls,error out:4240.err" />
+  <Node _name="Array Size" uid="4250" uid_parent="root" inputs="array:4240.calls" outputs="size(s):4250.count" />
+  <Node _name="Not Equal To 0?" uid="4251" uid_parent="root" inputs="x:4250.count" outputs="x != 0?:4251.found" />
+  <Node _name="Or" uid="4252" uid_parent="root" inputs="x:4240.err,y:4251.found" outputs="x .or. y?:4252.keep" />
+  <Constant _name="no call text" type="string" uid="4253" uid_parent="root" value="Replace Stub With CLFN.vi\3A the target VI has no call of " outputs="value:4253.value" />
+  <Node _name="Concatenate Strings" uid="4254" uid_parent="root" inputs="string:4253.value,string:4201.value" outputs="concatenated string:4254.text" />
+  <Constant _name="no call error" type="cluster{bool.status,int32.code,string.source}" uid="4255" uid_parent="root" value="[true,5002,]" outputs="value:4255.value" />
+  <Node _name="Bundle By Name" uid="4256" uid_parent="root" fields="source" inputs="source:4254.text,input cluster:4255.value" outputs="output cluster:4256.err" />
+  <Node _name="Select" uid="4257" uid_parent="root" inputs="t:4240.err,s:4252.keep,f:4256.err" outputs="s? t\3Af:4257.err" />
+  <Structure _name="For Loop" uid="4300" uid_parent="root" count="" maxin="" maxout="">
+    <Tunnel _id="In1" uid="4301" uid_parent="4300" mode="index" inputs="value:4240.calls" outputs="value:4301.value" />
+    <Tunnel _id="In2" uid="4302" uid_parent="4300" inputs="value:4221.settings" outputs="value:4302.value" />
+    <ShiftReg uid="4310" uid_parent="4300">
+      <Left uid="4311" uid_parent="4310" inputs="value:4257.err" outputs="value:4311.value" />
+      <Right uid="4312" uid_parent="4310" inputs="value:4330.err" outputs="value:4312.value" />
+    </ShiftReg>
+    <Call uid="4320" uid_parent="4300" target="CLFN Replace One Node.vi" inputs="stub node:4301.value,CLFN settings:4302.value,error in (no error):4311.value" outputs="CLFN node:4320.clfn,report:4320.report,error out:4320.err" />
+    <Node _name="Close Reference" uid="4330" uid_parent="4300" inputs="reference:4320.clfn,error in (no error):4320.err" outputs="error out:4330.err" />
+    <Tunnel _id="Out1" uid="4303" uid_parent="4300" mode="concat" inputs="value:4320.report" outputs="value:4303.value" />
+  </Structure>
+  <Structure _name="Case Structure" uid="4400" uid_parent="root" selectin="4203.value">
+    <Tunnel _id="In1" uid="4401" uid_parent="4400" inputs="value:4312.value" />
+    <Tunnel _id="In2" uid="4402" uid_parent="4400" inputs="value:4240.vi" />
+    <CaseFrame selector="True" uid="4410" uid_parent="4400" selectout="">
+      <Tunnel _id="In1" uid="4411" uid_parent="4410" outputs="value:4411.value" />
+      <Tunnel _id="In2" uid="4412" uid_parent="4410" outputs="value:4412.value" />
+      <Node _name="Invoke Node" uid="4413" uid_parent="4410" target="Save.Instrument" type="{LV.VI}" inputs="reference:4412.value,error in (no error):4411.value,Path to saved file:,Save a Copy:,Without Diagram:" outputs="reference out:,error out:4413.err" />
+      <Tunnel _id="Out1" uid="4414" uid_parent="4410" inputs="value:4413.err" />
+    </CaseFrame>
+    <CaseFrame selector="False" uid="4420" uid_parent="4400" selectout="">
+      <Tunnel _id="In1" uid="4421" uid_parent="4420" outputs="value:4421.value" />
+      <Tunnel _id="In2" uid="4422" uid_parent="4420" outputs="value:" />
+      <Tunnel _id="Out1" uid="4423" uid_parent="4420" inputs="value:4421.value" />
+    </CaseFrame>
+    <Tunnel _id="Out1" uid="4403" uid_parent="4400" outputs="value:4403.value" />
+  </Structure>
+  <Node _name="Close Reference" uid="4500" uid_parent="root" inputs="reference:4240.vi,error in (no error):4403.value" outputs="error out:4500.err" />
+  <Indicator _name="calls replaced" type="int32" description="How many calls of the stub were found (and replaced when error out is clean)." uid="4600" uid_parent="root" value="0" conIdx="3" connection="recommended" inputs="value:4250.count" />
+  <Indicator _name="report" type="array{string}" description="One line per stub terminal of every replaced call." uid="4601" uid_parent="root" value="[]" conIdx="2" connection="recommended" inputs="value:4303.value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4602" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4500.err" />
+</VI>

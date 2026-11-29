@@ -1,0 +1,114 @@
+<VI _name="CLFN Replace One Node.vi" description="Replaces ONE stub subVI node with a configured Call Library Function node (VI Scripting) and keeps every wire.\0A\0A1. CLFN Create Node.vi puts the configured node in the stub's own diagram at the stub's position.\0A2. Every named stub terminal is matched to the CLFN terminal with the same key (CLFN Terminal Key.vi): input X = input of parameter X\2C output 'X out' = output of parameter X\2C output 'return type' = return value. CLFN Move Wire.vi moves its wire. Unassigned connector-pane slots (no name) are skipped.\0A3. The stub is deleted and CLFN Remove Loose Ends.vi removes the wire branches it leaves.\0A\0AError 5003 (CLFN Check Unmatched Terminal.vi): a WIRED stub terminal has no parameter of that name and direction in the spec (an unwired one is only reported). The target VI is not saved here.">
+  <Control _name="stub node" type="ref{LV.SubVI}" description="The stub subVI call to replace." uid="4200" uid_parent="root" value="" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="CLFN settings" type="cluster{path.library path,string.function name,uint32.calling convention,bool.any thread,array{cluster{string.Parameter Name,int32.Num Dimensions,uint16{Numeric,Array,String,Waveform,Digital Waveform,Digital Table,ActiveX,Any,Instance Data Pointer,Void}.Parameter Type,uint16{I8,I16,I32,I64,U8,U16,U32,U64,SGL,DBL,PTR INT,PTR UINT}.Numeric Type,uint16{By Value,Pointer To Value}.Param Passing,uint16{Array Data Pointer,Array Handle,Array Handle Pointer}.Array Passing,uint16{C String Pointer,Pascal String Pointer,String Handle,String Handle Pointer}.String Passing,uint16{By Value,Pointer To Value}.Adapt Format,uint16{ActiveX Variant Pointer,IDispatch* Pointer,IUnknown* Pointer}.ActiveX Types,bool.Const (unused),string.Minimum Size}.Parameter Info}.parameter info}" description="Library path\2C function name\2C calling convention\2C any thread and parameter info\2C as CLFN Spec From JSON.vi produces them." uid="4201" uid_parent="root" value="[,,0,true,[]]" conIdx="10" connection="required" outputs="value:4201.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4202.value" />
+  <Call uid="4210" uid_parent="root" target="CLFN Create Node.vi" inputs="stub node:4200.value,CLFN settings:4201.value,error in (no error):4202.value" outputs="CLFN node:4210.clfn,CLFN terminals:4210.terms,CLFN keys:4210.keys,error out:4210.err" />
+  <Node _name="Property Node" uid="4220" uid_parent="root" fields="read+Terminals[]" type="{LV.SubVI}" inputs="reference:4200.value,error in (no error):4210.err" outputs="reference out:,error out:4220.err,Terminals[]:4220.terms" />
+  <Constant _name="no wire" type="ref{LV.Wire}" uid="4230" uid_parent="root" value="" outputs="value:4230.value" />
+  <Constant _name="no lines" type="array{string}" uid="4231" uid_parent="root" value="[]" outputs="value:4231.value" />
+  <Structure _name="For Loop" uid="4300" uid_parent="root" count="" maxin="" maxout="">
+    <Tunnel _id="In1" uid="4301" uid_parent="4300" mode="index" inputs="value:4220.terms" outputs="value:4301.value" />
+    <Tunnel _id="In2" uid="4302" uid_parent="4300" inputs="value:4210.keys" outputs="value:4302.value" />
+    <Tunnel _id="In3" uid="4303" uid_parent="4300" inputs="value:4210.terms" outputs="value:4303.value" />
+    <Tunnel _id="In4" uid="4304" uid_parent="4300" inputs="value:4230.value" outputs="value:4304.value" />
+    <Tunnel _id="In5" uid="4305" uid_parent="4300" inputs="value:4231.value" outputs="value:4305.value" />
+    <ShiftReg uid="4310" uid_parent="4300">
+      <Left uid="4311" uid_parent="4310" inputs="value:4220.err" outputs="value:4311.value" />
+      <Right uid="4312" uid_parent="4310" inputs="value:4400.value" outputs="value:4312.value" />
+    </ShiftReg>
+    <Call uid="4320" uid_parent="4300" target="CLFN Terminal Key.vi" inputs="terminal:4301.value,error in (no error):4311.value" outputs="key:4320.key,name:4320.name,is output:,error out:4320.err" />
+    <Node _name="Empty String/Path?" uid="4321" uid_parent="4300" inputs="string/path:4320.name" outputs="empty?:4321.unnamed" />
+    <Structure _name="Case Structure" uid="4330" uid_parent="4300" selectin="4321.unnamed">
+      <Tunnel _id="In1" uid="4331" uid_parent="4330" inputs="value:4320.err" />
+      <Tunnel _id="In2" uid="4332" uid_parent="4330" inputs="value:4301.value" />
+      <Tunnel _id="In3" uid="4333" uid_parent="4330" inputs="value:4320.key" />
+      <Tunnel _id="In4" uid="4334" uid_parent="4330" inputs="value:4320.name" />
+      <Tunnel _id="In5" uid="4335" uid_parent="4330" inputs="value:4302.value" />
+      <Tunnel _id="In6" uid="4336" uid_parent="4330" inputs="value:4303.value" />
+      <Tunnel _id="In7" uid="4337" uid_parent="4330" inputs="value:4304.value" />
+      <Tunnel _id="In8" uid="4338" uid_parent="4330" inputs="value:4305.value" />
+      <CaseFrame selector="True" uid="4340" uid_parent="4330" selectout="">
+        <Tunnel _id="In1" uid="4341" uid_parent="4340" outputs="value:4341.value" />
+        <Tunnel _id="In2" uid="4342" uid_parent="4340" outputs="value:" />
+        <Tunnel _id="In3" uid="4343" uid_parent="4340" outputs="value:" />
+        <Tunnel _id="In4" uid="4344" uid_parent="4340" outputs="value:" />
+        <Tunnel _id="In5" uid="4345" uid_parent="4340" outputs="value:" />
+        <Tunnel _id="In6" uid="4346" uid_parent="4340" outputs="value:" />
+        <Tunnel _id="In7" uid="4347" uid_parent="4340" outputs="value:4347.value" />
+        <Tunnel _id="In8" uid="4348" uid_parent="4340" outputs="value:4348.value" />
+        <Tunnel _id="Out1" uid="4350" uid_parent="4340" inputs="value:4341.value" />
+        <Tunnel _id="Out2" uid="4351" uid_parent="4340" inputs="value:4347.value" />
+        <Tunnel _id="Out3" uid="4352" uid_parent="4340" inputs="value:4348.value" />
+      </CaseFrame>
+      <CaseFrame selector="False" uid="4360" uid_parent="4330" selectout="">
+        <Tunnel _id="In1" uid="4361" uid_parent="4360" outputs="value:4361.value" />
+        <Tunnel _id="In2" uid="4362" uid_parent="4360" outputs="value:4362.value" />
+        <Tunnel _id="In3" uid="4363" uid_parent="4360" outputs="value:4363.value" />
+        <Tunnel _id="In4" uid="4364" uid_parent="4360" outputs="value:4364.value" />
+        <Tunnel _id="In5" uid="4365" uid_parent="4360" outputs="value:4365.value" />
+        <Tunnel _id="In6" uid="4366" uid_parent="4360" outputs="value:4366.value" />
+        <Tunnel _id="In7" uid="4367" uid_parent="4360" outputs="value:4367.value" />
+        <Tunnel _id="In8" uid="4368" uid_parent="4360" outputs="value:" />
+        <Node _name="Search 1D Array" uid="4370" uid_parent="4360" inputs="1D array:4365.value,element:4363.value,start index (0):" outputs="index of element:4370.idx" />
+        <Node _name="Greater Or Equal To 0?" uid="4371" uid_parent="4360" inputs="x:4370.idx" outputs="x &gt;= 0?:4371.found" />
+        <Structure _name="Case Structure" uid="4500" uid_parent="4360" selectin="4371.found">
+          <Tunnel _id="In1" uid="4501" uid_parent="4500" inputs="value:4361.value" />
+          <Tunnel _id="In2" uid="4502" uid_parent="4500" inputs="value:4362.value" />
+          <Tunnel _id="In3" uid="4503" uid_parent="4500" inputs="value:4366.value" />
+          <Tunnel _id="In4" uid="4504" uid_parent="4500" inputs="value:4370.idx" />
+          <Tunnel _id="In5" uid="4505" uid_parent="4500" inputs="value:4364.value" />
+          <Tunnel _id="In6" uid="4506" uid_parent="4500" inputs="value:4363.value" />
+          <Tunnel _id="In7" uid="4507" uid_parent="4500" inputs="value:4367.value" />
+          <CaseFrame selector="True" uid="4510" uid_parent="4500" selectout="">
+            <Tunnel _id="In1" uid="4511" uid_parent="4510" outputs="value:4511.value" />
+            <Tunnel _id="In2" uid="4512" uid_parent="4510" outputs="value:4512.value" />
+            <Tunnel _id="In3" uid="4513" uid_parent="4510" outputs="value:4513.value" />
+            <Tunnel _id="In4" uid="4514" uid_parent="4510" outputs="value:4514.value" />
+            <Tunnel _id="In5" uid="4515" uid_parent="4510" outputs="value:4515.value" />
+            <Tunnel _id="In6" uid="4516" uid_parent="4510" outputs="value:4516.value" />
+            <Tunnel _id="In7" uid="4517" uid_parent="4510" outputs="value:" />
+            <Node _name="Index Array" uid="4520" uid_parent="4510" inputs="array:4513.value,index:4514.value" outputs="element:4520.clfnterm" />
+            <Call uid="4521" uid_parent="4510" target="CLFN Move Wire.vi" inputs="stub terminal:4512.value,CLFN terminal:4520.clfnterm,error in (no error):4511.value" outputs="wire to clean:4521.wire,error out:4521.err" />
+            <Constant _name="arrow" type="string" uid="4522" uid_parent="4510" value=" -&gt; CLFN terminal '" outputs="value:4522.value" />
+            <Constant _name="quote" type="string" uid="4523" uid_parent="4510" value="'" outputs="value:4523.value" />
+            <Node _name="Concatenate Strings" uid="4524" uid_parent="4510" inputs="string:4515.value,string:4522.value,string:4516.value,string:4523.value" outputs="concatenated string:4524.line" />
+            <Node _name="Build Array" uid="4525" uid_parent="4510" inputs="element:4524.line" outputs="appended array:4525.lines" />
+            <Tunnel _id="Out1" uid="4526" uid_parent="4510" inputs="value:4521.err" />
+            <Tunnel _id="Out2" uid="4527" uid_parent="4510" inputs="value:4521.wire" />
+            <Tunnel _id="Out3" uid="4528" uid_parent="4510" inputs="value:4525.lines" />
+          </CaseFrame>
+          <CaseFrame selector="False" uid="4530" uid_parent="4500" selectout="">
+            <Tunnel _id="In1" uid="4531" uid_parent="4530" outputs="value:4531.value" />
+            <Tunnel _id="In2" uid="4532" uid_parent="4530" outputs="value:4532.value" />
+            <Tunnel _id="In3" uid="4533" uid_parent="4530" outputs="value:" />
+            <Tunnel _id="In4" uid="4534" uid_parent="4530" outputs="value:" />
+            <Tunnel _id="In5" uid="4535" uid_parent="4530" outputs="value:4535.value" />
+            <Tunnel _id="In6" uid="4536" uid_parent="4530" outputs="value:" />
+            <Tunnel _id="In7" uid="4537" uid_parent="4530" outputs="value:4537.value" />
+            <Call uid="4540" uid_parent="4530" target="CLFN Check Unmatched Terminal.vi" inputs="stub terminal:4532.value,name:4535.value,error in (no error):4531.value" outputs="report line:4540.line,error out:4540.err" />
+            <Node _name="Build Array" uid="4550" uid_parent="4530" inputs="element:4540.line" outputs="appended array:4550.lines" />
+            <Tunnel _id="Out1" uid="4551" uid_parent="4530" inputs="value:4540.err" />
+            <Tunnel _id="Out2" uid="4552" uid_parent="4530" inputs="value:4537.value" />
+            <Tunnel _id="Out3" uid="4553" uid_parent="4530" inputs="value:4550.lines" />
+          </CaseFrame>
+          <Tunnel _id="Out1" uid="4590" uid_parent="4500" outputs="value:4590.value" />
+          <Tunnel _id="Out2" uid="4591" uid_parent="4500" outputs="value:4591.value" />
+          <Tunnel _id="Out3" uid="4592" uid_parent="4500" outputs="value:4592.value" />
+        </Structure>
+        <Tunnel _id="Out1" uid="4380" uid_parent="4360" inputs="value:4590.value" />
+        <Tunnel _id="Out2" uid="4381" uid_parent="4360" inputs="value:4591.value" />
+        <Tunnel _id="Out3" uid="4382" uid_parent="4360" inputs="value:4592.value" />
+      </CaseFrame>
+      <Tunnel _id="Out1" uid="4400" uid_parent="4330" outputs="value:4400.value" />
+      <Tunnel _id="Out2" uid="4401" uid_parent="4330" outputs="value:4401.value" />
+      <Tunnel _id="Out3" uid="4402" uid_parent="4330" outputs="value:4402.value" />
+    </Structure>
+    <Tunnel _id="Out1" uid="4307" uid_parent="4300" mode="index" inputs="value:4401.value" outputs="value:4307.value" />
+    <Tunnel _id="Out2" uid="4308" uid_parent="4300" mode="concat" inputs="value:4402.value" outputs="value:4308.value" />
+  </Structure>
+  <Node _name="Invoke Node" uid="4600" uid_parent="root" target="Delete" type="{LV.SubVI}" inputs="reference:4200.value,error in (no error):4312.value" outputs="reference out:,error out:4600.err" />
+  <Call uid="4700" uid_parent="root" target="CLFN Remove Loose Ends.vi" inputs="wires:4307.value,error in (no error):4600.err" outputs="error out:4700.err" />
+  <Indicator _name="CLFN node" type="ref{LV.CallLibrary}" description="Reference to the new Call Library Function node; close it when done." uid="4800" uid_parent="root" value="" conIdx="3" connection="recommended" inputs="value:4210.clfn" />
+  <Indicator _name="report" type="array{string}" description="One line per named stub terminal: the CLFN terminal it was moved to (key 'parameter &lt;' = input\2C 'parameter &gt;' = output\2C ' &gt;' = return value)\2C or that it is not in the spec." uid="4801" uid_parent="root" value="[]" conIdx="2" connection="recommended" inputs="value:4308.value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4802" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4700.err" />
+</VI>

@@ -1,0 +1,54 @@
+<VI _name="CLFN Find Stub Calls.vi" description="Finds every call of one subVI (the stub) on a VI's block diagram\2C inside structures too\2C using NI's TRef Traverse for References.vi with class SubVI. The stub is matched by its VI name\2C case-insensitively (e.g. RGS_GetVersion.vi). References of other subVI calls are closed.">
+  <Control _name="VI reference" type="ref{LV.VI}" description="Reference to the target VI (from Open VI Reference)." uid="4200" uid_parent="root" value="" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="stub VI name" type="string" description="File name of the stub VI\2C e.g. RGS_GetVersion.vi." uid="4201" uid_parent="root" value="" conIdx="10" connection="required" outputs="value:4201.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4202" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4202.value" />
+  <Constant _name="SubVI class name" type="string" uid="4210" uid_parent="root" value="SubVI" outputs="value:4210.value" />
+  <Constant _name="block diagram" type="uint16{FP,BD,Other}" uid="4211" uid_parent="root" value="1" outputs="value:4211.value" />
+  <Call uid="4220" uid_parent="root" target="TRef Traverse for References.vi" inputs="VI Refnum:4200.value,Class Name:4210.value,Traverse Target:4211.value,error in (no error):4202.value,Other Refnum:,Traverse Generated Code (F):" outputs="error out:4220.err,# of Refs:,References:4220.refs,dup VI Refnum:4220.vi" />
+  <Node _name="To Lower Case" uid="4230" uid_parent="root" inputs="string:4201.value" outputs="all lower case string:4230.stub" />
+  <Constant _name="SubVI class" type="ref{LV.SubVI}" uid="4231" uid_parent="root" value="" outputs="value:4231.value" />
+  <Constant _name="no calls" type="array{ref{LV.SubVI}}" uid="4232" uid_parent="root" value="[]" outputs="value:4232.value" />
+  <Structure _name="For Loop" uid="4300" uid_parent="root" count="" maxin="" maxout="">
+    <Tunnel _id="In1" uid="4301" uid_parent="4300" mode="index" inputs="value:4220.refs" outputs="value:4301.value" />
+    <Tunnel _id="In2" uid="4302" uid_parent="4300" inputs="value:4231.value" outputs="value:4302.value" />
+    <Tunnel _id="In3" uid="4303" uid_parent="4300" inputs="value:4230.stub" outputs="value:4303.value" />
+    <ShiftReg uid="4310" uid_parent="4300">
+      <Left uid="4311" uid_parent="4310" inputs="value:4220.err" outputs="value:4311.value" />
+      <Right uid="4312" uid_parent="4310" inputs="value:4404.value" outputs="value:4312.value" />
+    </ShiftReg>
+    <ShiftReg uid="4320" uid_parent="4300">
+      <Left uid="4321" uid_parent="4320" inputs="value:4232.value" outputs="value:4321.value" />
+      <Right uid="4322" uid_parent="4320" inputs="value:4405.value" outputs="value:4322.value" />
+    </ShiftReg>
+    <Node _name="To More Specific Class" uid="4330" uid_parent="4300" inputs="reference:4301.value,error in:4311.value,target class:4302.value" outputs="specific class reference:4330.subvi,error out:4330.err" />
+    <Node _name="Property Node" uid="4340" uid_parent="4300" fields="read+VI Name" type="{LV.SubVI}" inputs="reference:4330.subvi,error in (no error):4330.err" outputs="reference out:,error out:4340.err,VI Name:4340.name" />
+    <Node _name="To Lower Case" uid="4341" uid_parent="4300" inputs="string:4340.name" outputs="all lower case string:4341.name" />
+    <Node _name="Equal?" uid="4342" uid_parent="4300" inputs="x:4341.name,y:4303.value" outputs="x = y?:4342.match" />
+    <Structure _name="Case Structure" uid="4400" uid_parent="4300" selectin="4342.match">
+      <Tunnel _id="In1" uid="4401" uid_parent="4400" inputs="value:4340.err" />
+      <Tunnel _id="In2" uid="4402" uid_parent="4400" inputs="value:4330.subvi" />
+      <Tunnel _id="In3" uid="4403" uid_parent="4400" inputs="value:4321.value" />
+      <CaseFrame selector="True" uid="4410" uid_parent="4400" selectout="">
+        <Tunnel _id="In1" uid="4411" uid_parent="4410" outputs="value:4411.value" />
+        <Tunnel _id="In2" uid="4412" uid_parent="4410" outputs="value:4412.value" />
+        <Tunnel _id="In3" uid="4413" uid_parent="4410" outputs="value:4413.value" />
+        <Node _name="Build Array" uid="4414" uid_parent="4410" inputs="array:4413.value,element:4412.value" outputs="appended array:4414.calls" />
+        <Tunnel _id="Out1" uid="4415" uid_parent="4410" inputs="value:4411.value" />
+        <Tunnel _id="Out2" uid="4416" uid_parent="4410" inputs="value:4414.calls" />
+      </CaseFrame>
+      <CaseFrame selector="False" uid="4420" uid_parent="4400" selectout="">
+        <Tunnel _id="In1" uid="4421" uid_parent="4420" outputs="value:4421.value" />
+        <Tunnel _id="In2" uid="4422" uid_parent="4420" outputs="value:4422.value" />
+        <Tunnel _id="In3" uid="4423" uid_parent="4420" outputs="value:4423.value" />
+        <Node _name="Close Reference" uid="4424" uid_parent="4420" inputs="reference:4422.value,error in (no error):4421.value" outputs="error out:4424.err" />
+        <Tunnel _id="Out1" uid="4425" uid_parent="4420" inputs="value:4424.err" />
+        <Tunnel _id="Out2" uid="4426" uid_parent="4420" inputs="value:4423.value" />
+      </CaseFrame>
+      <Tunnel _id="Out1" uid="4404" uid_parent="4400" outputs="value:4404.value" />
+      <Tunnel _id="Out2" uid="4405" uid_parent="4400" outputs="value:4405.value" />
+    </Structure>
+  </Structure>
+  <Indicator _name="VI reference out" type="ref{LV.VI}" uid="4500" uid_parent="root" value="" conIdx="3" connection="recommended" inputs="value:4220.vi" />
+  <Indicator _name="stub calls" type="array{ref{LV.SubVI}}" description="One reference per call of the stub; empty when there is none." uid="4501" uid_parent="root" value="[]" conIdx="2" connection="recommended" inputs="value:4322.value" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4502" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4312.value" />
+</VI>

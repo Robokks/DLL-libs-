@@ -1,0 +1,28 @@
+{
+  "library": "lvrgs.*",
+  "function": "RGS_GetVersion",
+  "calling convention": "C",
+  "any thread": true,
+  "parameters": [
+    {
+      "name": "return type",
+      "type": "I32",
+      "minimum size": ""
+    },
+    {
+      "name": "major",
+      "type": "U32*",
+      "minimum size": ""
+    },
+    {
+      "name": "minor",
+      "type": "U32*",
+      "minimum size": ""
+    },
+    {
+      "name": "patch",
+      "type": "U32*",
+      "minimum size": ""
+    }
+  ]
+}

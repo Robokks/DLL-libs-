@@ -1,0 +1,20 @@
+<VI _name="CLFN Terminal Key.vi" description="Names the CLFN parameter a terminal stands for and gives it a match key 'parameter &lt;' (input) or 'parameter &gt;' (output). Used on both sides\2C so a stub terminal and a Call Library Function terminal match when their keys are equal.\0A\0AStub naming rule: an input labelled X is parameter X; an output labelled 'X out' is parameter X; the output 'return type' is the return value. A Call Library Function node names its terminals after the parameters and its return value with an empty name.\0AAn unassigned connector-pane slot of a subVI node has an empty name: the caller skips it\2C because its key would collide with the return value's input.">
+  <Control _name="terminal" type="ref{LV.Terminal}" description="A terminal of the stub node or of the Call Library Function node." uid="4200" uid_parent="root" value="" conIdx="11" connection="required" outputs="value:4200.value" />
+  <Control _name="error in (no error)" type="cluster{bool.status,int32.code,string.source}" uid="4201" uid_parent="root" value="[false,0,]" conIdx="8" connection="recommended" outputs="value:4201.value" />
+  <Node _name="Property Node" uid="4210" uid_parent="root" fields="read+Name,read+Is Source?" type="{LV.Terminal}" inputs="reference:4200.value,error in (no error):4201.value" outputs="reference out:,error out:4210.err,Name:4210.name,Is Source?:4210.src" />
+  <Constant _name="out suffix" type="string" uid="4220" uid_parent="root" value=" out$" outputs="value:4220.value" />
+  <Node _name="Match Pattern" uid="4221" uid_parent="root" inputs="string:4210.name,regular expression:4220.value,offset (0):" outputs="before substring:4221.base,match substring:,after substring:,offset past match:" />
+  <Constant _name="return label" type="string" uid="4222" uid_parent="root" value="return type" outputs="value:4222.value" />
+  <Node _name="Equal?" uid="4223" uid_parent="root" inputs="x:4210.name,y:4222.value" outputs="x = y?:4223.isret" />
+  <Constant _name="return value name" type="string" uid="4224" uid_parent="root" value="" outputs="value:4224.value" />
+  <Node _name="Select" uid="4225" uid_parent="root" inputs="t:4224.value,s:4223.isret,f:4221.base" outputs="s? t\3Af:4225.outparam" />
+  <Node _name="Select" uid="4226" uid_parent="root" inputs="t:4225.outparam,s:4210.src,f:4210.name" outputs="s? t\3Af:4226.param" />
+  <Constant _name="output mark" type="string" uid="4230" uid_parent="root" value=" &gt;" outputs="value:4230.value" />
+  <Constant _name="input mark" type="string" uid="4231" uid_parent="root" value=" &lt;" outputs="value:4231.value" />
+  <Node _name="Select" uid="4232" uid_parent="root" inputs="t:4230.value,s:4210.src,f:4231.value" outputs="s? t\3Af:4232.mark" />
+  <Node _name="Concatenate Strings" uid="4233" uid_parent="root" inputs="string:4226.param,string:4232.mark" outputs="concatenated string:4233.key" />
+  <Indicator _name="key" type="string" description="'parameter &lt;' or 'parameter &gt;'. The return value's key is ' &gt;'." uid="4300" uid_parent="root" value="" conIdx="3" connection="recommended" inputs="value:4233.key" />
+  <Indicator _name="name" type="string" description="The terminal's own name (label)." uid="4301" uid_parent="root" value="" conIdx="2" connection="recommended" inputs="value:4210.name" />
+  <Indicator _name="is output" type="bool" description="TRUE for an output (the terminal is a wire source)." uid="4302" uid_parent="root" value="false" conIdx="1" connection="recommended" inputs="value:4210.src" />
+  <Indicator _name="error out" type="cluster{bool.status,int32.code,string.source}" uid="4303" uid_parent="root" value="[false,0,]" conIdx="0" connection="recommended" inputs="value:4210.err" />
+</VI>

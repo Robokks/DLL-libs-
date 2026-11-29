@@ -1,0 +1,65 @@
+# LVRgs LabVIEW wrapper VIs
+
+LabVIEW wrapper library for the robotic gear shifter DLL (`lvrgs.dll`).
+Specification: `docs/LabVIEW_VI_Build_Guide.md` (section 0A). C header: `../lvrgs.h`.
+
+**Saved in LabVIEW 2026 (64-bit).** A port to LabVIEW 2016 follows later.
+Target: Windows. NI Linux RT comes later.
+
+## Status
+
+| Step | Item | State |
+|---|---|---|
+| 1 | `../lvrgs.h` | done: compiles as C11/C++ (x64, x86), 289 / 21 / 28 DBL |
+| 2 | `RGS Get Version.vi` | done: reads 0.1.0 from the DLL in LabVIEW 2026 x64 |
+| 3 | `RGS Error Converter.vi`, Get Text VIs | done: texts read from the DLL; polymorphic `RGS Get Text.vi` still to make |
+| 4-10 | typedefs, Init/Configure/Close, Execute, Trace/Path, examples, unit test | not started |
+
+## Library `LVRgs.lvlib`
+
+| Folder | VI | DLL function | Notes |
+|---|---|---|---|
+| Public | `RGS Get Version.vi` | `RGS_GetVersion` | works without RGS Init; proves the DLL loads with the right bitness |
+| Public | `RGS Get Location Text.vi` | `RGS_GetLocationText` | ID from output Location ID (SPEC.md 11.1) |
+| Public | `RGS Get Interlock Text.vi` | `RGS_GetInterlockText` | ID from output Interlock ID (SPEC.md 11.2) |
+| Public | `RGS Get Event Text.vi` | `RGS_GetEventText` | ID from output Last Event ID (SPEC.md 11.3) |
+| Public | `RGS Get Fault Text.vi` | `RGS_GetFaultText` | code from output Fault Code (SPEC.md 8) |
+| Public | `RGS Get Error Text.vi` | `RGS_GetErrorText` | any RGS return code |
+| Private | `RGS Error Converter.vi` | `RGS_GetErrorText` | DLL code to LabVIEW error 5000 + code; source "<calling VI>: <DLL text>" |
+
+The Get Text VIs are for the HMI loop only (string work), not for time-critical loops.
+
+## Call Library Function node settings (every node)
+
+| Setting | Value |
+|---|---|
+| Library name | `lvrgs.*` (path not specified on the diagram) |
+| Calling convention | C |
+| Thread | Run in any thread |
+| Return type | Numeric I32 (DLL error code, 0 = OK) |
+| Text buffers | String, C String Pointer, minimum size 512; size = 512 |
+| Version numbers | Numeric U32, Pointer to Value |
+
+## Installing the DLL (Windows)
+
+Rename the release DLL that matches the LabVIEW bitness, `LVRgs_x64.dll` or `LVRgs_x86.dll`,
+to **`lvrgs.dll`**. LabVIEW finds it when it sits **next to the VI that contains the node, or next
+to the top-level VI**. A DLL in a parent folder alone is not found. For testing in the editor,
+put a copy in `Public\`, `Public\Get Text\` and `Private\`. The DLL is gitignored and never committed.
+Use a DLL built from commit 41d8190 or later: older DLLs return "Unknown event" for events 82/83.
+
+## Errors
+
+- A failed DLL call returns a LabVIEW error **5000 + DLL code**: 5004 invalid config, 5006 null
+  pointer, 5009 not initialized, 5010 internal.
+- An incoming error skips the DLL call and passes through unchanged.
+- RGS faults and interlocks are **outputs**, never LabVIEW errors.
+
+## How the VIs are made
+
+The LabVIEW scripting tools used here cannot create a Call Library Function node from text. Each
+wrapper is therefore generated with a typed placeholder subVI (`Private\CLFN Stubs\`, one per DLL
+function, with the exact C prototype in its description). `tools\CLFN Injector\` then replaces each
+placeholder with a configured node through VI Scripting and keeps every wire (see its README).
+The placeholders and the injector are development tools and are not part of the library.
+`build-contract.json` holds the connector panes (pattern 4-2-2-4) that the VIs were checked against.
