@@ -1,6 +1,6 @@
-# LVRgs – Robotic Gear Shifter block (specification draft v0.2)
+# LVRgs – Robotic Gear Shifter block (specification draft v0.3)
 
-**Status:** draft v0.2 for approval (decisions of section 10 included). Nothing implemented yet.
+**Status:** draft v0.3 for approval (decisions of section 10 and homing, section 5.6, included). Nothing implemented yet.
 
 ## 1. Purpose
 
@@ -19,7 +19,7 @@ One robot per DLL instance. Delivered as a **DLL** (Windows, Linux, NI Linux RT)
 |---|---|
 | Shift axis | Axis that moves the lever **into / out of** gear: X or Y (rig setting) |
 | Select axis | Axis that moves **across the gate**: the other one of X / Y |
-| Z | Third axis (height); its move is divided equally over the path steps (section 5.3) |
+| Z | Gripper axis: **Z = 0 = lifted** (lever free), table Z = engaged on the lever. Its move is divided equally over the path steps (section 5.3) |
 
 Type A gearbox: Y = shift, X = select. Type B: X = shift, Y = select.
 
@@ -59,6 +59,9 @@ directly from the table positions.
 | Start | Rising edge starts the shift |
 | Stop | Stops at the current position (velocity 0), shift aborted |
 | Fault reset | Clears a latched fault |
+| Home | Rising edge starts homing (section 5.6), e.g. after power down or manual movement |
+| Operator ack | Operator confirms the lever is in neutral by hand (homing step 4) |
+| Last range | Range before power down (0 low / 1 high), kept by LabVIEW (file / retain) |
 | Actual X, Y, Z | Feedback from the servos, mm |
 | Tolerance X, Y, Z | In-position window per axis, mm |
 | Time | ms counter (roll-over safe), for the step timeout |
@@ -71,7 +74,10 @@ directly from the table positions.
 | X, Y, Z velocity | Per axis, mm/s, so all axes arrive together (section 5.4) |
 | Current gear ID / range | Last confirmed position (from table match), unknown = −99 |
 | Busy, In position, Done | Status bits |
-| Fault code | 0 none; invalid gear, gear disabled, range mismatch, step timeout, start position unknown |
+| Home done | Homing steps 1–2 finished: waiting for the operator to set neutral and acknowledge |
+| Homed | Homing complete; gear commands are accepted |
+| State | 0 not homed, 1 homing, 2 waiting for operator, 3 engaging Z, 4 ready, 5 shifting, 6 fault |
+| Fault code | 0 none; invalid gear, gear disabled, range mismatch, step timeout, homing required |
 
 ## 5. Path planning
 
@@ -88,10 +94,9 @@ current gear ──► its gate neutral ──► [own neutral ──► other n
   neutral and then the other neutral (N-L ↔ N-H): a straight line, or through up to 4
   optional neutral-to-neutral points (configuration).
 - **Curve points** are followed in order on engage and in reverse order on disengage.
-- **Start position unknown** (actual position matches no table row within tolerance):
-  setting **A (default): fault**, nothing moves; the operator jogs the robot to a gear or
-  neutral. Setting **B: recovery**: move along the shift axis only, at the disengage
-  speed, to the neutral line of the current select position, then continue normally.
+- **Not homed** (after power-up, power down or a fault that loses the position): gear
+  commands are rejected with fault "homing required"; nothing moves until homing
+  (section 5.6) is done.
 
 ### 5.2 Phases and speeds
 
@@ -117,11 +122,27 @@ maximum speed); velocity per axis = that axis' distance ÷ T. All axes arrive to
 A step is done when |actual − target| ≤ tolerance on all three axes. Not reached within
 the step timeout → fault, outputs hold the last position, velocity 0.
 
+### 5.6 Homing (after power down or manual movement)
+
+| Step | Robot | Signal |
+|---|---|---|
+| 1 | **Z moves to 0** (gripper lifted, lever free); X, Y stand still | Home = 1 starts it |
+| 2 | **X, Y move to the home position**: the configured home X / Y, or the neutral X / Y of the last range (setting) | |
+| 3 | Stops | **Home done = 1** (ack to the PC) |
+| 4 | Operator moves the gear lever to neutral by hand and acknowledges | **Operator ack** input |
+| 5 | X, Y move to the neutral X / Y of the last range (if not there yet), then **Z moves down to the neutral Z**: the gripper engages the lever | |
+| 6 | Current position = neutral of the last range | **Homed = 1**, ready for gear commands |
+
+Homing speed: its own setting (slow). Each homing step uses the step timeout and the
+in-position tolerances; a timeout gives a fault and homing must be restarted. Stop aborts
+homing (state = not homed).
+
 ## 6. Configuration (one cluster, all DBL)
 
 Shift axis (0 = X, 1 = Y), 16 table rows (enabled, range, X, Y, Z, curve point count,
 4 × curve X / Y, engage speed), neutral-to-neutral point count + 4 × X / Y, speeds of the
-three phases, maximum speed per axis, step timeout, start-position behaviour (A / B).
+three phases, maximum speed per axis, step timeout, homing: home X / Y, home mode
+(fixed home position / last-range neutral), homing speed.
 
 ## 7. Functions (concept)
 
@@ -130,7 +151,7 @@ three phases, maximum speed per axis, step timeout, start-position behaviour (A 
 
 ## 8. Faults (latched until fault reset)
 
-Invalid gear ID, gear disabled, range mismatch, start position unknown, step timeout,
+Invalid gear ID, gear disabled, range mismatch, homing required, step timeout,
 configuration invalid.
 
 ## 9. Formula Node version
@@ -141,8 +162,8 @@ Path calculation only (stateless): from current gear + target gear → list of s
 ## 10. Decisions
 
 1. Up to 4 curve points per gear: enough.
-2. Start position unknown: setting, default A = fault (no movement); B = recovery along the
-   shift axis to the neutral line.
+2. Unknown position (power down, manual movement): homing procedure of section 5.6;
+   gear commands need Homed = 1.
 3. Speeds: one common set (disengage, select, engage) plus optional engage speed per gear.
 4. Positions only (no lever force / torque).
 5. Neutral to neutral on a range change: straight line, optional up to 4 points.
