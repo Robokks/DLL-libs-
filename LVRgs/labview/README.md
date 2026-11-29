@@ -13,7 +13,8 @@ Target: Windows. NI Linux RT comes later.
 | 1 | `../lvrgs.h` | done: compiles as C11/C++ (x64, x86), 289 / 21 / 28 DBL |
 | 2 | `RGS Get Version.vi` | done: reads 0.1.0 from the DLL in LabVIEW 2026 x64 |
 | 3 | `RGS Error Converter.vi`, Get Text VIs + polymorphic `RGS Get Text.vi` | done: texts read from the DLL; tested by the user in LabVIEW 2026 |
-| 4-10 | typedefs, Init/Configure/Close, Execute, Trace/Path, examples, unit test | not started |
+| 4 | typedefs + `RGS Pack Config.vi`, `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi`, `RGS Default Config.vi` | done: Pack Config equals the machine preset and `h_pattern_config()` in all 289 elements; IO test passes |
+| 5-9 | Init/Configure/Close, Execute, Trace/Path, Host Example, Unit Test | not started |
 
 ## Library `LVRgs.lvlib`
 
@@ -28,7 +29,14 @@ Target: Windows. NI Linux RT comes later.
 | Public | `RGS Get Error Text.vi` | `RGS_GetErrorText` | any RGS return code |
 | Private | `RGS Error Converter.vi` | `RGS_GetErrorText` | DLL code to LabVIEW error 5000 + code; source "<calling VI>: <DLL text>" |
 
+| Public | `RGS Default Config.vi` | - | the "Machine (actual positions)" preset of the web simulator |
+| Private | `RGS Pack Config.vi`, `RGS Pack Gear Row.vi` | - | `RGS Config.ctl` to 289 DBL (lvrgs.h order) |
+| Private | `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi` | - | 21 / 28 DBL; wrong length gives error 5008 |
+| Tests | `RGS Pack Config Test.vi`, `RGS Pack IO Test.vi` | - | compare with `Tests/reference_configs.json` and fixed arrays |
+| Controls | `RGS Config.ctl`, `RGS Gear Row.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` and 9 enums | - | every element's description gives its C offset |
+
 The Get Text VIs are for the HMI loop only (string work), not for time-critical loops.
+Enum values equal the DLL values, except `RGS Target Gear` (items 1..12, R1, R2, N): Pack maps it to the IDs 1..12, -1, -2, 0.
 
 ## Call Library Function node settings (every node)
 

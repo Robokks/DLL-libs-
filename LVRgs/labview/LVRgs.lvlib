@@ -5,12 +5,40 @@
 	<Property Name="NI.Lib.SourceVersion" Type="Int">637566976</Property>
 	<Property Name="NI.Lib.Version" Type="Str">1.0.0.0</Property>
 	<Property Name="NI.LV.All.SourceOnly" Type="Bool">true</Property>
+	<Item Name="Controls" Type="Folder">
+		<Item Name="RGS Config.ctl" Type="VI" URL="../Controls/Config/RGS Config.ctl"/>
+		<Item Name="RGS Gear Row.ctl" Type="VI" URL="../Controls/Config/RGS Gear Row.ctl"/>
+		<Item Name="RGS Home Mode.ctl" Type="VI" URL="../Controls/Config/RGS Home Mode.ctl"/>
+		<Item Name="RGS Inputs.ctl" Type="VI" URL="../Controls/IO/RGS Inputs.ctl"/>
+		<Item Name="RGS Manual To Auto.ctl" Type="VI" URL="../Controls/Config/RGS Manual To Auto.ctl"/>
+		<Item Name="RGS Mode.ctl" Type="VI" URL="../Controls/IO/RGS Mode.ctl"/>
+		<Item Name="RGS Outputs.ctl" Type="VI" URL="../Controls/IO/RGS Outputs.ctl"/>
+		<Item Name="RGS Phase.ctl" Type="VI" URL="../Controls/IO/RGS Phase.ctl"/>
+		<Item Name="RGS Range.ctl" Type="VI" URL="../Controls/Config/RGS Range.ctl"/>
+		<Item Name="RGS Shift Axis.ctl" Type="VI" URL="../Controls/Config/RGS Shift Axis.ctl"/>
+		<Item Name="RGS State.ctl" Type="VI" URL="../Controls/IO/RGS State.ctl"/>
+		<Item Name="RGS Target Gear.ctl" Type="VI" URL="../Controls/IO/RGS Target Gear.ctl"/>
+		<Item Name="RGS Torque Unit.ctl" Type="VI" URL="../Controls/Config/RGS Torque Unit.ctl"/>
+	</Item>
 	<Item Name="Private" Type="Folder">
 		<Item Name="RGS Error Converter.vi" Type="VI" URL="../Private/RGS Error Converter.vi">
 			<Property Name="NI.LibItem.Scope" Type="Int">2</Property>
 		</Item>
+		<Item Name="RGS Pack Config.vi" Type="VI" URL="../Private/Config/RGS Pack Config.vi">
+			<Property Name="NI.LibItem.Scope" Type="Int">2</Property>
+		</Item>
+		<Item Name="RGS Pack Gear Row.vi" Type="VI" URL="../Private/Config/RGS Pack Gear Row.vi">
+			<Property Name="NI.LibItem.Scope" Type="Int">2</Property>
+		</Item>
+		<Item Name="RGS Pack Inputs.vi" Type="VI" URL="../Private/IO/RGS Pack Inputs.vi">
+			<Property Name="NI.LibItem.Scope" Type="Int">2</Property>
+		</Item>
+		<Item Name="RGS Unpack Outputs.vi" Type="VI" URL="../Private/IO/RGS Unpack Outputs.vi">
+			<Property Name="NI.LibItem.Scope" Type="Int">2</Property>
+		</Item>
 	</Item>
 	<Item Name="Public" Type="Folder">
+		<Item Name="RGS Default Config.vi" Type="VI" URL="../Public/RGS Default Config.vi"/>
 		<Item Name="RGS Get Error Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Error Text.vi"/>
 		<Item Name="RGS Get Event Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Event Text.vi"/>
 		<Item Name="RGS Get Fault Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Fault Text.vi"/>
@@ -18,5 +46,9 @@
 		<Item Name="RGS Get Location Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Location Text.vi"/>
 		<Item Name="RGS Get Text.vi" Type="VI" URL="../Public/RGS Get Text.vi"/>
 		<Item Name="RGS Get Version.vi" Type="VI" URL="../Public/RGS Get Version.vi"/>
+	</Item>
+	<Item Name="Tests" Type="Folder">
+		<Item Name="RGS Pack Config Test.vi" Type="VI" URL="../Tests/RGS Pack Config Test.vi"/>
+		<Item Name="RGS Pack IO Test.vi" Type="VI" URL="../Tests/RGS Pack IO Test.vi"/>
 	</Item>
 </Library>
