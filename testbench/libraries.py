@@ -1,6 +1,7 @@
 """The DLLs under test: where each library file is, its version, its tests.
 
 A library is looked for, in this order:
+  0. exe only: bin/<platform>/<release name> next to DLLTestBench.exe (to test newer DLLs)
   1. testbench/bin/<platform>/<release name>   (e.g. bin/windows-x64/LVActuator_x64.dll)
   2. <library>/target/release/<built name>    (cargo build --release on this machine)
 Platform = windows-x64 / windows-x86 (from the Python bitness) or linux-x64.
@@ -11,8 +12,17 @@ import os
 import struct
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HERE = os.path.dirname(os.path.abspath(__file__))
+# Frozen (DLLTestBench.exe): files are unpacked to sys._MEIPASS with the repository layout.
+FROZEN = getattr(sys, "frozen", False)
+if FROZEN:
+    ROOT = sys._MEIPASS
+    HERE = os.path.join(ROOT, "testbench")
+    # DLLs placed next to the exe (bin/<platform>/...) win over the bundled ones.
+    BESIDE_EXE = os.path.join(os.path.dirname(sys.executable), "bin")
+else:
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    BESIDE_EXE = None
 WINDOWS = sys.platform == "win32"
 BITS = struct.calcsize("P") * 8
 PLATFORM = f"windows-x{64 if BITS == 64 else 86}" if WINDOWS else "linux-x64"
@@ -45,7 +55,8 @@ def candidates(key):
     else:
         names = [f"lib{release}_linux_x64.so", f"lib{crate}.so"]
         built = [os.path.join(ROOT, folder, "target", "release", f"lib{crate}.so")]
-    return [os.path.join(HERE, "bin", PLATFORM, n) for n in names] + built
+    beside = [os.path.join(BESIDE_EXE, PLATFORM, n) for n in names] if BESIDE_EXE else []
+    return beside + [os.path.join(HERE, "bin", PLATFORM, n) for n in names] + built
 
 
 def locate(key):

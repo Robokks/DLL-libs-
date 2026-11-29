@@ -19,6 +19,22 @@ LabVIEW uses. Standard Python only: no install, no internet.
 Use **64-bit Python** for the x64 DLLs (LabVIEW 64-bit) and **32-bit Python** for the x86 DLLs
 (LabVIEW 32-bit): a process can only load DLLs of its own bitness, exactly like LabVIEW.
 
+## Standalone exe (no Python on the test PCs)
+
+On **one** Windows PC with Python, double-click **`build_exe.bat`**. It installs PyInstaller and
+builds `testbench\dist\DLLTestBench_x64.exe` (with 64-bit Python) or `DLLTestBench_x86.exe`
+(with 32-bit Python). The exe contains the web app, all tests, the stress tests, the
+simulators and the DLLs.
+
+Copy the exe to any test PC and double-click it: a console window shows the loaded DLLs and
+the browser opens <http://localhost:8765>. Close the console window to stop it.
+
+**Testing newer DLLs with the same exe:** put them in a `bin\windows-x64` (or `windows-x86`)
+folder next to the exe, with the release names (`LVActuator_x64.dll`, ...). They are used
+instead of the bundled ones; the page shows which file was loaded.
+
+`build_exe.sh` builds the same bundle on Linux (used to check the exe logic).
+
 ## Where the DLLs come from
 
 1. `bin/windows-x64/*_x64.dll`, `bin/windows-x86/*_x86.dll`: prebuilt Windows DLLs
@@ -32,7 +48,9 @@ The page shows the path and version of every library it loaded.
 - **Condition tests**: defined situations with expected results, run in their own process.
 - **Stress test**: random cycles through the real DLL; every cycle checks the safety rules
   (e.g. no actuator output while interlocked or faulted, no NaN outputs, power balance,
-  robot velocity within limits). Passed = **0 violations** and **every listed path reached**
-  (coverage chips). The seed makes a run repeatable.
+  robot velocity within limits). Passed = **0 violations**; complete = **every listed path reached**
+  (coverage chips). With too few cycles some rare situations are not reached: the result
+shows "passed · coverage incomplete"; run more cycles (100 000 or more). The seed makes
+a run repeatable.
 
 When everything passes here, test in LabVIEW.

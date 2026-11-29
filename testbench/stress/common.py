@@ -48,7 +48,8 @@ class Stress:
             line["examples"] = self.examples
             unreached = [k for k, v in self.coverage.items() if v == 0]
             line["unreached"] = unreached
-            line["passed"] = self.violations == 0 and not unreached
+            line["passed"] = self.violations == 0
+            line["complete"] = not unreached
         print(json.dumps(line), flush=True)
 
     def finish(self):

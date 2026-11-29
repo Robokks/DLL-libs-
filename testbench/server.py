@@ -13,9 +13,11 @@ Tests run in their own process, so a crash in a DLL cannot stop the web app.
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import libraries as libs
@@ -25,6 +27,21 @@ WEB = os.path.join(libs.HERE, "web")
 TEST_LINE = re.compile(r"^(test\w+) \(([^)]*)\).*?\.\.\. (ok|FAIL|ERROR|skipped.*)$")
 TEST_START = re.compile(r"^(test\w+) \(([^)]*)\).*?\.\.\. ")
 RESULT_ONLY = re.compile(r"^(ok|FAIL|ERROR)$")
+
+def script_command(script, *args):
+    """Command that runs a test / stress script in its own process. In the exe there is
+    no separate Python, so the exe runs the script itself (see run_script)."""
+    if libs.FROZEN:
+        return [sys.executable, "--run-script", script, *args]
+    return [sys.executable, script, *args]
+
+
+def run_script(script, args):
+    """Exe child process: runs one script as __main__ with the given arguments."""
+    sys.argv = [script, *args]
+    sys.path.insert(0, os.path.dirname(script))
+    runpy.run_path(script, run_name="__main__")
+
 
 stress_jobs = {}          # key -> {"process", "state": latest JSON line, "running", "log"}
 stress_lock = threading.Lock()
@@ -54,7 +71,7 @@ def run_conditions(key):
         return {"key": key, "error": "Library file not found", "tests": []}
     script = libs.test_script(key)
     try:
-        done = subprocess.run([sys.executable, script, path, "-v"], capture_output=True, text=True,
+        done = subprocess.run(script_command(script, path, "-v"), capture_output=True, text=True,
                               timeout=600, cwd=os.path.dirname(script))
     except subprocess.TimeoutExpired:
         return {"key": key, "error": "Timeout after 600 s", "tests": []}
@@ -93,8 +110,8 @@ def start_stress(key, cycles, seed):
         job = stress_jobs.get(key)
         if job and job["running"]:
             return {"error": "Already running"}
-        process = subprocess.Popen([sys.executable, libs.stress_script(key), path, "--cycles",
-                                    str(cycles), "--seed", str(seed)],
+        process = subprocess.Popen(script_command(libs.stress_script(key), path, "--cycles",
+                                                  str(cycles), "--seed", str(seed)),
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         job = {"process": process, "running": True, "state": {"done": 0, "total": cycles},
                "log": [], "cycles": cycles, "seed": seed}
@@ -180,10 +197,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--run-script":
+        run_script(sys.argv[2], sys.argv[3:])
+        return
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"DLL test bench on http://localhost:{PORT}  (platform {libs.PLATFORM}, Ctrl+C to stop)")
     for row in status()["libraries"]:
         print(f"  {row['name']:<12} {'v' + row['version'] if row['version'] else '':<8} {row['path'] or 'NOT FOUND'}")
+    if libs.FROZEN and "--no-browser" not in sys.argv:
+        webbrowser.open(f"http://localhost:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

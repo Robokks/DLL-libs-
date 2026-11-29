@@ -115,14 +115,16 @@ function card(l) {
   if (s) {
     const st = s.state || {}, pct = st.total ? Math.min(100, 100 * st.done / st.total) : 0;
     const cov = st.coverage || {};
-    stressPill = s.running ? '<span class="pill warn">running</span>' : st.passed ? '<span class="pill good">passed</span>' : '<span class="pill bad">failed</span>';
+    stressPill = s.running ? '<span class="pill warn">running</span>'
+      : !st.passed ? '<span class="pill bad">failed</span>'
+      : st.complete === false ? '<span class="pill warn">passed · coverage incomplete</span>' : '<span class="pill good">passed</span>';
     stressHtml = `<div class="progress"><span style="width:${pct}%"></span></div>
       <div class="kv"><span>cycles <b>${(st.done ?? 0).toLocaleString()}</b> / ${(st.total ?? s.cycles).toLocaleString()}</span>
       <span>violations <b style="color:var(${st.violations ? "--bad" : "--good"})">${st.violations ?? 0}</b></span>
       <span>time <b>${st.seconds ?? 0} s</b></span><span>seed <b>${s.seed}</b></span></div>
       <div class="cov">${Object.entries(cov).map(([k, v]) => `<span class="${v ? "hit" : "miss"}" title="${v} times">${esc(k)} ${v ? "✓" : "–"}</span>`).join("")}</div>
       ${st.message ? `<p class="hint">${esc(st.message)}</p>` : ""}
-      ${(st.unreached || []).length ? `<p class="hint">Never reached: ${esc(st.unreached.join(", "))}</p>` : ""}
+      ${(st.unreached || []).length ? `<p class="hint">Never reached: ${esc(st.unreached.join(", "))}. No violations, but these situations were not tested: run more cycles (100 000 or more).</p>` : ""}
       ${(st.examples || []).length ? `<details open><summary>First violations</summary><pre>${esc(st.examples.join("\n"))}</pre></details>` : ""}
       ${(s.log || []).length && !s.running && !st.passed ? `<details><summary>Process output</summary><pre>${esc(s.log.join("\n"))}</pre></details>` : ""}`;
   }
