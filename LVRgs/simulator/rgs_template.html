@@ -78,6 +78,11 @@ th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: lef
 th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
 td.n { font-family: var(--font-num); text-align: right; }
 .hint { margin: 0; font-size: 12px; color: var(--muted); }
+.cfgGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; }
+.cfgGrid .wide { grid-column: span 2; }
+table.cfgTable input, table.cfgTable select { padding: 4px 6px; font-size: 12.5px; }
+table.cfgTable input[type="number"] { width: 78px; text-align: right; }
+table.cfgTable input.curve { width: 170px; }
 </style>
 
 <div class="shell">
@@ -161,6 +166,35 @@ td.n { font-family: var(--font-num); text-align: right; }
     </div>
   </div>
 
+  <section class="panel"><h2>Configuration (RGS_Configure) <span class="row"><span id="cfgStatus" class="hint"></span>
+    <button type="button" class="primary" id="applyCfg">Apply to DLL</button></span></h2>
+    <div class="body">
+      <p class="hint">A preset (top right) fills these fields. Change any value, then <b>Apply to DLL</b>: the block is configured again and needs homing. Positions in mm, speeds in mm/s, times in ms.</p>
+      <div class="cfgGrid">
+        <label class="f">Shift axis<select id="cf_shiftY"><option value="1">Y = shift, X = select (type A)</option><option value="0">X = shift, Y = select (type B)</option></select></label>
+        <label class="f">Disengage speed<input id="cf_dis" type="number" step="any"></label>
+        <label class="f">Select speed<input id="cf_sel" type="number" step="any"></label>
+        <label class="f">Engage speed<input id="cf_eng" type="number" step="any"></label>
+        <label class="f">Max speed X<input id="cf_vmax0" type="number" step="any"></label>
+        <label class="f">Max speed Y<input id="cf_vmax1" type="number" step="any"></label>
+        <label class="f">Max speed Z<input id="cf_vmax2" type="number" step="any"></label>
+        <label class="f">Manual speed<input id="cf_manual" type="number" step="any"></label>
+        <label class="f">Homing speed<input id="cf_homeSpeed" type="number" step="any"></label>
+        <label class="f">Step timeout margin, ms<input id="cf_timeout" type="number" step="any"></label>
+        <label class="f">Retry count (0–10)<input id="cf_retries" type="number" step="1" min="0" max="10"></label>
+        <label class="f">Retry delay, ms<input id="cf_delay" type="number" step="any"></label>
+        <label class="f">Retry speed, %<input id="cf_retryPct" type="number" step="any" min="1" max="100"></label>
+        <label class="f">Torque limit (all axes / phases)<input id="cf_tq" type="number" step="any"></label>
+        <label class="f">Torque filter, ms<input id="cf_filter" type="number" step="any"></label>
+        <label class="f">Home mode<select id="cf_homeMode"><option value="1">Neutral of the last range</option><option value="0">Home X / Y below</option></select></label>
+        <label class="f">Home X<input id="cf_homeX" type="number" step="any"></label>
+        <label class="f">Home Y<input id="cf_homeY" type="number" step="any"></label>
+        <label class="f wide">Neutral-to-neutral curve points (x, y; x, y …)<input id="cf_neutralCurve" placeholder="none"></label>
+      </div>
+      <div class="scroll"><table id="cfgTable" class="cfgTable"></table></div>
+    </div>
+  </section>
+
   <section class="panel"><h2>Event trace (DLL ring buffer, newest first)</h2>
     <div class="body"><div class="scroll"><table id="trace"></table></div></div>
   </section>
@@ -196,6 +230,64 @@ const PRESETS = {
 let preset = Object.keys(PRESETS)[0];
 const SETTINGS = { dis: 120, sel: 150, eng: 80, vmax: [250, 250, 80], timeout: 1500, manual: 60, tq: 85, filter: 60, retries: 3, delay: 400, retryPct: 50, homeSpeed: 40 };
 
+// ------------------------------------------------------------ editable configuration
+// `model` holds every RGS_Configure value; a preset fills it, the editor changes it.
+let model;
+function presetModel(name) {
+  const p = PRESETS[name];
+  return {
+    shiftY: p.shiftY, neutralCurve: p.neutralCurve.map(c => [...c]),
+    rows: Array.from({ length: 16 }, (_, r) => p.rows[r] ? { ...p.rows[r], curve: p.rows[r].curve.map(c => [...c]) }
+      : { enabled: 0, high: r === 15 ? 1 : 0, x: 0, y: 0, z: 0, curve: [], engage: 0 }),
+    s: { ...SETTINGS, vmax: [...SETTINGS.vmax], homeMode: 1, homeX: 0, homeY: 0 },
+  };
+}
+/** The 289-DBL configuration cluster (lvrgs.h / SPEC.md section 6) from the model. */
+function buildConfig(m) {
+  const c = new Float64Array(CFG), s = m.s;
+  c[0] = m.shiftY;
+  m.rows.forEach((t, r) => {
+    const o = 1 + r * ROW;
+    c.set([t.enabled, t.high, t.x, t.y, t.z, t.curve.length], o);
+    t.curve.slice(0, 4).forEach(([x, y], i) => { c[o + 6 + 2 * i] = x; c[o + 7 + 2 * i] = y; });
+    c[o + 14] = t.engage;
+  });
+  c[241] = Math.min(4, m.neutralCurve.length);
+  m.neutralCurve.slice(0, 4).forEach(([x, y], i) => { c[242 + 2 * i] = x; c[243 + 2 * i] = y; });
+  c.set([s.dis, s.sel, s.eng, ...s.vmax, s.timeout, s.manual, -250, -250, -10, 250, 250, 60], 250);
+  for (let i = 0; i < 15; i++) c[264 + i] = s.tq;
+  c.set([s.filter, 0, s.retries, s.delay, s.retryPct, 0, s.homeMode, s.homeX, s.homeY, s.homeSpeed], 279);
+  return c;
+}
+const pointsText = pts => pts.map(([x, y]) => `${x}, ${y}`).join("; ");
+const parsePoints = text => String(text).split(";").map(p => p.split(",").map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite)).slice(0, 4);
+const CF_KEYS = ["dis", "sel", "eng", "manual", "homeSpeed", "timeout", "retries", "delay", "retryPct", "tq", "filter", "homeMode", "homeX", "homeY"];
+function renderConfig() {
+  document.getElementById("cf_shiftY").value = model.shiftY;
+  for (const k of CF_KEYS) document.getElementById("cf_" + k).value = model.s[k];
+  model.s.vmax.forEach((v, a) => { document.getElementById("cf_vmax" + a).value = v; });
+  document.getElementById("cf_neutralCurve").value = pointsText(model.neutralCurve);
+  document.getElementById("cfgTable").innerHTML = `<thead><tr><th>Position</th><th>Enabled</th><th>Range</th><th>X</th><th>Y</th><th>Z</th><th>Engage speed (0 = common)</th><th>Curve points from gate neutral (x, y; …)</th></tr></thead><tbody>${model.rows.map((t, r) => `<tr>
+    <td class="shaft">${NAMES[r]}</td>
+    <td><input type="checkbox" data-row="${r}" data-f="enabled" ${t.enabled ? "checked" : ""} ${r >= 14 ? "disabled" : ""}></td>
+    <td><select data-row="${r}" data-f="high" ${r >= 14 ? "disabled" : ""}><option value="0" ${t.high ? "" : "selected"}>Low</option><option value="1" ${t.high ? "selected" : ""}>High</option></select></td>
+    ${["x", "y", "z", "engage"].map(f => `<td><input type="number" step="any" data-row="${r}" data-f="${f}" value="${t[f]}" ${f === "engage" && r >= 14 ? "disabled" : ""}></td>`).join("")}
+    <td><input class="curve" data-row="${r}" data-f="curve" value="${pointsText(t.curve)}" placeholder="none" ${r >= 14 ? "disabled" : ""}></td></tr>`).join("")}</tbody>`;
+}
+function readConfig() {
+  model.shiftY = +document.getElementById("cf_shiftY").value;
+  for (const k of CF_KEYS) model.s[k] = +document.getElementById("cf_" + k).value;
+  model.s.vmax = [0, 1, 2].map(a => +document.getElementById("cf_vmax" + a).value);
+  model.neutralCurve = parsePoints(document.getElementById("cf_neutralCurve").value);
+  document.querySelectorAll("#cfgTable [data-row]").forEach(el => {
+    const t = model.rows[+el.dataset.row], f = el.dataset.f;
+    if (f === "enabled") t.enabled = el.checked ? 1 : 0;
+    else if (f === "curve") t.curve = parsePoints(el.value);
+    else t[f] = +el.value;
+  });
+  model.rows[14].enabled = model.rows[15].enabled = 1;
+}
+
 // ------------------------------------------------------------ WebAssembly DLL
 const WASM_BASE64 = "__WASM_BASE64__";
 let dll, P = {};
@@ -222,28 +314,17 @@ function text(fn, id) {
 // ------------------------------------------------------------ configuration
 let table; // [{enabled, high, x, y, z, curve, engage}] x16
 function configure() {
-  const p = PRESETS[preset];
-  table = Array.from({ length: 16 }, (_, r) => p.rows[r] ? { ...p.rows[r] } : { enabled: 0, high: 0, x: 0, y: 0, z: 0, curve: [], engage: 0 });
-  const c = f64(P.cfg, CFG); c.fill(0);
-  c[0] = p.shiftY;
-  table.forEach((t, r) => {
-    const o = 1 + r * ROW;
-    c.set([t.enabled, t.high, t.x, t.y, t.z, t.curve.length], o);
-    t.curve.forEach(([x, y], i) => { c[o + 6 + 2 * i] = x; c[o + 7 + 2 * i] = y; });
-    c[o + 14] = t.engage;
-  });
-  c[241] = p.neutralCurve.length; p.neutralCurve.forEach(([x, y], i) => { c[242 + 2 * i] = x; c[243 + 2 * i] = y; });
-  const s = SETTINGS;
-  c.set([s.dis, s.sel, s.eng, ...s.vmax, s.timeout, s.manual, -250, -250, -10, 250, 250, 60], 250);
-  for (let i = 0; i < 15; i++) c[264 + i] = s.tq;
-  c.set([s.filter, 0, s.retries, s.delay, s.retryPct, 0, 1, 0, 0, s.homeSpeed], 279);
+  table = model.rows.map(t => ({ ...t }));
+  f64(P.cfg, CFG).set(buildConfig(model));
   dll.RGS_Init();
   const code = dll.RGS_Configure(now, P.cfg);
-  if (code !== 0) throw new Error("RGS_Configure returned " + code);
+  cfgStatus(code);
+  if (code !== 0) return code;
   robot = { pos: [0, 0, 0], trail: [], blockMs: 0, spikeMs: 0 };
   const n = table[14]; robot.pos = [n.x + 7, n.y + 5, 0]; // somewhere unknown after power-up
-  document.getElementById("axes2d").textContent = p.shiftY ? "shift = Y · select = X" : "shift = X · select = Y";
+  document.getElementById("axes2d").textContent = model.shiftY ? "shift = Y · select = X" : "shift = X · select = Y";
   renderGears();
+  return 0;
 }
 
 // ------------------------------------------------------------ simulation loop
@@ -439,7 +520,13 @@ function showSliders() {
 }
 ["simSpeed", "driveSpeed"].forEach(id => document.getElementById(id).addEventListener("input", showSliders));
 document.getElementById("preset").innerHTML = Object.keys(PRESETS).map(n => `<option>${n}</option>`).join("");
-document.getElementById("preset").addEventListener("change", e => { preset = e.target.value; path = []; target = 15; configure(); });
+function cfgStatus(code, error) {
+  const el = document.getElementById("cfgStatus");
+  el.textContent = code === 0 ? "Applied: RGS_Configure returned 0 (OK). Home the robot." : `RGS_Configure returned ${code}${code === 4 ? " (INVALID_CONFIG): check the values" : ""}${error && !error.includes("returned") ? " · " + error : ""}`;
+  el.style.color = code === 0 ? "var(--good)" : "var(--bad)";
+}
+document.getElementById("preset").addEventListener("change", e => { preset = e.target.value; model = presetModel(preset); renderConfig(); path = []; target = 15; configure(); });
+document.getElementById("applyCfg").addEventListener("click", () => { readConfig(); path = []; target = 15; configure(); });
 
 // ------------------------------------------------------------ start
 let acc = 0, lastT = performance.now();
@@ -450,7 +537,7 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 (async () => {
-  try { await load(); configure(); }
+  try { await load(); model = presetModel(preset); renderConfig(); configure(); }
   catch (e) { document.getElementById("version").textContent = "WebAssembly failed: " + e.message; return; }
   for (let i = 0; i < 2; i++) step();
   requestAnimationFrame(frame);

@@ -128,26 +128,14 @@ const text = (fn, id) => texts[fn + id] ?? "";
 // ------------------------------------------------------------ configuration
 let table; // [{enabled, high, x, y, z, curve, engage}] x16
 async function configure() {
-  const p = PRESETS[preset];
-  table = Array.from({ length: 16 }, (_, r) => p.rows[r] ? { ...p.rows[r] } : { enabled: 0, high: 0, x: 0, y: 0, z: 0, curve: [], engage: 0 });
-  const c = new Float64Array(CFG);
-  c[0] = p.shiftY;
-  table.forEach((t, r) => {
-    const o = 1 + r * ROW;
-    c.set([t.enabled, t.high, t.x, t.y, t.z, t.curve.length], o);
-    t.curve.forEach(([x, y], i) => { c[o + 6 + 2 * i] = x; c[o + 7 + 2 * i] = y; });
-    c[o + 14] = t.engage;
-  });
-  c[241] = p.neutralCurve.length; p.neutralCurve.forEach(([x, y], i) => { c[242 + 2 * i] = x; c[243 + 2 * i] = y; });
-  const s = SETTINGS;
-  c.set([s.dis, s.sel, s.eng, ...s.vmax, s.timeout, s.manual, -250, -250, -10, 250, 250, 60], 250);
-  for (let i = 0; i < 15; i++) c[264 + i] = s.tq;
-  c.set([s.filter, 0, s.retries, s.delay, s.retryPct, 0, 1, 0, 0, s.homeSpeed], 279);
+  table = model.rows.map(t => ({ ...t }));
   const n = table[14];
-  const r = await api("configure", { config: Array.from(c), start: [n.x + 7, n.y + 5, 0] }); // unknown start position
-  if (r.code !== 0) throw new Error(r.error || "RGS_Configure returned " + r.code);
-  document.getElementById("axes2d").textContent = p.shiftY ? "shift = Y · select = X" : "shift = X · select = Y";
+  const r = await api("configure", { config: Array.from(buildConfig(model)), start: [n.x + 7, n.y + 5, 0] }); // unknown start position
+  cfgStatus(r.code, r.error);
+  if (r.code !== 0) return r.code;
+  document.getElementById("axes2d").textContent = model.shiftY ? "shift = Y · select = X" : "shift = X · select = Y";
   renderGears();
+  return 0;
 }
 
 // ------------------------------------------------------------ state from the test bench
@@ -189,7 +177,7 @@ async function poll() {
     s = s[:start] + r'''// ------------------------------------------------------------ start
 function frame() { draw2d(); draw3d(); renderPanels(); requestAnimationFrame(frame); }
 (async () => {
-  try { await load(); await configure(); await poll(); }
+  try { await load(); model = presetModel(preset); renderConfig(); await configure(); await poll(); }
   catch (e) { document.getElementById("version").textContent = "DLL not reachable: " + e.message; return; }
   (async function loop() { try { await poll(); } catch (e) { /* test bench stopped */ } setTimeout(loop, 50); })();
   requestAnimationFrame(frame);
