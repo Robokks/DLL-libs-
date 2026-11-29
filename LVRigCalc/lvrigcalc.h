@@ -106,6 +106,7 @@ int32_t LRC_Execute(
     uint8_t *shaft_source, uint8_t *sgb_gear_used,
     LrcResult *results);
 
+int32_t LRC_GetErrorText(int32_t code, char *buffer, uint32_t size); /* text for any code */
 int32_t LRC_GetVersion(uint32_t *major, uint32_t *minor, uint32_t *patch);
 
 #ifdef __cplusplus

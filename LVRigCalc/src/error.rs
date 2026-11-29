@@ -31,6 +31,20 @@ impl ErrorCode {
     }
 }
 
+/// Text for an error code returned by any LRC function (for the LabVIEW error cluster).
+pub fn error_text(code: i32) -> &'static str {
+    match code {
+        0 => "LVRigCalc: no error",
+        1 => "LVRigCalc INVALID_ID: station id outside 0..count-1, or station not configured",
+        4 => "LVRigCalc INVALID_CONFIG: a configuration value is out of range or not allowed",
+        6 => "LVRigCalc NULL_POINTER: an array or value was not wired",
+        8 => "LVRigCalc ARRAY_SIZE: count differs from LRC_Init, or an array has the wrong length",
+        9 => "LVRigCalc NOT_INITIALIZED: call LRC_Init first",
+        10 => "LVRigCalc INTERNAL: unexpected internal error",
+        _ => "LVRigCalc: unknown error code",
+    }
+}
+
 /// Converts an internal `Result` into the C return code.
 pub fn to_code(result: Result<(), ErrorCode>) -> i32 {
     match result {

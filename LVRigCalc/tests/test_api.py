@@ -54,6 +54,14 @@ class RigCalcApiTests(unittest.TestCase):
         self.assertEqual(rig.result(0)["split_check"], 2)
         self.assertEqual(rig.set_diff_lock(0, 5), INVALID_CONFIG)
 
+    def test_error_text(self):
+        buffer = C.create_string_buffer(100)
+        self.assertEqual(RigCalc(1, LIBRARY).lib.LRC_GetErrorText(4, buffer, 100), OK)
+        self.assertIn(b"INVALID_CONFIG", buffer.value)
+        small = C.create_string_buffer(8)
+        self.assertEqual(RigCalc(1, LIBRARY).lib.LRC_GetErrorText(4, small, 8), OK)
+        self.assertEqual(len(small.value), 7)
+
     def test_nan_input(self):
         rig = RigCalc(1, LIBRARY)
         rig.configure(0, station_config(10, pto=True))

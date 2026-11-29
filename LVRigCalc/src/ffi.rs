@@ -3,6 +3,7 @@
 //! The only module with `unsafe` code. Every function checks its pointers,
 //! catches panics (INTERNAL_ERROR) and returns an error code (0 = OK).
 
+use std::ffi::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
 use std::sync::{Mutex, MutexGuard};
@@ -147,6 +148,25 @@ pub unsafe extern "C" fn LRC_Execute(
             results: output_array(results, stations)?,
         };
         engine.execute(&inputs, &mut outputs)
+    })
+}
+
+/// Writes the text of `code` into `buffer` (C string, at most `size` bytes including
+/// the terminating 0, truncated if longer). Works without `LRC_Init`.
+///
+/// # Safety
+/// `buffer` must be writable for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn LRC_GetErrorText(code: i32, buffer: *mut c_char, size: u32) -> i32 {
+    guarded(|| {
+        if buffer.is_null() || size == 0 {
+            return Err(ErrorCode::NullPointer);
+        }
+        let text = crate::error::error_text(code).as_bytes();
+        let length = text.len().min(size as usize - 1);
+        std::ptr::copy_nonoverlapping(text.as_ptr(), buffer.cast::<u8>(), length);
+        *buffer.add(length) = 0;
+        Ok(())
     })
 }
 
