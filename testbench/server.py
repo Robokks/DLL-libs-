@@ -25,11 +25,12 @@ import libraries as libs
 from sims import drive as sim_drive
 from sims import actuator as sim_actuator
 from sims import filter as sim_filter
+from sims import rgs as sim_rgs
 from sims import rigcalc as sim_rigcalc
 
 # Interactive simulators: key -> module (each calls the real DLL, see sims/__init__.py).
 SIMULATORS = {"actuator": sim_actuator, "drive": sim_drive, "filter": sim_filter,
-              "rigcalc": sim_rigcalc}
+              "rigcalc": sim_rigcalc, "rgs": sim_rgs}
 sim_instances = {}
 sim_lock = threading.Lock()
 

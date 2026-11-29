@@ -11,6 +11,23 @@ LabVIEW uses. Standard Python only: no install, no internet.
 | LVRgs (gear shifter) | `LVRgs/tests/test_api.py` | `stress/rgs.py`: robot + random operator, blocking, manual, stop, homing | ✓ (2D / 3D) |
 | LVFilter_V2 | `LVFilter_V2/tests/test_api.py` | `stress/filter.py`: 64 IDs, all filter types, bad inputs, reconfiguration | — |
 
+## Simulators (all five, on the real DLL)
+
+Click **Open simulator ↗** on a card (or open `http://localhost:8765/sim/<library>/`).
+Every simulator calls the **real DLL loaded by the test bench** (ctypes); the page only
+shows values and sends commands. The DLL path and version are shown on each page.
+
+| Simulator | What runs in the test bench | You can |
+|---|---|---|
+| Actuator (`/sim/actuator/`) | LVActuator, 10 ms loop, 8 actuator types with plant model | command, interlock **number**, permissive, health, plant faults; see probe (location, reason, interlock source) |
+| Ramp (`/sim/drive/`) | LVDrive, 10 ms loop, drive model | set point (incl. NaN), enable, quick stop, hold, sync, preset, all ramp settings; live chart |
+| Filter (`/sim/filter/`) | LVFilter_V2, 100 Hz, 4 channels | signal generator (sines, noise, step, spike); filter type and settings per channel; live chart |
+| RigCalc (`/sim/rigcalc/`) | LVRigCalc (LRC_Configure / Execute per change) | rig type, conditions, shafts, SGB; live run; 31-condition suite |
+| Gear shifter (`/sim/rgs/`) | LVRgs, 10 ms loop, 3-axis robot model | home / ack / gears / auto / manual / stop, block synchronizer, torque spike; 2D gate + 3D view, probe, trace |
+
+`make_sim_pages.py` builds the RigCalc and gear shifter pages from their standalone
+simulator templates, replacing the in-page calculation by calls to the DLL.
+
 ## Run
 
 **Windows:** double-click `run_testbench.bat` (Python 3.8+ from python.org).
