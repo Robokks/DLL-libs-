@@ -301,8 +301,31 @@ fn transmission_with_agb_4x4_three_motors() {
 }
 
 #[test]
-fn pto_is_rejected_on_agb_rigs() {
-    for rig in [11.0, 12.0] {
+fn transmission_with_agb_and_front_and_rear_axle_five_motors() {
+    let mut config = station(15.0);
+    config.downstream_ratio = 4.0; // AGB x axle
+    config.expected_front_ratio = 16.0;
+    config.expected_rear_ratio = 16.0;
+    let (_, r) = run(
+        &config,
+        &measure(&[
+            (Ip, 2000.0, 400.0),
+            (FaLh, 125.0, 1100.0),
+            (FaRh, 125.0, 1100.0),
+            (RaLh, 125.0, 1700.0),
+            (RaRh, 125.0, 1700.0),
+        ]),
+    );
+    assert_near!(r.ratio_overall, 16.0, 1e-9);
+    assert_eq!(r.detected_gear, 3.0, "16 / downstream 4 = gear ratio 4.0");
+    assert_near!(r.ratio_front, 16.0, 1e-9);
+    assert_near!(r.split_left_rear, 50.0, 1e-9);
+    assert_near!(r.split_front, 1100.0 / (1100.0 + 1700.0) * 100.0, 1e-9);
+}
+
+#[test]
+fn pto_is_rejected_on_agb_rigs_11_to_15() {
+    for rig in [11.0, 12.0, 13.0, 14.0, 15.0] {
         let mut config = station(rig);
         config.pto_present = 1.0;
         assert_eq!(
@@ -423,7 +446,7 @@ fn invalid_numbers_never_leave_the_calculation() {
 
 #[test]
 fn every_rig_type_uses_only_its_shafts() {
-    let used: [(f64, &[Shaft]); 12] = [
+    let used: [(f64, &[Shaft]); 15] = [
         (1.0, &[Ip, Op]),
         (2.0, &[Ip, Op, Mid]),
         (3.0, &[Ip, RaLh, RaRh]),
@@ -436,6 +459,9 @@ fn every_rig_type_uses_only_its_shafts() {
         (10.0, &[Ip, FaLh, FaRh, RaLh, RaRh]),
         (11.0, &[Ip, Op]),
         (12.0, &[Ip, FaLh, RaLh]),
+        (13.0, &[Ip, FaLh, FaRh]),
+        (14.0, &[Ip, RaLh, RaRh]),
+        (15.0, &[Ip, FaLh, FaRh, RaLh, RaRh]),
     ];
     let all: Vec<(Shaft, f64, f64)> = [Ip, Op, Mid, FaLh, FaRh, RaLh, RaRh, Pto]
         .iter()
@@ -461,7 +487,7 @@ fn invalid_configurations_are_rejected() {
             Some(ErrorCode::InvalidConfig)
         );
     };
-    reject(|c| c.rig_type = 13.0);
+    reject(|c| c.rig_type = 16.0);
     reject(|c| c.rig_type = 1.5);
     reject(|c| c.pto_present = 1.0); // PTO only for rig types 8-10
     reject(|c| c.gear_count = 13.0);
@@ -545,7 +571,7 @@ fn random_inputs_keep_power_balance_and_finite_outputs() {
     };
     let pick = |r: u64, values: &[f64]| values[(r % values.len() as u64) as usize];
     for _ in 0..20_000 {
-        let rig = (next() % 12 + 1) as f64;
+        let rig = (next() % 15 + 1) as f64;
         let mut config = station(rig);
         if (8.0..=10.0).contains(&rig) && next() % 2 == 0 {
             config.pto_present = 1.0;

@@ -57,8 +57,11 @@ the UUT at every other shaft** (the drive direction). Each shaft has a sign sett
 | Transmission with front and rear axle | 10 | **5** without PTO, **6** with PTO | IP, FA_LH, FA_RH, RA_LH, RA_RH, (PTO) |
 | Transmission with AGB 4×2 | 11 | 2 | IP, OP (single AGB output) |
 | Transmission with AGB 4×4 | 12 | 3 | IP, FA_LH (front AGB output), RA_LH (rear AGB output) |
+| Transmission with AGB and front axle | 13 | 3 | IP, FA_LH, FA_RH |
+| Transmission with AGB and rear axle | 14 | 3 | IP, RA_LH, RA_RH |
+| Transmission with AGB, front and rear axle | 15 | 5 | IP, FA_LH, FA_RH, RA_LH, RA_RH |
 
-**PTO present** is a separate setting (0 / 1) for rig types 8–10 (not for the AGB rigs 11, 12). A slave gearbox (SGB)
+**PTO present** is a separate setting (0 / 1) for rig types 8–10 (not for the AGB rigs 11–15). A slave gearbox (SGB)
 can be configured on any shaft (section 4.2), so "with / without SGB" is a per-shaft
 setting rather than a separate rig type.
 
@@ -71,7 +74,7 @@ platform). Enumerations are whole numbers stored as DBL.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Rig type | — | 1–12 (section 3) |
+| Rig type | — | 1–15 (section 3) |
 | PTO present | 0 | 1 = PTO shaft used |
 | Gear table count | 0 | Number of UUT gears in the gear table (0–12) |
 | Gear table ratios [12] | 0 | Expected overall UUT ratio per gear (reverse = negative) |
@@ -199,20 +202,20 @@ Reverse rotation keeps its sign: a reverse gear shows a negative ratio.
 
 ✔ = calculated, — = not applicable (output 0). "E" = estimated (√η_total).
 
-| Output | 1 Trans | 2 B2B | 3 Trans+axle+SGB | 4 Transaxle+SGB | 5 Transaxle | 6 Rear axle | 7 Front axle | 8 Trans+FA | 9 Trans+RA | 10 Trans+FA+RA | 11 AGB 4×2 | 12 AGB 4×4 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Shaft torque / speed / power (used shafts) | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| Torque source per shaft | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| P_in, P_out, P_loss | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| Overall efficiency, power flow mode | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| Efficiency transmission 1 / 2 | — | ✔ / E | — | — | — | — | — | — | — | — | — | — |
-| Overall ratio + detected gear + ratio error | ✔ | ✔ (each) | ✔ | ✔ | ✔ | — | — | ✔ | ✔ | ✔ | ✔ | ✔ |
-| Axle ratio + error | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (front, rear) | — | — |
-| Front / rear AGB ratio + error | — | — | — | — | — | — | — | — | — | — | — | ✔ |
-| Differential speed LH − RH | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (both axles) | — | — |
-| Torque split left / right | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | — | — |
-| Torque / power split front / rear | — | — | — | — | — | — | — | — | — | ✔ | — | ✔ |
-| PTO power, % of input, PTO ratio | — | — | — | — | — | — | — | PTO | PTO | PTO | — | — |
+| Output | 1 Trans | 2 B2B | 3 Trans+axle+SGB | 4 Transaxle+SGB | 5 Transaxle | 6 Rear axle | 7 Front axle | 8 Trans+FA | 9 Trans+RA | 10 Trans+FA+RA | 11 AGB 4×2 | 12 AGB 4×4 | 13 AGB+FA | 14 AGB+RA | 15 AGB+FA+RA |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Shaft torque / speed / power (used shafts) | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Torque source per shaft | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| P_in, P_out, P_loss | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Overall efficiency, power flow mode | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Efficiency transmission 1 / 2 | — | ✔ / E | — | — | — | — | — | — | — | — | — | — | — | — | — |
+| Overall ratio + detected gear + ratio error | ✔ | ✔ (each) | ✔ | ✔ | ✔ | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Axle ratio + error | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (front, rear) | — | — | ✔ (front) | ✔ (rear) | ✔ (front, rear) |
+| Front / rear AGB ratio + error | — | — | — | — | — | — | — | — | — | — | — | ✔ | — | — | — |
+| Differential speed LH − RH | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (both axles) | — | — | ✔ | ✔ | ✔ (both axles) |
+| Torque split left / right | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | — | — | ✔ | ✔ | ✔ |
+| Torque / power split front / rear | — | — | — | — | — | — | — | — | — | ✔ | — | ✔ | — | — | ✔ |
+| PTO power, % of input, PTO ratio | — | — | — | — | — | — | — | PTO | PTO | PTO | — | — | — | — | — |
 | SGB gear used / detected | per shaft with SGB, all rig types | | | | | | | | | | | |
 
 "PTO" = only when PTO present = 1.
@@ -306,7 +309,10 @@ ARRAY_SIZE, NOT_INITIALIZED, INTERNAL_ERROR).
    AGB output); AGB 4×4 (type 12) is a 3-motor rig (IP, FA_LH = front output, RA_LH =
    rear output). No PTO on either (configuration rejected). Type 12 reports front / rear
    ratio and front power share; no wheel differential speed or left / right split.
-9. **Formula Node version** (`formula_node/`): the same calculation for one station
+9. **Rig types 13–15 (version 0.2.0):** transmission with AGB and front axle (3 motors),
+   with AGB and rear axle (3 motors), with AGB, front and rear axle (5 motors). No PTO.
+   Same shafts and outputs as 8 / 9 / 10; set the downstream ratio to AGB × axle.
+10. **Formula Node version** (`formula_node/`): the same calculation for one station
    without the DLL, checked identical to the DLL on 20 000 random cases.
 
 ## 11. Testing

@@ -29,7 +29,7 @@ RA_LH the rear output; for AGB 4×2 (11) OP is the output.
 
 | Name | Type | Meaning |
 |---|---|---|
-| `rig_type` | DBL | 1–12 (SPEC.md section 3) |
+| `rig_type` | DBL | 1–15 (SPEC.md section 3) |
 | `pto` | DBL | 1 = PTO present (rig types 8–10 only) |
 | `gear_count` | DBL | Entries used in `gears` (0–12) |
 | `gears` | DBL[12] | Transmission gear ratios (reverse negative) |

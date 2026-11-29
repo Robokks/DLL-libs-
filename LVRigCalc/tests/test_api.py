@@ -52,7 +52,7 @@ class RigCalcApiTests(unittest.TestCase):
         self.assertEqual(rig.execute(), NOT_INITIALIZED)
         rig = RigCalc(2, LIBRARY)
         self.assertEqual(rig.configure(2, station_config(1)), INVALID_ID)
-        self.assertEqual(rig.configure(0, station_config(13)), INVALID_CONFIG)
+        self.assertEqual(rig.configure(0, station_config(16)), INVALID_CONFIG)
         self.assertEqual(rig.execute(count=3), ARRAY_SIZE)
         self.assertEqual(rig.lib.LRC_Configure(0, None), NULL_POINTER)
         self.assertEqual(RigCalc(17, LIBRARY).code, ARRAY_SIZE)

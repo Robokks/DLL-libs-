@@ -14,7 +14,8 @@ RIG_TYPES = {
     5: "Transaxle without slave gearbox", 6: "Rear axle", 7: "Front axle",
     8: "Transmission with front axle", 9: "Transmission with rear axle",
     10: "Transmission with front and rear axle", 11: "Transmission with AGB 4x2",
-    12: "Transmission with AGB 4x4",
+    12: "Transmission with AGB 4x4", 13: "Transmission with AGB and front axle",
+    14: "Transmission with AGB and rear axle", 15: "Transmission with AGB, front and rear axle",
 }
 
 

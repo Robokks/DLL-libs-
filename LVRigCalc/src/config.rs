@@ -70,7 +70,7 @@ pub struct LrcShaftConfig {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct LrcStationConfig {
-    /// Rig type 1..=12 (SPEC.md section 3).
+    /// Rig type 1..=15 (SPEC.md section 3).
     pub rig_type: f64,
     /// 1 = PTO shaft used (rig types 8..=10).
     pub pto_present: f64,
@@ -141,7 +141,7 @@ pub struct ShaftConfig {
 /// Validated settings of one station.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StationConfig {
-    /// Rig type 1..=12.
+    /// Rig type 1..=15.
     pub rig_type: u8,
     /// PTO shaft used.
     pub pto_present: bool,
@@ -177,7 +177,7 @@ impl StationConfig {
     /// Checks and converts the configuration received from LabVIEW.
     pub fn from_raw(raw: &LrcStationConfig) -> Result<StationConfig, ErrorCode> {
         let invalid = Err(ErrorCode::InvalidConfig);
-        let rig_type = whole(raw.rig_type, 1, 12)? as u8;
+        let rig_type = whole(raw.rig_type, 1, 15)? as u8;
         let gear_count = whole(raw.gear_count, 0, MAX_GEARS as i64)? as usize;
         let averaging = whole(raw.averaging_samples, 1, MAX_AVERAGING as i64)? as usize;
         let pto_present = flag(raw.pto_present)?;
@@ -324,11 +324,11 @@ impl RigLayout {
         const AGB_4X4: &[Shaft] = &[FaLh, RaLh];
         let (outputs, front, rear, transmission) = match rig_type {
             1 | 2 | 11 => (&[Op][..], NONE, NONE, true), // 11: AGB 4x2, single output
-            3..=5 | 9 => (REAR, NONE, REAR, true),
+            3..=5 | 9 | 14 => (REAR, NONE, REAR, true),  // 14: with AGB
             6 => (REAR, NONE, REAR, false),
             7 => (FRONT, FRONT, NONE, false),
-            8 => (FRONT, FRONT, NONE, true),
-            10 => (BOTH, FRONT, REAR, true),
+            8 | 13 => (FRONT, FRONT, NONE, true), // 13: with AGB
+            10 | 15 => (BOTH, FRONT, REAR, true), // 15: with AGB
             _ => (AGB_4X4, &[FaLh][..], &[RaLh][..], true), // 12: AGB 4x4, front + rear output
         };
         RigLayout {

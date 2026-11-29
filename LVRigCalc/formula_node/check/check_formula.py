@@ -52,7 +52,7 @@ def main():
     pick = rng.choice
     failures = 0
     for case in range(cases):
-        rig = rng.randint(1, 12)
+        rig = rng.randint(1, 15)
         pto = rig in (8, 9, 10) and rng.random() < 0.5
         gears = [pick([12, 8, 4, 2.8, 1.5, 1, -10, 3.9]) for _ in range(rng.randint(0, 12))]
         settings = dict(
