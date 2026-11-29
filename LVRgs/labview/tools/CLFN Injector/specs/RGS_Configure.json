@@ -1,0 +1,23 @@
+{
+  "library": "lvrgs.*",
+  "function": "RGS_Configure",
+  "calling convention": "C",
+  "any thread": true,
+  "parameters": [
+    {
+      "name": "return type",
+      "type": "I32",
+      "minimum size": ""
+    },
+    {
+      "name": "time_ms",
+      "type": "U32",
+      "minimum size": ""
+    },
+    {
+      "name": "config",
+      "type": "DBL[]",
+      "minimum size": ""
+    }
+  ]
+}

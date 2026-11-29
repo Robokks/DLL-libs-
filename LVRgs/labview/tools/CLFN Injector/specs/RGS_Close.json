@@ -1,0 +1,13 @@
+{
+  "library": "lvrgs.*",
+  "function": "RGS_Close",
+  "calling convention": "C",
+  "any thread": true,
+  "parameters": [
+    {
+      "name": "return type",
+      "type": "I32",
+      "minimum size": ""
+    }
+  ]
+}

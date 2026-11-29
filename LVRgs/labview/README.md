@@ -14,7 +14,8 @@ Target: Windows. NI Linux RT comes later.
 | 2 | `RGS Get Version.vi` | done: reads 0.1.0 from the DLL in LabVIEW 2026 x64 |
 | 3 | `RGS Error Converter.vi`, Get Text VIs + polymorphic `RGS Get Text.vi` | done: texts read from the DLL; tested by the user in LabVIEW 2026 |
 | 4 | typedefs + `RGS Pack Config.vi`, `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi`, `RGS Default Config.vi` | done: Pack Config equals the machine preset and `h_pattern_config()` in all 289 elements; IO test passes |
-| 5-9 | Init/Configure/Close, Execute, Trace/Path, Host Example, Unit Test | not started |
+| 5 | `RGS Init.vi`, `RGS Configure.vi`, `RGS Close.vi` | done: test against the DLL passes (5009 before Init, 0 with the default config, 5004 with select speed 0, Close runs on an incoming error) |
+| 6-9 | Execute, Trace/Path, Host Example, Unit Test | not started |
 
 ## Library `LVRgs.lvlib`
 
@@ -29,6 +30,9 @@ Target: Windows. NI Linux RT comes later.
 | Public | `RGS Get Error Text.vi` | `RGS_GetErrorText` | any RGS return code |
 | Private | `RGS Error Converter.vi` | `RGS_GetErrorText` | DLL code to LabVIEW error 5000 + code; source "<calling VI>: <DLL text>" |
 
+| Public | `RGS Init.vi` | `RGS_Init` | creates the block; calling again clears everything |
+| Public | `RGS Configure.vi` | `RGS_Configure` | packs RGS Config to 289 DBL (5008 if not 289), invalid config gives 5004; homing needed afterwards |
+| Public | `RGS Close.vi` | `RGS_Close` | runs even on an incoming error; merges errors |
 | Public | `RGS Default Config.vi` | - | the "Machine (actual positions)" preset of the web simulator |
 | Private | `RGS Pack Config.vi`, `RGS Pack Gear Row.vi` | - | `RGS Config.ctl` to 289 DBL (lvrgs.h order) |
 | Private | `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi` | - | 21 / 28 DBL; wrong length gives error 5008 |

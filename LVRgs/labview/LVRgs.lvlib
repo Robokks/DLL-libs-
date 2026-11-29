@@ -38,6 +38,8 @@
 		</Item>
 	</Item>
 	<Item Name="Public" Type="Folder">
+		<Item Name="RGS Close.vi" Type="VI" URL="../Public/RGS Close.vi"/>
+		<Item Name="RGS Configure.vi" Type="VI" URL="../Public/RGS Configure.vi"/>
 		<Item Name="RGS Default Config.vi" Type="VI" URL="../Public/RGS Default Config.vi"/>
 		<Item Name="RGS Get Error Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Error Text.vi"/>
 		<Item Name="RGS Get Event Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Event Text.vi"/>
@@ -46,9 +48,12 @@
 		<Item Name="RGS Get Location Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Location Text.vi"/>
 		<Item Name="RGS Get Text.vi" Type="VI" URL="../Public/RGS Get Text.vi"/>
 		<Item Name="RGS Get Version.vi" Type="VI" URL="../Public/RGS Get Version.vi"/>
+		<Item Name="RGS Init.vi" Type="VI" URL="../Public/RGS Init.vi"/>
 	</Item>
 	<Item Name="Tests" Type="Folder">
+		<Item Name="RGS Init Configure Close Test.vi" Type="VI" URL="../Tests/RGS Init Configure Close Test.vi"/>
 		<Item Name="RGS Pack Config Test.vi" Type="VI" URL="../Tests/RGS Pack Config Test.vi"/>
 		<Item Name="RGS Pack IO Test.vi" Type="VI" URL="../Tests/RGS Pack IO Test.vi"/>
+		<Item Name="RGS Test Check Error.vi" Type="VI" URL="../Tests/RGS Test Check Error.vi"/>
 	</Item>
 </Library>
