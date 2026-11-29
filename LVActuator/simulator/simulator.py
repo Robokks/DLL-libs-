@@ -146,8 +146,13 @@ class Simulator:
         self.log(f"{self.setups[actuator_id].name}: command {COMMAND_NAMES[command]}")
 
     def set_input(self, actuator_id, name, value):
-        """name: 'interlock' or 'permissive'."""
-        getattr(self.dll, name)[actuator_id] = int(bool(value))
+        """name: 'interlock' or 'permissive'; value TRUE = OK.
+
+        The DLL takes an interlock number (0 = OK); the simulator uses interlock 1."""
+        if name == "interlock":
+            self.dll.interlock[actuator_id] = 0 if value else 1
+        else:
+            getattr(self.dll, name)[actuator_id] = int(bool(value))
         self.log(f"{self.setups[actuator_id].name}: {name} {'ON' if value else 'OFF'}")
 
     def reset(self, actuator_id):
@@ -192,7 +197,8 @@ class Simulator:
             "fault_id": dll.fault_id[actuator_id],
             "fault_text": describe_fault(dll.fault_id[actuator_id]),
             "command_error": ERROR_NAMES[dll.command_error[actuator_id]],
-            "interlock": dll.interlock[actuator_id],
+            "interlock": int(dll.interlock[actuator_id] == 0),  # TRUE = OK (dashboard)
+            "interlock_id": dll.interlock[actuator_id],
             "permissive": dll.permissive[actuator_id],
             "stroke": round(plant.position_percent, 1),
             "has_sensor": setup.sensor is not None,

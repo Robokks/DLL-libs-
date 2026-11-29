@@ -37,8 +37,8 @@ pub struct ActuatorInputs {
     pub feedback: Feedback,
     /// Rising edge clears a latched fault.
     pub fault_reset: bool,
-    /// TRUE = OK. FALSE forces the solenoids OFF.
-    pub interlock_ok: bool,
+    /// Interlock number: 0 = OK, 1..=65535 = this interlock is active (solenoids OFF).
+    pub interlock_id: u16,
     /// TRUE = new commands may start.
     pub permissive: bool,
     /// Raw position sensor value (mA / V); ignored without sensor.
@@ -51,7 +51,7 @@ impl Default for ActuatorInputs {
             command: -1,
             feedback: Feedback::default(),
             fault_reset: false,
-            interlock_ok: true,
+            interlock_id: 0,
             permissive: true,
             position_raw: 0.0,
         }
@@ -263,6 +263,8 @@ pub struct Actuator {
     stage: Stage,
     /// Probe values (SPEC.md 18).
     probe: Probe,
+    /// Interlock number that caused a latched interlock fault (0 = none).
+    latched_interlock: u16,
     last_outputs: ActuatorOutputs,
 }
 
@@ -294,6 +296,7 @@ impl Actuator {
             simulated: SimulatedFeedback::default(),
             stage: Stage::NotConfigured,
             probe: Probe::default(),
+            latched_interlock: 0,
             last_outputs: ActuatorOutputs::default(),
         }
     }
@@ -337,6 +340,7 @@ impl Actuator {
     /// Clears a latched fault. The actuator then waits for a command change.
     pub fn reset_fault(&mut self) {
         self.retry_warning = false;
+        self.latched_interlock = 0;
         let had_fault = self.fault.take().is_some();
         let had_sensor_fault = self.sensor_fault.take().is_some();
         if had_fault || had_sensor_fault {
@@ -368,7 +372,7 @@ impl Actuator {
         self.stage = Stage::Running;
         let outputs = self.run_cycle(inputs, cycle);
         self.last_outputs = outputs;
-        self.update_probe(cycle.now_ms);
+        self.update_probe(cycle.now_ms, inputs.interlock_id);
         outputs
     }
 
@@ -406,12 +410,16 @@ impl Actuator {
         }
 
         // 5. Interlock: force solenoids OFF.
-        if !inputs.interlock_ok {
+        if inputs.interlock_id != 0 {
             self.stage = Stage::InterlockOff;
             self.stop();
             self.waiting_for_command_change = true;
-            if config.interlock_latch {
-                self.raise_fault(&config, FaultType::InterlockTrip, None);
+            if config.interlock_latch
+                && !self.is_faulted()
+                && self.raise_fault(&config, FaultType::InterlockTrip, None)
+            {
+                // Keep which interlock caused the latched fault until reset.
+                self.latched_interlock = inputs.interlock_id;
             }
             self.last_command = inputs.command;
             return self.outputs(now_ms);
@@ -920,7 +928,7 @@ impl Actuator {
     }
 
     /// Location and interlock IDs from the state after this cycle.
-    fn update_probe(&mut self, now_ms: u32) {
+    fn update_probe(&mut self, now_ms: u32, interlock_id: u16) {
         let (location, interlock) = match self.stage {
             Stage::NotConfigured => (probe::LOC_NOT_CONFIGURED, 0),
             Stage::Unhealthy => (probe::LOC_UNHEALTHY, probe::IL_UNHEALTHY),
@@ -944,6 +952,13 @@ impl Actuator {
         }
         self.probe.location = location;
         self.probe.interlock = interlock;
+        // Which interlock stops the actuator: the latched one while its fault is
+        // active, else the interlock input (only when the actuator is configured).
+        self.probe.source = match self.stage {
+            Stage::NotConfigured => 0,
+            _ if self.latched_interlock != 0 => self.latched_interlock,
+            _ => interlock_id,
+        };
     }
 
     fn running_probe(&self) -> (u32, u32) {

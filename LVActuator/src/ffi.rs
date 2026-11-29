@@ -162,7 +162,7 @@ struct ExecutePointers {
     engaged_feedback: *const u8,
     disengaged_feedback: *const u8,
     mid_feedback: *const u8,
-    interlock: *const u8,
+    interlock: *const u16,
     permissive: *const u8,
     engage: *mut u8,
     disengage: *mut u8,
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn LVA_Execute(
     engaged_feedback: *const u8,
     disengaged_feedback: *const u8,
     mid_feedback: *const u8,
-    interlock: *const u8,
+    interlock: *const u16,
     permissive: *const u8,
     // Outputs
     engage: *mut u8,
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn LVA_ExecuteSensor(
     engaged_feedback: *const u8,
     disengaged_feedback: *const u8,
     mid_feedback: *const u8,
-    interlock: *const u8,
+    interlock: *const u16,
     permissive: *const u8,
     position_raw: *const f32,
     // Outputs
@@ -431,16 +431,18 @@ pub unsafe extern "C" fn LVA_GetStatus(id: i32, status: *mut LvaStatus) -> i32 {
 }
 
 /// Probe of every actuator as of the last `LVA_Execute` (SPEC.md 18): location ID,
-/// interlock ID and time in the current location (ms). Arrays of `count` U32.
+/// interlock ID, time in the current location (ms) as arrays of `count` U32, and the
+/// interlock number that stops each actuator (`count` U16, 0 = none).
 ///
 /// # Safety
-/// Each pointer must point to `count` writable U32.
+/// Each pointer must point to `count` writable values (U32, U32, U32, U16).
 #[no_mangle]
 pub unsafe extern "C" fn LVA_GetProbe(
     count: i32,
     location: *mut u32,
     interlock: *mut u32,
     time_in_location_ms: *mut u32,
+    interlock_source: *mut u16,
 ) -> i32 {
     with_engine(|engine| {
         let n = usize::try_from(count).map_err(|_| ErrorCode::ArraySize)?;
@@ -450,12 +452,14 @@ pub unsafe extern "C" fn LVA_GetProbe(
         let location = output_array(location, n)?;
         let interlock = output_array(interlock, n)?;
         let time = output_array(time_in_location_ms, n)?;
+        let source = output_array(interlock_source, n)?;
         let now = engine.last_now_ms();
         for id in 0..n {
             let probe = engine.probe(id)?;
             location[id] = probe.location;
             interlock[id] = probe.interlock;
             time[id] = now.wrapping_sub(probe.since_ms);
+            source[id] = probe.source;
         }
         Ok(())
     })

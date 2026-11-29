@@ -1,8 +1,9 @@
 """Stress test of the LVActuator DLL through its C interface.
 
 32 actuators with random configurations, a simple valve / cylinder plant, random
-commands, interlock, permissive, system health, fault reset and stuck valves.
-Every cycle checks: no output while unhealthy / interlocked / faulted, never both
+commands, interlock numbers (0 = OK), permissive, system health, fault reset and stuck
+valves. Every cycle checks: no output while unhealthy / interlocked / faulted, the probe
+reports the active interlock number (or the latched one), never both
 solenoids ON, fault IDs belong to their actuator, positions and probe IDs valid.
 
 Usage: python actuator.py <library> [--cycles N] [--seed S]
@@ -55,7 +56,9 @@ def main():
         assert lib.LVA_Configure(i, C.byref(random_config())) == 0
     command = (C.c_int8 * N)(*([-1] * N))
     engaged, disengaged, mid = u8(), u8(*([1] * N)), u8()
-    interlock, permissive = u8(*([1] * N)), u8(*([1] * N))
+    interlock, permissive = (C.c_uint16 * N)(), u8(*([1] * N))  # interlock number, 0 = OK
+    source = (C.c_uint16 * N)()
+    latch = [0] * N
     engage, disengage, task_over, position, error, retry, warning = (u8() for _ in range(7))
     sol, fb, travel, cycles, retry_total = (u32() for _ in range(5))
     fault, first_out = u16(), C.c_uint16()
@@ -64,7 +67,7 @@ def main():
     stuck = [0] * N             # plant fault: valve stuck for n cycles
     healthy, now = 1, 0
     for k in ("engage on", "task over", "fault", "retry", "interlock off", "unhealthy",
-              "probe 12xx", "probe 2001"):
+              "probe 12xx", "probe 2001", "interlock source shown"):
         s.hit(k, False)
 
     while s.done < s.total:
@@ -77,7 +80,7 @@ def main():
             if r.random() < 0.01:
                 command[i] = r.choice([-1, 0, 1, 1, 0])
             if r.random() < 0.002:
-                interlock[i] = 1 - interlock[i]
+                interlock[i] = 0 if interlock[i] else r.choice([1, 17, 300, 65535])
             if r.random() < 0.003:
                 permissive[i] = 1 - permissive[i]
             if r.random() < 0.0005:
@@ -87,7 +90,7 @@ def main():
                                position, travel, cycles, fault, error, retry, retry_total,
                                warning, C.byref(first_out))
         s.check(code == 0, f"LVA_Execute returned {code}")
-        lib.LVA_GetProbe(N, location, il, time_ms)
+        lib.LVA_GetProbe(N, location, il, time_ms, source)
 
         for i in range(N):
             e, d = engage[i], disengage[i]
@@ -96,8 +99,21 @@ def main():
             if not healthy:
                 s.check(not e and not d, f"actuator {i}: output ON while unhealthy")
                 s.check(location[i] == 20, f"actuator {i}: probe {location[i]} while unhealthy")
-            if not interlock[i]:
-                s.check(not e and not d, f"actuator {i}: output ON with interlock FALSE")
+            if interlock[i]:
+                s.check(not e and not d, f"actuator {i}: output ON with interlock {interlock[i]}")
+            # Interlock source: the latched number while its fault (8) is active, else the input.
+            if reset and healthy:
+                # Fault reset clears the latch (ignored while unhealthy, SPEC 6A);
+                # an interlock still active latches again.
+                latch[i] = 0
+            if fault[i] and fault[i] % 8 == 0:
+                latch[i] = latch[i] or interlock[i]
+            elif not fault[i]:
+                latch[i] = 0
+            expected = latch[i] if fault[i] and fault[i] % 8 == 0 and latch[i] else interlock[i]
+            if healthy:
+                s.check(source[i] == expected, f"actuator {i}: interlock source {source[i]}, expected {expected}")
+            s.hit("interlock source shown", interlock[i] != 0 and source[i] == interlock[i])
             if fault[i]:
                 s.check((fault[i] - 1) // 8 == i, f"actuator {i}: fault ID {fault[i]} not its own")
                 s.check(not e and not d, f"actuator {i}: output ON while faulted")
@@ -111,7 +127,7 @@ def main():
             s.hit("task over", task_over[i])
             s.hit("fault", fault[i] != 0)
             s.hit("retry", retry[i] > 0)
-            s.hit("interlock off", not interlock[i])
+            s.hit("interlock off", interlock[i] != 0)
             s.hit("unhealthy", not healthy)
             s.hit("probe 12xx", 1200 < loc < 1300)
             s.hit("probe 2001", loc == 2001)

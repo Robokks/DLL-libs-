@@ -64,12 +64,12 @@ init = declare("LVA_Init", C.c_int32)
 close = declare("LVA_Close")
 configure = declare("LVA_Configure", C.c_int32, C.POINTER(ActuatorConfig))
 execute = declare("LVA_Execute", C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
-                  U8P, U8P, U8P, U8P, U8P,
+                  U8P, U8P, U8P, U16P, U8P,
                   U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P, U8P, U32P, U8P, U16P)
 configure_sensor = declare("LVA_ConfigureSensor", C.c_int32, C.POINTER(ActuatorConfig),
                            C.POINTER(SensorConfig))
 execute_sensor = declare("LVA_ExecuteSensor", C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32,
-                         C.POINTER(C.c_int8), U8P, U8P, U8P, U8P, U8P, F32P,
+                         C.POINTER(C.c_int8), U8P, U8P, U8P, U16P, U8P, F32P,
                          U8P, U8P, U8P, U32P, U32P, U8P, U32P, U32P, U16P, U8P,
                          U8P, U32P, U8P, F32P, F32P, U8P, U16P)
 reset = declare("LVA_Reset", C.c_int32)
@@ -78,7 +78,7 @@ get_status = declare("LVA_GetStatus", C.c_int32, C.POINTER(Status))
 set_cycle_count = declare("LVA_SetCycleCount", C.c_int32, C.c_uint32)
 set_simulation = declare("LVA_SetSimulation", C.c_uint8)
 get_version = declare("LVA_GetVersion", U32P, U32P, U32P)
-get_probe = declare("LVA_GetProbe", C.c_int32, U32P, U32P, U32P)
+get_probe = declare("LVA_GetProbe", C.c_int32, U32P, U32P, U32P, U16P)
 get_trace = declare("LVA_GetTrace", C.POINTER(C.c_double), C.c_uint32, U32P)
 location_text = declare("LVA_GetLocationText", C.c_uint32, C.c_char_p, C.c_uint32)
 
@@ -102,7 +102,7 @@ class Arrays:
         self.disengaged = (C.c_uint8 * count)(*([1] * count))
         self.mid = (C.c_uint8 * count)()
         self.reset = 0   # common fault reset
-        self.interlock = (C.c_uint8 * count)(*([1] * count))
+        self.interlock = (C.c_uint16 * count)()  # interlock number per actuator, 0 = OK
         self.permissive = (C.c_uint8 * count)(*([1] * count))
         self.engage = (C.c_uint8 * count)()
         self.disengage = (C.c_uint8 * count)()
@@ -157,7 +157,7 @@ class ApiTests(unittest.TestCase):
     def test_version(self):
         major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
         self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
-        self.assertEqual((major.value, minor.value, patch.value), (1, 5, 0))
+        self.assertEqual((major.value, minor.value, patch.value), (2, 0, 0))
         self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
 
     def test_not_initialized(self):
@@ -193,9 +193,16 @@ class ApiTests(unittest.TestCase):
 
         # Probe and trace (SPEC.md 18): actuator 3 task over, monitoring (2001).
         location, interlock, time_ms = (C.c_uint32 * 4)(), (C.c_uint32 * 4)(), (C.c_uint32 * 4)()
-        self.assertEqual(get_probe(4, location, interlock, time_ms), OK)
-        self.assertEqual((location[3], interlock[3], time_ms[3]), (2001, 0, 0))
-        self.assertEqual(get_probe(3, location, interlock, time_ms), ARRAY_SIZE)
+        source = (C.c_uint16 * 4)()
+        self.assertEqual(get_probe(4, location, interlock, time_ms, source), OK)
+        self.assertEqual((location[3], interlock[3], time_ms[3], source[3]), (2001, 0, 0, 0))
+        self.assertEqual(get_probe(3, location, interlock, time_ms, source), ARRAY_SIZE)
+
+        # Interlock number 4711 on actuator 1: outputs OFF, probe shows the source.
+        arrays.interlock[1] = 4711
+        self.assertEqual(arrays.run(1300), OK)
+        self.assertEqual(get_probe(4, location, interlock, time_ms, source), OK)
+        self.assertEqual((location[1], interlock[1], source[1]), (40, 1, 4711))
         rows, written = (C.c_double * (64 * 5))(), C.c_uint32()
         self.assertEqual(get_trace(rows, 64, C.byref(written)), OK)
         events = [(int(rows[i * 5 + 1]), int(rows[i * 5 + 3])) for i in range(written.value)]

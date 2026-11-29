@@ -30,6 +30,8 @@ pub struct Probe {
     pub interlock: u32,
     /// Time of the last location change, ms.
     pub since_ms: u32,
+    /// Interlock number that stops the actuator (input, or latched with its fault), 0 = none.
+    pub source: u16,
 }
 
 /// Location: not configured.
@@ -40,7 +42,7 @@ pub const LOC_IDLE: u32 = 10;
 pub const LOC_UNHEALTHY: u32 = 20;
 /// Location: fault latched.
 pub const LOC_FAULT: u32 = 30;
-/// Location: interlock FALSE, solenoids OFF.
+/// Location: interlock active, solenoids OFF.
 pub const LOC_INTERLOCK: u32 = 40;
 /// Location: waiting for a command change.
 pub const LOC_WAIT_CHANGE: u32 = 50;
@@ -63,7 +65,7 @@ pub const LOC_HOLDING: u32 = 2001;
 /// Location: position lost, timer running.
 pub const LOC_POSITION_LOST: u32 = 2002;
 
-/// Interlock: interlock input FALSE.
+/// Interlock: an interlock is active (number in `source`).
 pub const IL_INTERLOCK: u32 = 1;
 /// Interlock: permissive missing at the last command change.
 pub const IL_PERMISSIVE: u32 = 2;
@@ -103,6 +105,8 @@ pub enum Event {
     CommandError = 7,
     /// Interlock ID changed (value = new interlock ID).
     InterlockChanged = 8,
+    /// Interlock source changed (value = interlock number, 0 = cleared).
+    InterlockSource = 9,
 }
 
 /// Entries kept in the trace (shared by all actuators).
@@ -173,7 +177,7 @@ pub fn location_text(id: u32) -> String {
         LOC_IDLE => "Idle, no command yet".into(),
         LOC_UNHEALTHY => "System not healthy: outputs OFF".into(),
         LOC_FAULT => "Fault latched: commands ignored".into(),
-        LOC_INTERLOCK => "Interlock FALSE: solenoids forced OFF".into(),
+        LOC_INTERLOCK => "Interlock active: solenoids forced OFF".into(),
         LOC_WAIT_CHANGE => "Waiting for a command change".into(),
         LOC_HOLDING => "Task over: monitoring the position".into(),
         LOC_POSITION_LOST => "Position feedback lost: timer running".into(),
@@ -202,7 +206,7 @@ pub fn location_text(id: u32) -> String {
 pub fn interlock_text(id: u32) -> &'static str {
     match id {
         0 => "None",
-        IL_INTERLOCK => "Interlock input FALSE",
+        IL_INTERLOCK => "Interlock active (see interlock source)",
         IL_PERMISSIVE => "Permissive missing at the command change",
         IL_UNHEALTHY => "System not healthy",
         IL_FAULT => "Fault latched: waiting for fault reset",
@@ -227,6 +231,7 @@ pub fn event_text(id: u32) -> &'static str {
         6 => "Retry started",
         7 => "Command error",
         8 => "Interlock changed",
+        9 => "Interlock source",
         _ => "Unknown event",
     }
 }

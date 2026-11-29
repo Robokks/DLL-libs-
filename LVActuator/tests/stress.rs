@@ -131,7 +131,7 @@ struct Arrays {
     engaged: Vec<u8>,
     disengaged: Vec<u8>,
     mid: Vec<u8>,
-    interlock: Vec<u8>,
+    interlock: Vec<u16>,
     permissive: Vec<u8>,
     position_raw: Vec<f32>,
     engage: Vec<u8>,
@@ -159,7 +159,7 @@ impl Arrays {
             engaged: vec![0; n],
             disengaged: vec![0; n],
             mid: vec![0; n],
-            interlock: vec![1; n],
+            interlock: vec![0; n],
             permissive: vec![1; n],
             position_raw: vec![4.0; n],
             engage: vec![0; n],
@@ -276,7 +276,7 @@ fn random_scenarios_keep_all_safety_rules() {
                     arrays.mid[id] = random.pick(&[0, 0, 0, 1]);
                 }
                 if random.chance(3) {
-                    arrays.interlock[id] = random.pick(&[0, 1, 1, 1]);
+                    arrays.interlock[id] = random.pick(&[5, 0, 0, 0, 65535]);
                 }
                 if random.chance(3) {
                     arrays.permissive[id] = random.pick(&[0, 1, 1, 1]);
@@ -418,8 +418,11 @@ fn check_invariants(
             "output ON with System Health FALSE ({context})"
         );
     }
-    if arrays.interlock[id] == 0 {
-        assert!(!any_output, "output ON with Interlock FALSE ({context})");
+    if arrays.interlock[id] != 0 {
+        assert!(
+            !any_output,
+            "output ON with an interlock active ({context})"
+        );
     }
     if arrays.fault_id[id] != 0 || arrays.sensor_fault[id] != 0 {
         assert!(!any_output, "output ON while faulted ({context})");

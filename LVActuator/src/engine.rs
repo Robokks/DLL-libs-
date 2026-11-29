@@ -26,8 +26,8 @@ pub struct ExecuteInputs<'a> {
     pub mid_feedback: &'a [u8],
     /// Common fault reset: rising edge clears the faults of all actuators.
     pub fault_reset: bool,
-    /// Interlock per actuator: TRUE = OK, FALSE = outputs OFF.
-    pub interlock: &'a [u8],
+    /// Interlock number per actuator: 0 = OK, 1..=65535 = active (outputs OFF).
+    pub interlock: &'a [u16],
     /// Permissive per actuator: TRUE = new commands may start.
     pub permissive: &'a [u8],
     /// Raw position sensor values; `None` when called through `LVA_Execute`.
@@ -37,11 +37,11 @@ pub struct ExecuteInputs<'a> {
 impl ExecuteInputs<'_> {
     fn all_have_length(&self, count: usize) -> bool {
         self.command.len() == count
+            && self.interlock.len() == count
             && [
                 self.engaged_feedback,
                 self.disengaged_feedback,
                 self.mid_feedback,
-                self.interlock,
                 self.permissive,
             ]
             .iter()
@@ -58,7 +58,7 @@ impl ExecuteInputs<'_> {
                 mid: self.mid_feedback[index] != 0,
             },
             fault_reset: self.fault_reset,
-            interlock_ok: self.interlock[index] != 0,
+            interlock_id: self.interlock[index],
             permissive: self.permissive[index] != 0,
             position_raw: self.position_raw.map_or(0.0, |array| array[index]),
         }
@@ -386,6 +386,9 @@ fn record_events(
         } else {
             add(Event::FaultCleared, f64::from(outputs.fault_id));
         }
+    }
+    if now_probe.source != probe.source {
+        add(Event::InterlockSource, f64::from(now_probe.source));
     }
     if now_probe.interlock != probe.interlock {
         add(Event::InterlockChanged, f64::from(now_probe.interlock));

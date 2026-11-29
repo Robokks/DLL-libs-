@@ -155,12 +155,12 @@ class LVActuatorDll:
             "LVA_Close": [],
             "LVA_Configure": [C.c_int32, C.POINTER(ActuatorConfig)],
             "LVA_Execute": [C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32, C.POINTER(C.c_int8),
-                            u8p, u8p, u8p, u8p, u8p,
+                            u8p, u8p, u8p, u16p, u8p,
                             u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p, u8p, u32p, u8p, u16p],
             "LVA_ConfigureSensor": [C.c_int32, C.POINTER(ActuatorConfig),
                                     C.POINTER(SensorConfig)],
             "LVA_ExecuteSensor": [C.c_uint32, C.c_uint8, C.c_uint8, C.c_int32,
-                                  C.POINTER(C.c_int8), u8p, u8p, u8p, u8p, u8p, f32p,
+                                  C.POINTER(C.c_int8), u8p, u8p, u8p, u16p, u8p, f32p,
                                   u8p, u8p, u8p, u32p, u32p, u8p, u32p, u32p, u16p, u8p,
                                   u8p, u32p, u8p, f32p, f32p, u8p, u16p],
             "LVA_Reset": [C.c_int32],
@@ -180,7 +180,7 @@ class LVActuatorDll:
         self.disengaged_feedback = (C.c_uint8 * n)()
         self.mid_feedback = (C.c_uint8 * n)()
         self.fault_reset = 0   # common fault reset (U8)
-        self.interlock = (C.c_uint8 * n)(*([1] * n))
+        self.interlock = (C.c_uint16 * n)()  # interlock number per actuator, 0 = OK
         self.permissive = (C.c_uint8 * n)(*([1] * n))
         self.position_raw = (C.c_float * n)()
         # Outputs

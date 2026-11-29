@@ -116,7 +116,7 @@ previously configured sensor.
 | 6 | `engaged_feedback[]` | U8 (Bool) | Engaged limit switch / top proximity sensor |
 | 7 | `disengaged_feedback[]` | U8 (Bool) | Disengaged limit switch / bottom proximity sensor |
 | 8 | `mid_feedback[]` | U8 (Bool) | Mid limit switch / proximity sensor |
-| 9 | `interlock[]` | U8 (Bool) | TRUE = OK. FALSE turns the outputs OFF immediately |
+| 9 | `interlock[]` | **U16** | Interlock number: 0 = OK, 1–65535 = active, turns the outputs OFF immediately (DLL 2.0.0) |
 | 10 | `permissive[]` | U8 (Bool) | TRUE = a new command may start |
 | 10a | `position_raw[]` | SGL | **`LVA_ExecuteSensor` only**: analog sensor value (mA / V) |
 
@@ -388,7 +388,7 @@ See `simulator/README.md` and `simulator/LABVIEW_TESTING.md`.
 | Return code 8 (ARRAY_SIZE) | An array is not `count` long, or `count` ≠ `LVA_Init` count |
 | Return code 6 (NULL_POINTER) | An array terminal is unwired / empty array passed |
 | Return code 4 on Configure | A setting breaks a rule (SPEC.md section 11, 15.3, 16.1, 17.1) |
-| Outputs never turn ON | `system_health` FALSE, `interlock` FALSE, actuator faulted, or command unchanged since start-up (a command must **change** to start) |
+| Outputs never turn ON | `system_health` FALSE, an `interlock` number ≠ 0, actuator faulted, or command unchanged since start-up (a command must **change** to start) |
 | `command_error` = 7 | `permissive[]` FALSE; the command starts when it turns TRUE |
 | `command_error` = 5 | Mid with unknown position: send engage / disengage first (Momentary mid searches down automatically) |
 | Fault 5 right after a move | Wrong wiring (engaged / disengaged swapped) or a sensor of another position |

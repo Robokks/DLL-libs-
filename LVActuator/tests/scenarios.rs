@@ -79,7 +79,7 @@ struct Rig {
     disengaged: Vec<u8>,
     mid: Vec<u8>,
     reset: bool,
-    interlock: Vec<u8>,
+    interlock: Vec<u16>,
     permissive: Vec<u8>,
     position_raw: Vec<f32>,
     // Outputs
@@ -118,7 +118,7 @@ impl Rig {
             disengaged: vec![u8::from(config.feedback_count > 0); count],
             mid: vec![0; count],
             reset: false,
-            interlock: vec![1; count],
+            interlock: vec![0; count],
             permissive: vec![1; count],
             position_raw: vec![SENSOR_RAW_DISENGAGED; count],
             engage: vec![0; count],
@@ -622,11 +622,11 @@ fn system_health_false_turns_everything_off() {
 fn interlock_forces_off_and_waits_for_new_command() {
     let mut rig = Rig::single(config(SINGLE, 2, FEEDBACK_ONLY));
     rig.engage_completed(0);
-    rig.interlock[0] = 0;
+    rig.interlock[0] = 12;
     rig.advance(10);
     assert!(!rig.engage_out(0));
     assert!(!rig.task_over(0));
-    rig.interlock[0] = 1;
+    rig.interlock[0] = 0;
     rig.advance(10);
     assert!(!rig.engage_out(0), "no restart without a command change");
     assert_eq!(rig.fault(0), 0);
@@ -637,9 +637,27 @@ fn latched_interlock_raises_fault_8() {
     let mut cfg = config(DOUBLE, 2, FEEDBACK_ONLY);
     cfg.interlock_latch = 1;
     let mut rig = Rig::single(cfg);
-    rig.interlock[0] = 0;
+    rig.interlock[0] = 21;
     rig.advance(10);
     assert_eq!(rig.fault(0), fault_id(0, 8));
+    // The latched fault keeps which interlock caused it, also after the interlock clears.
+    rig.interlock[0] = 0;
+    rig.advance(10);
+    assert_eq!(rig.engine.probe(0).unwrap().source, 21);
+    assert!(
+        rig.trace_events().contains(&(0, 9, 21.0)),
+        "interlock source event"
+    );
+    rig.reset = true;
+    rig.advance(10);
+    rig.reset = false;
+    rig.advance(10);
+    assert_eq!(rig.fault(0), 0);
+    assert_eq!(
+        rig.engine.probe(0).unwrap().source,
+        0,
+        "cleared by fault reset"
+    );
 }
 
 #[test]
@@ -1452,10 +1470,11 @@ fn probe_follows_an_engage_command() {
 #[test]
 fn probe_shows_interlock_permissive_fault_and_health() {
     let mut rig = Rig::single(config(DOUBLE, 2, FEEDBACK_ONLY));
-    rig.interlock[0] = 0;
+    rig.interlock[0] = 37;
     rig.run();
-    assert_eq!(rig.probe(0), (40, 1), "interlock FALSE");
-    rig.interlock[0] = 1;
+    assert_eq!(rig.probe(0), (40, 1), "interlock 37 active");
+    assert_eq!(rig.engine.probe(0).unwrap().source, 37, "interlock source");
+    rig.interlock[0] = 0;
     rig.run();
     rig.permissive[0] = 0;
     rig.command(0, ENGAGE);

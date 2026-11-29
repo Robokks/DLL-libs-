@@ -194,7 +194,7 @@ Fault Enable is configured **per actuator, per command** (0, 1, 2). Fault number
 | Engaged feedback | Bool |
 | Disengaged feedback | Bool |
 | Mid feedback | Bool |
-| Interlock | Bool (TRUE = OK; FALSE = force solenoids OFF, see 14.1) |
+| Interlock | U16 interlock number (0 = OK; 1–65535 = active, force solenoids OFF, see 14.1) |
 | Permissive | Bool (TRUE = new commands allowed, see 14.1) |
 
 **Common inputs (one value for all actuators)**
@@ -333,9 +333,9 @@ Solenoid     ___/‾‾‾‾‾‾‾‾‾‾‾\__________   ON as long as cm
 
 | Input | Behavior |
 |---|---|
-| **Interlock = FALSE** | All solenoids of that actuator turn OFF immediately, the running activity is cancelled, Task Over = FALSE. Commands are ignored while FALSE. |
-| Interlock back to TRUE | Actuator waits for the next command change |
-| Interlock Latch = ON | The trip is also latched as fault n = 8 and needs a reset |
+| **Interlock = number ≠ 0** (DLL 2.0.0) | Interlock input is a **U16 interlock number** per actuator: 0 = OK, 1–65535 = the number of the interlock condition that is active (built in LabVIEW, e.g. the first active condition). All solenoids of that actuator turn OFF immediately, the running activity is cancelled, Task Over = FALSE. Commands are ignored while ≠ 0. The number is shown as **interlock source** (LVA_GetProbe) and written to the trace. |
+| Interlock back to 0 | Actuator waits for the next command change |
+| Interlock Latch = ON | The trip is also latched as fault n = 8 and needs a reset. The interlock source keeps **the number that caused the trip** until the fault reset (a reset while System Health is FALSE is ignored, 6A). |
 | **Permissive = FALSE** | A new command is not started (error `PERMISSIVE_MISSING`). A running activity continues. |
 
 ### 14.2 Solenoid mode: Pulse or Hold (double acting)
@@ -654,7 +654,7 @@ actuators. Text functions give readable names for the HMI.
 | 0010 | Idle, no command yet |
 | 0020 | System not healthy: outputs OFF |
 | 0030 | Fault latched: commands ignored |
-| 0040 | Interlock FALSE: solenoids forced OFF |
+| 0040 | Interlock active: solenoids forced OFF |
 | 0050 | Waiting for a command change (start-up, after reset or interlock) |
 | 1T01 | Command T: solenoid pulse running |
 | 1T02 | Command T: solenoid ON until feedback |
@@ -672,7 +672,7 @@ T = 1 disengage, 2 engage, 3 mid (e.g. 1201 = engage, pulse running).
 | ID | Reason |
 |---|---|
 | 0 | None |
-| 1 | Interlock input FALSE |
+| 1 | Interlock active (number in interlock source) |
 | 2 | Permissive missing at the command change |
 | 3 | System not healthy |
 | 4 | Fault latched: waiting for fault reset |
@@ -688,8 +688,22 @@ T = 1 disengage, 2 engage, 3 mid (e.g. 1201 = engage, pulse running).
 Rows of 5 DBL: time (ms), actuator ID, location ID, event ID, value. Events: 1 command
 changed (value = command), 2 location changed (value = location), 3 task over (value =
 position), 4 fault raised (value = fault ID), 5 fault cleared, 6 retry started (value =
-attempt), 7 command error (value = error code), 8 interlock changed (value = interlock).
+attempt), 7 command error (value = error code), 8 interlock reason changed (value =
+reason ID), 9 interlock source changed (value = interlock number, 0 = cleared).
+
+`LVA_GetProbe` also returns **interlock source** (U16 per actuator): the interlock number
+that stops the actuator, or the latched one while fault 8 is active (DLL 2.0.0).
 
 **Stuck detection:** an actuator whose time in location keeps growing in a 1xxx location
 shows exactly which step it waits in, and the interlock ID says why.
 
+
+## 19. Interlock number (DLL 2.0.0, breaking change)
+
+- `interlock[]` in `LVA_Execute` / `LVA_ExecuteSensor` is now a **U16 array of interlock
+  numbers**: 0 = OK, 1–65535 = active (was U8, TRUE = OK). In LabVIEW: change the array to
+  U16 and wire 0 for OK (old code that wired 1 for OK would now trip interlock 1).
+- `LVA_GetProbe` has a fifth array, **interlock_source** (U16): the interlock number that
+  stops each actuator, or the latched one while fault 8 is active (until fault reset).
+- Trace event 9 "interlock source" (value = interlock number, 0 = cleared), with the
+  actuator ID and time.

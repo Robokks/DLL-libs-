@@ -133,7 +133,8 @@ int32_t LVA_Execute(
     const int8_t *command,
     const uint8_t *engaged_feedback, const uint8_t *disengaged_feedback,
     const uint8_t *mid_feedback,
-    const uint8_t *interlock, const uint8_t *permissive,
+    const uint16_t *interlock, /* interlock number: 0 = OK, 1..65535 = active */
+    const uint8_t *permissive,
     /* outputs */
     uint8_t *engage, uint8_t *disengage, uint8_t *task_over,
     uint32_t *solenoid_timer_ms, uint32_t *feedback_timer_ms,
@@ -153,7 +154,8 @@ int32_t LVA_ExecuteSensor(
     const int8_t *command,
     const uint8_t *engaged_feedback, const uint8_t *disengaged_feedback,
     const uint8_t *mid_feedback,
-    const uint8_t *interlock, const uint8_t *permissive,
+    const uint16_t *interlock, /* interlock number: 0 = OK, 1..65535 = active */
+    const uint8_t *permissive,
     const float *position_raw,
     /* outputs */
     uint8_t *engage, uint8_t *disengage, uint8_t *task_over,
@@ -171,9 +173,10 @@ int32_t LVA_SetCycleCount(int32_t id, uint32_t value);
 int32_t LVA_SetSimulation(uint8_t enabled);
 int32_t LVA_GetVersion(uint32_t *major, uint32_t *minor, uint32_t *patch);
 
-/* Diagnostics (SPEC.md 18, DLL 1.5.0). Call after LVA_Execute. */
+/* Diagnostics (SPEC.md 18, DLL 2.0.0). Call after LVA_Execute. Arrays of count.
+   interlock_source = interlock number that stops each actuator (latched with fault 8). */
 int32_t LVA_GetProbe(int32_t count, uint32_t *location, uint32_t *interlock,
-                     uint32_t *time_in_location_ms);           /* arrays of count */
+                     uint32_t *time_in_location_ms, uint16_t *interlock_source);
 int32_t LVA_GetTrace(double *rows, uint32_t row_count, uint32_t *written); /* 5 DBL per row:
                      time ms, actuator ID, location ID, event ID, value; oldest first */
 int32_t LVA_GetLocationText(uint32_t id, char *buffer, uint32_t size);
