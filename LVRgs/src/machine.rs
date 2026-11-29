@@ -266,6 +266,14 @@ impl Machine {
         self.event(now, Event::Configured, 0.0);
     }
 
+    /// Planned path of the running motion: start point and steps (empty when idle).
+    pub fn path(&self) -> (Point, &[Step]) {
+        match &self.motion {
+            Some(m) => (m.path_start, m.path.steps()),
+            None => (Point::default(), &[]),
+        }
+    }
+
     /// The trace (section 11.3).
     pub fn trace(&self) -> &Trace {
         &self.trace

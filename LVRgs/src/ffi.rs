@@ -128,6 +128,50 @@ pub unsafe extern "C" fn RGS_GetTrace(buffer: *mut f64, rows: u32, count: *mut u
     })
 }
 
+/// Copies the planned path of the running motion as rows of 5 DBL (x, y, z, phase
+/// 1..5, table row 1..16 or 0) into `buffer` (`rows` rows). Row 0 is the start point
+/// (phase 0). `count` receives the rows written (0 when idle).
+///
+/// # Safety
+/// `buffer` must be writable for `rows × 5` DBL, `count` writable.
+#[no_mangle]
+pub unsafe extern "C" fn RGS_GetPath(buffer: *mut f64, rows: u32, count: *mut u32) -> i32 {
+    guarded(|| {
+        let Some(count) = count.as_mut() else {
+            return Err(ErrorCode::NullPointer);
+        };
+        if buffer.is_null() {
+            return Err(ErrorCode::NullPointer);
+        }
+        let guard = lock();
+        let machine = guard
+            .as_ref()
+            .and_then(Option::as_ref)
+            .ok_or(ErrorCode::NotInitialized)?;
+        let (start, steps) = machine.path();
+        let out = std::slice::from_raw_parts_mut(buffer, rows as usize * 5);
+        let mut written = 0;
+        if !steps.is_empty() {
+            let start_row = [start.x, start.y, start.z, 0.0, 0.0];
+            let rows_iter = std::iter::once(start_row).chain(steps.iter().map(|step| {
+                [
+                    step.target.x,
+                    step.target.y,
+                    step.target.z,
+                    step.phase.map_or(0.0, |p| p as i32 as f64 + 1.0),
+                    step.row.map_or(0.0, |r| r as f64 + 1.0),
+                ]
+            }));
+            for (row, values) in out.chunks_exact_mut(5).zip(rows_iter) {
+                row.copy_from_slice(&values);
+                written += 1;
+            }
+        }
+        *count = written;
+        Ok(())
+    })
+}
+
 /// Copies `text` as a C string into `buffer` (`size` bytes, truncated).
 unsafe fn write_text(text: &str, buffer: *mut c_char, size: u32) -> Result<(), ErrorCode> {
     if buffer.is_null() || size == 0 {

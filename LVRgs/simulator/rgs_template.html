@@ -1,0 +1,450 @@
+<title>RGS Gear Shifter Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: robot cell console. Controls left, the two views (2D gate, 3D robot) centre,
+   probe / diagnostics right; trace full width below. Numbers in mono. */
+:root {
+  --bg: #edf0f2; --panel: #ffffff; --sunk: #f4f6f7; --line: #d3dade; --text: #162026;
+  --muted: #596872; --accent: #0d6f8f; --on-accent: #ffffff; --accent-soft: #d9ecf3;
+  --low: #2f7d4f; --high: #b8621b; --neutral: #6a5fb8; --path: #0d6f8f; --target: #c4334a;
+  --actual: #162026; --grid: #e3e8eb;
+  --good: #1d7a3a; --good-soft: #dcf0e2; --warn: #9a6300; --warn-soft: #f8ecd2; --bad: #b3261e; --bad-soft: #f8dedb;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1418; --panel: #162026; --sunk: #11191e; --line: #283640; --text: #e1e9ed; --muted: #92a3ad;
+  --accent: #4fb6d6; --on-accent: #0b1418; --accent-soft: #15333d; --low: #6fcf91; --high: #f0a35e;
+  --neutral: #a99cf0; --path: #4fb6d6; --target: #f2788a; --actual: #e1e9ed; --grid: #1f2b33;
+  --good: #6fd08f; --good-soft: #17301f; --warn: #e6b45a; --warn-soft: #352a14; --bad: #f28b82; --bad-soft: #3a1c1a;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1418; --panel: #162026; --sunk: #11191e; --line: #283640; --text: #e1e9ed; --muted: #92a3ad;
+  --accent: #4fb6d6; --on-accent: #0b1418; --accent-soft: #15333d; --low: #6fcf91; --high: #f0a35e;
+  --neutral: #a99cf0; --path: #4fb6d6; --target: #f2788a; --actual: #e1e9ed; --grid: #1f2b33;
+  --good: #6fd08f; --good-soft: #17301f; --warn: #e6b45a; --warn-soft: #352a14; --bad: #f28b82; --bad-soft: #3a1c1a;
+  color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.shell { max-width: 1440px; margin: 0 auto; padding-block: 16px 36px; display: grid; gap: 14px; }
+header.top { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: end; justify-content: space-between; }
+h1 { margin: 0; font-size: 21px; text-wrap: balance; }
+.sub { margin: 2px 0 0; color: var(--muted); max-width: 72ch; }
+.badge { font: 500 12px var(--font-num); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; background: var(--panel); white-space: nowrap; }
+.cols { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 330px); gap: 14px; align-items: start; }
+@media (max-width: 1180px) { .cols { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); } .probe { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: grid; gap: 14px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.panel > h2 { margin: 0; padding: 11px 14px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.body { padding: 0 14px 14px; display: grid; gap: 10px; }
+label.f { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+input, select { font: 13px var(--font-ui); color: var(--text); background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; min-width: 0; }
+input[type="number"] { font-family: var(--font-num); }
+input[type="range"] { padding: 0; accent-color: var(--accent); }
+button { font: 600 13px var(--font-ui); border-radius: 6px; padding: 7px 10px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.on { background: var(--accent-soft); border-color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gears { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.gears button { font-family: var(--font-num); padding: 7px 0; border-left-width: 4px; }
+.gears button.low { border-left-color: var(--low); } .gears button.high { border-left-color: var(--high); }
+.gears button.neutral { border-left-color: var(--neutral); }
+.gears button.sel { background: var(--accent-soft); border-color: var(--accent); }
+.gears button.cur { box-shadow: inset 0 0 0 2px var(--good); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--sunk); font-weight: 500; }
+.seg button.on { background: var(--accent); color: var(--on-accent); }
+.views { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+canvas { width: 100%; display: block; background: var(--sunk); border-radius: 8px; border: 1px solid var(--line); touch-action: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dotted var(--line); font-size: 13px; }
+.kv span { color: var(--muted); } .kv b { font: 500 13px var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+.state { display: grid; gap: 4px; padding: 10px 12px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); }
+.state .big { font: 600 18px var(--font-ui); }
+.loc { font: 500 13px var(--font-num); color: var(--accent); }
+.pill { display: inline-block; font: 600 11px var(--font-ui); padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; }
+.pill.good { background: var(--good-soft); color: var(--good); } .pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); } .pill.idle { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+td.n { font-family: var(--font-num); text-align: right; }
+.hint { margin: 0; font-size: 12px; color: var(--muted); }
+</style>
+
+<div class="shell">
+  <header class="top">
+    <div>
+      <h1>RGS Gear Shifter Simulator</h1>
+      <p class="sub">The real LVRgs block (compiled to WebAssembly from the DLL source) drives a simulated 3-axis robot. Watch the planned path in the gate pattern and in 3D, and the DLL's own probe outputs.</p>
+    </div>
+    <div class="row">
+      <select id="preset" aria-label="Gearbox"></select>
+      <span class="badge" id="version">loading…</span>
+    </div>
+  </header>
+
+  <div class="cols">
+    <div class="stack">
+      <section class="panel"><h2>Command</h2>
+        <div class="body">
+          <div class="row"><div class="seg" id="mode"><button type="button" data-m="0" class="on">Auto</button><button type="button" data-m="1">Manual</button></div></div>
+          <div id="autoBox" class="body" style="padding:0">
+            <div class="gears" id="gears"></div>
+            <p class="hint">Select a gear, then Start. Green = low range, orange = high, violet = neutral.</p>
+          </div>
+          <div id="manBox" class="body" style="padding:0" hidden>
+            <div class="grid3">
+              <label class="f">Set X<input id="setX" type="number" value="0"></label>
+              <label class="f">Set Y<input id="setY" type="number" value="0"></label>
+              <label class="f">Set Z<input id="setZ" type="number" value="0"></label>
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" class="primary" id="start">Start</button>
+            <button type="button" class="danger" id="stop">Stop</button>
+            <button type="button" id="home">Home</button>
+            <button type="button" id="ack">Operator ack</button>
+            <button type="button" id="reset">Fault reset</button>
+          </div>
+          <label class="f">Last range (before power down)<select id="lastRange"><option value="0">Low</option><option value="1">High</option></select></label>
+        </div>
+      </section>
+      <section class="panel"><h2>Robot and faults</h2>
+        <div class="body">
+          <label class="f">Simulation speed <input id="simSpeed" type="range" min="0.25" max="4" step="0.25" value="1"></label>
+          <label class="f">Drive speed, % of command <input id="driveSpeed" type="range" min="0" max="100" step="5" value="100"></label>
+          <div class="row">
+            <button type="button" id="block">Block synchronizer</button>
+            <button type="button" id="spike">Torque spike</button>
+            <button type="button" id="nudge">Move lever by hand</button>
+          </div>
+          <p class="hint">Block: the engage phase stalls with high torque (retry, then "engage failed"). Move by hand: the lever position becomes unknown (homing needed).</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <div class="views">
+        <section class="panel"><h2>Gate pattern (2D) <span class="badge" id="axes2d"></span></h2>
+          <div class="body"><canvas id="c2d" width="1000" height="560" aria-label="Gate pattern"></canvas>
+            <div class="legend"><span><i style="background:var(--low)"></i>Low range</span><span><i style="background:var(--high)"></i>High range</span><span><i style="background:var(--neutral)"></i>Neutral</span><span><i style="background:var(--path)"></i>Planned path</span><span><i style="background:var(--target)"></i>Commanded</span><span><i style="background:var(--actual)"></i>Robot</span></div>
+          </div>
+        </section>
+        <section class="panel"><h2>Robot (3D) <span class="badge">drag to rotate</span></h2>
+          <div class="body"><canvas id="c3d" width="1000" height="560" aria-label="3D robot view"></canvas>
+            <p class="hint">Z = 0 is the gripper lifted; the vertical rod shows the gripper height.</p>
+          </div>
+        </section>
+      </div>
+      <section class="panel"><h2>Planned path <span class="badge" id="pathInfo">idle</span></h2>
+        <div class="body"><div class="scroll"><table id="path"></table></div></div>
+      </section>
+    </div>
+
+    <div class="stack probe">
+      <section class="panel"><h2>Probe <span class="badge" id="cycle">cycle 0</span></h2>
+        <div class="body">
+          <div class="state"><span class="big" id="stateName">–</span><span class="loc" id="location">–</span><span id="interlock" class="hint">–</span></div>
+          <div id="kv"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel"><h2>Event trace (DLL ring buffer, newest first)</h2>
+    <div class="body"><div class="scroll"><table id="trace"></table></div></div>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ------------------------------------------------------------ layouts (SPEC.md, src/*.rs)
+const CFG = 289, ROW = 15, IN = 21, OUT = 28;
+const O = { index: 0, step: 1, steps: 2, pos: 3, vel: 6, tq: 9, gear: 12, range: 13, busy: 14, inpos: 15, done: 16, homeDone: 17, homed: 18, state: 19, fault: 20, retry: 21, total: 22, phase: 23, loc: 24, il: 25, locMs: 26, ev: 27 };
+const STATES = ["Not homed", "Homing", "Waiting for operator", "Engaging Z", "Ready", "Moving", "Fault"];
+const PHASES = ["–", "Disengage", "Select", "Engage", "Homing", "Manual"];
+const NAMES = ["1","2","3","4","5","6","7","8","9","10","11","12","R1","R2","N-L","N-H"];
+const GEAR_ID = r => r < 12 ? r + 1 : r === 12 ? -1 : r === 13 ? -2 : 0;
+
+// ------------------------------------------------------------ gearbox presets
+function row(x, y, z, high = 0, curve = [], engage = 0) { return { enabled: 1, high, x, y, z, curve, engage }; }
+const PRESETS = {
+  "6-speed + R, type A (Y = shift)": {
+    shiftY: 1, neutralCurve: [],
+    rows: { 0: row(-40, 20, 10), 1: row(-40, -50, 10), 2: row(0, 50, 10), 3: row(0, -50, 10), 4: row(40, 50, 10, 0, [[42, 25]]), 5: row(40, -50, 10),
+            12: row(80, -50, 10, 0, [[80, -20]], 30), 14: row(0, 0, 10), 15: row(0, 0, 10, 1) } },
+  "12-speed, 2 ranges, curves (Y = shift)": {
+    shiftY: 1, neutralCurve: [[40, -8]],
+    rows: { 0: row(-100, 45, 12), 1: row(-100, -45, 12), 2: row(-60, 45, 12), 3: row(-60, -45, 12), 4: row(-20, 45, 12, 0, [[-18, 20], [-12, 38]]), 5: row(-20, -45, 12),
+            6: row(60, 45, 14, 1), 7: row(60, -45, 14, 1), 8: row(100, 45, 14, 1), 9: row(100, -45, 14, 1), 10: row(140, 45, 14, 1, [[142, 22]]), 11: row(140, -60, 14, 1),
+            12: row(-140, -45, 12, 0, [], 30), 13: row(180, -45, 14, 1, [], 30), 14: row(-60, 0, 12), 15: row(100, 0, 14, 1) } },
+  "6-speed + R, type B (X = shift)": {
+    shiftY: 0, neutralCurve: [],
+    rows: { 0: row(20, -40, 10), 1: row(-50, -40, 10), 2: row(50, 0, 10), 3: row(-50, 0, 10), 4: row(50, 40, 10), 5: row(-50, 40, 10),
+            12: row(-50, 80, 10, 0, [], 30), 14: row(0, 0, 10), 15: row(0, 0, 10, 1) } },
+};
+let preset = Object.keys(PRESETS)[0];
+const SETTINGS = { dis: 120, sel: 150, eng: 80, vmax: [250, 250, 80], timeout: 1500, manual: 60, tq: 85, filter: 60, retries: 3, delay: 400, retryPct: 50, homeSpeed: 40 };
+
+// ------------------------------------------------------------ WebAssembly DLL
+const WASM_BASE64 = "__WASM_BASE64__";
+let dll, P = {};
+const f64 = (p, n) => new Float64Array(dll.memory.buffer, p, n);
+const u32 = (p, n) => new Uint32Array(dll.memory.buffer, p, n);
+async function load() {
+  const bytes = Uint8Array.from(atob(WASM_BASE64), c => c.charCodeAt(0));
+  dll = (await WebAssembly.instantiate(bytes, {})).instance.exports;
+  let at = dll.memory.grow(2) * 65536; // own pages, never handed out by the Rust allocator
+  const take = n => { const p = at; at += Math.ceil(n / 8) * 8; return p; };
+  P.cfg = take(CFG * 8); P.inp = take(IN * 8); P.out = take(OUT * 8); P.trace = take(256 * 4 * 8);
+  P.path = take(32 * 5 * 8); P.n = take(8); P.text = take(256); P.ver = take(12);
+  dll.RGS_GetVersion(P.ver, P.ver + 4, P.ver + 8);
+  const v = u32(P.ver, 3);
+  document.getElementById("version").textContent = `DLL v${v[0]}.${v[1]}.${v[2]} · WebAssembly`;
+}
+const textCache = new Map();
+function text(fn, id) {
+  const key = fn + id;
+  if (!textCache.has(key)) { dll[fn](id, P.text, 256); const b = new Uint8Array(dll.memory.buffer, P.text, 256); textCache.set(key, new TextDecoder().decode(b.subarray(0, b.indexOf(0)))); }
+  return textCache.get(key);
+}
+
+// ------------------------------------------------------------ configuration
+let table; // [{enabled, high, x, y, z, curve, engage}] x16
+function configure() {
+  const p = PRESETS[preset];
+  table = Array.from({ length: 16 }, (_, r) => p.rows[r] ? { ...p.rows[r] } : { enabled: 0, high: 0, x: 0, y: 0, z: 0, curve: [], engage: 0 });
+  const c = f64(P.cfg, CFG); c.fill(0);
+  c[0] = p.shiftY;
+  table.forEach((t, r) => {
+    const o = 1 + r * ROW;
+    c.set([t.enabled, t.high, t.x, t.y, t.z, t.curve.length], o);
+    t.curve.forEach(([x, y], i) => { c[o + 6 + 2 * i] = x; c[o + 7 + 2 * i] = y; });
+    c[o + 14] = t.engage;
+  });
+  c[241] = p.neutralCurve.length; p.neutralCurve.forEach(([x, y], i) => { c[242 + 2 * i] = x; c[243 + 2 * i] = y; });
+  const s = SETTINGS;
+  c.set([s.dis, s.sel, s.eng, ...s.vmax, s.timeout, s.manual, -250, -250, -10, 250, 250, 60], 250);
+  for (let i = 0; i < 15; i++) c[264 + i] = s.tq;
+  c.set([s.filter, 0, s.retries, s.delay, s.retryPct, 0, 1, 0, 0, s.homeSpeed], 279);
+  dll.RGS_Init();
+  const code = dll.RGS_Configure(now, P.cfg);
+  if (code !== 0) throw new Error("RGS_Configure returned " + code);
+  robot = { pos: [0, 0, 0], trail: [], blockMs: 0, spikeMs: 0 };
+  const n = table[14]; robot.pos = [n.x + 7, n.y + 5, 0]; // somewhere unknown after power-up
+  document.getElementById("axes2d").textContent = p.shiftY ? "shift = Y · select = X" : "shift = X · select = Y";
+  renderGears();
+}
+
+// ------------------------------------------------------------ simulation loop
+let now = 1000, cycle = 0, robot, out = new Float64Array(OUT), path = [], target = 15;
+const pulses = { start: 0, stop: 0, home: 0, ack: 0, reset: 0 };
+let manual = 0, stopHeld = false;
+const CYCLE_MS = 10;
+function step() {
+  now += CYCLE_MS; cycle++;
+  const i = f64(P.inp, IN); i.fill(0);
+  i[0] = manual; i[1] = GEAR_ID(target); i[2] = table[target].high;
+  i[3] = +document.getElementById("setX").value; i[4] = +document.getElementById("setY").value; i[5] = +document.getElementById("setZ").value;
+  i[6] = pulses.start > 0 ? 1 : 0; i[7] = stopHeld ? 1 : 0; i[8] = pulses.reset > 0 ? 1 : 0; i[9] = pulses.home > 0 ? 1 : 0; i[10] = pulses.ack > 0 ? 1 : 0;
+  i[11] = +document.getElementById("lastRange").value;
+  i.set(robot.pos, 12); i.set([0.2, 0.2, 0.2], 15);
+  const blocked = robot.blockMs > 0 && out[O.phase] === 3;
+  i.set(blocked || robot.spikeMs > 0 ? [20, 97, 15] : [8 + Math.random() * 6, 10 + Math.random() * 8, 5], 18);
+  for (const k in pulses) if (pulses[k] > 0) pulses[k]--;
+  dll.RGS_Execute(now, P.inp, P.out);
+  out = Float64Array.from(f64(P.out, OUT));
+  // Robot follows the commanded position at the commanded velocity.
+  const dt = CYCLE_MS / 1000, drive = +document.getElementById("driveSpeed").value / 100;
+  if (!blocked) for (let a = 0; a < 3; a++) {
+    const e = out[O.pos + a] - robot.pos[a], s = out[O.vel + a] * dt * drive;
+    robot.pos[a] += Math.max(-s, Math.min(s, e));
+  }
+  if (robot.blockMs > 0) robot.blockMs -= CYCLE_MS;
+  if (robot.spikeMs > 0) robot.spikeMs -= CYCLE_MS;
+  if (cycle % 3 === 0) { robot.trail.push([...robot.pos]); if (robot.trail.length > 400) robot.trail.shift(); }
+  if (out[O.busy] && out[O.step] === 1) readPath();
+  if (!out[O.busy]) path = [];
+}
+function readPath() {
+  dll.RGS_GetPath(P.path, 32, P.n);
+  const n = u32(P.n, 1)[0], b = f64(P.path, n * 5);
+  path = Array.from({ length: n }, (_, k) => Array.from(b.subarray(k * 5, k * 5 + 5)));
+}
+
+// ------------------------------------------------------------ 2D gate view
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function shiftSelect(p) { const sy = PRESETS[preset].shiftY; return sy ? { sh: p[1], se: p[0] } : { sh: p[0], se: p[1] }; }
+function draw2d() {
+  const cv = document.getElementById("c2d"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const pts = table.filter(t => t.enabled).flatMap(t => [[t.x, t.y], ...t.curve]);
+  const ss = pts.map(p => shiftSelect(p));
+  const se = ss.map(s => s.se), sh = ss.map(s => s.sh);
+  const minSe = Math.min(...se) - 25, maxSe = Math.max(...se) + 25, minSh = Math.min(...sh) - 25, maxSh = Math.max(...sh) + 25;
+  const k = Math.min((W - 60) / (maxSe - minSe), (H - 60) / (maxSh - minSh));
+  const X = s => 30 + (s - minSe) * k + ((W - 60) - (maxSe - minSe) * k) / 2;
+  const Y = s => H - 30 - (s - minSh) * k - ((H - 60) - (maxSh - minSh) * k) / 2;
+  const P2 = p => { const s = shiftSelect(p); return [X(s.se), Y(s.sh)]; };
+  g.font = "13px IBM Plex Mono, monospace"; g.lineCap = "round";
+  // Neutral lines and gates
+  for (const nr of [14, 15]) {
+    const n = table[nr], ns = shiftSelect([n.x, n.y]).sh;
+    const gates = table.filter((t, r) => t.enabled && r < 14 && t.high === n.high);
+    if (!gates.length) continue;
+    const sel = gates.map(t => shiftSelect([t.x, t.y]).se).concat([shiftSelect([n.x, n.y]).se]);
+    g.strokeStyle = css("--neutral"); g.lineWidth = 2; g.setLineDash([6, 5]);
+    g.beginPath(); g.moveTo(X(Math.min(...sel)), Y(ns)); g.lineTo(X(Math.max(...sel)), Y(ns)); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = css("--line"); g.lineWidth = 6;
+    for (const t of gates) { const s = shiftSelect([t.x, t.y]); g.beginPath(); g.moveTo(X(s.se), Y(ns)); for (const c of t.curve) { const q = P2(c); g.lineTo(q[0], q[1]); } g.lineTo(X(s.se), Y(s.sh)); g.stroke(); }
+  }
+  // Planned path
+  if (path.length) {
+    g.strokeStyle = css("--path"); g.lineWidth = 3; g.beginPath();
+    path.forEach((p, i) => { const q = P2(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
+    path.forEach((p, i) => { const q = P2(p); g.fillStyle = i === out[O.step] ? css("--target") : css("--path"); g.beginPath(); g.arc(q[0], q[1], i === out[O.step] ? 6 : 4, 0, 7); g.fill(); });
+  }
+  // Positions
+  table.forEach((t, r) => {
+    if (!t.enabled) return;
+    const q = P2([t.x, t.y]), color = r >= 14 ? css("--neutral") : t.high ? css("--high") : css("--low");
+    g.fillStyle = color; g.beginPath(); g.arc(q[0], q[1], r >= 14 ? 9 : 13, 0, 7); g.fill();
+    if (r === target) { g.strokeStyle = css("--text"); g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 17, 0, 7); g.stroke(); }
+    g.fillStyle = css("--panel"); g.textAlign = "center"; g.textBaseline = "middle"; g.font = "600 12px IBM Plex Mono, monospace";
+    g.fillText(r >= 14 ? "" : NAMES[r], q[0], q[1] + 1);
+    if (r >= 14) { g.fillStyle = color; g.fillText(NAMES[r], q[0], q[1] - 18); }
+  });
+  // Trail, commanded target, robot
+  g.strokeStyle = css("--muted"); g.lineWidth = 1.5; g.globalAlpha = 0.6; g.beginPath();
+  robot.trail.forEach((p, i) => { const q = P2(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); g.globalAlpha = 1;
+  const c = P2([out[O.pos], out[O.pos + 1]]); g.strokeStyle = css("--target"); g.lineWidth = 2.5; g.beginPath(); g.arc(c[0], c[1], 9, 0, 7); g.stroke();
+  const a = P2(robot.pos); g.fillStyle = css("--actual"); g.beginPath(); g.arc(a[0], a[1], 6, 0, 7); g.fill();
+  g.textAlign = "left"; g.textBaseline = "alphabetic"; g.fillStyle = css("--muted"); g.font = "12px IBM Plex Sans, sans-serif";
+  g.fillText("select →", W - 80, H - 10); g.save(); g.translate(14, 90); g.rotate(-Math.PI / 2); g.fillText("shift →", 0, 0); g.restore();
+}
+
+// ------------------------------------------------------------ 3D view (own projection, drag to rotate)
+let yaw = -0.7, pitch = 0.5;
+function draw3d() {
+  const cv = document.getElementById("c3d"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const en = table.filter(t => t.enabled), xs = en.map(t => t.x), ys = en.map(t => t.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 60) + 60, zTop = 40;
+  const k = Math.min(W, H) / span * 1.35;
+  // Z drawn exaggerated x2 so the gripper movement is visible.
+  const proj = ([x, y, z]) => {
+    const px = x - cx, py = y - cy, pz = -(z) * 2 + zTop;
+    const rx = px * Math.cos(yaw) - py * Math.sin(yaw), ry = px * Math.sin(yaw) + py * Math.cos(yaw);
+    return [W / 2 + rx * k, H * 0.58 + (ry * Math.sin(pitch) - pz * Math.cos(pitch)) * k];
+  };
+  const line = (a, b, color, w = 1, dash = []) => { const p = proj(a), q = proj(b); g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.setLineDash([]); };
+  // Floor grid at the engaged height (z of N-L)
+  const zf = table[14].z;
+  for (let s = -span / 2; s <= span / 2; s += 20) { line([cx + s, cy - span / 2, zf], [cx + s, cy + span / 2, zf], css("--grid")); line([cx - span / 2, cy + s, zf], [cx + span / 2, cy + s, zf], css("--grid")); }
+  // Axes
+  const o = [Math.min(...xs) - 15, Math.min(...ys) - 15, zf];
+  [["X", [40, 0, 0], "--target"], ["Y", [0, 40, 0], "--low"], ["Z", [0, 0, -20], "--path"]].forEach(([n, d, c]) => {
+    const e = [o[0] + d[0], o[1] + d[1], o[2] + d[2]]; line(o, e, css(c), 2.5); const p = proj(e); g.fillStyle = css(c); g.font = "600 13px IBM Plex Mono, monospace"; g.fillText(n, p[0] + 4, p[1]);
+  });
+  // Positions
+  table.forEach((t, r) => {
+    if (!t.enabled) return;
+    const p = proj([t.x, t.y, t.z]); g.fillStyle = r >= 14 ? css("--neutral") : t.high ? css("--high") : css("--low");
+    g.beginPath(); g.arc(p[0], p[1], 6, 0, 7); g.fill(); g.fillStyle = css("--muted"); g.font = "12px IBM Plex Mono, monospace"; g.fillText(NAMES[r], p[0] + 8, p[1] - 6);
+  });
+  // Path, trail
+  for (let i = 1; i < path.length; i++) line(path[i - 1], path[i], css("--path"), 3);
+  g.globalAlpha = 0.55; for (let i = 1; i < robot.trail.length; i++) line(robot.trail[i - 1], robot.trail[i], css("--muted"), 1.5); g.globalAlpha = 1;
+  // Gripper: rod from the top down to the actual Z, head at the actual position.
+  const top = [robot.pos[0], robot.pos[1], -12];
+  line(top, robot.pos, css("--actual"), 4);
+  const h = proj(robot.pos); g.fillStyle = css("--actual"); g.beginPath(); g.arc(h[0], h[1], 7, 0, 7); g.fill();
+  const t = proj([out[O.pos], out[O.pos + 1], out[O.pos + 2]]); g.strokeStyle = css("--target"); g.lineWidth = 2.5; g.beginPath(); g.arc(t[0], t[1], 10, 0, 7); g.stroke();
+}
+(function drag() {
+  const cv = document.getElementById("c3d"); let last = null;
+  cv.addEventListener("pointerdown", e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if (!last) return; yaw += (e.clientX - last[0]) * 0.01; pitch = Math.max(0.05, Math.min(1.5, pitch + (e.clientY - last[1]) * 0.01)); last = [e.clientX, e.clientY]; });
+  cv.addEventListener("pointerup", () => { last = null; });
+})();
+
+// ------------------------------------------------------------ panels
+function renderGears() {
+  document.getElementById("gears").innerHTML = table.map((t, r) => t.enabled ?
+    `<button type="button" data-r="${r}" class="${r >= 14 ? "neutral" : t.high ? "high" : "low"}">${NAMES[r]}</button>` : "").join("");
+}
+const fmt = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : "NaN";
+let lastTrace = "";
+function renderPanels() {
+  document.getElementById("cycle").textContent = `cycle ${cycle}`;
+  const st = out[O.state], fault = out[O.fault];
+  document.getElementById("stateName").innerHTML = `${STATES[st] ?? "?"} ${fault ? `<span class="pill bad">${text("RGS_GetFaultText", fault)}</span>` : out[O.done] ? '<span class="pill good">done</span>' : ""}`;
+  document.getElementById("location").textContent = `${String(out[O.loc]).padStart(4, "0")} · ${text("RGS_GetLocationText", out[O.loc])} · ${(out[O.locMs] / 1000).toFixed(1)} s`;
+  document.getElementById("interlock").textContent = out[O.il] ? `Interlock ${out[O.il]}: ${text("RGS_GetInterlockText", out[O.il])}` : "No interlock";
+  const gear = out[O.gear] === -99 ? "unknown" : out[O.gear] === 0 ? (out[O.range] ? "N-H" : "N-L") : out[O.gear] < 0 ? "R" + -out[O.gear] : out[O.gear];
+  const rows = [
+    ["Current gear", gear], ["Homed", out[O.homed] ? "yes" : "no"], ["Phase", PHASES[out[O.phase]]],
+    ["Step", out[O.steps] ? `${out[O.step]} / ${out[O.steps]}` : "–"], ["Position index", out[O.index] ? NAMES[out[O.index] - 1] : "–"],
+    ["Command X / Y / Z", `${fmt(out[O.pos])} / ${fmt(out[O.pos + 1])} / ${fmt(out[O.pos + 2])}`],
+    ["Actual X / Y / Z", `${fmt(robot.pos[0])} / ${fmt(robot.pos[1])} / ${fmt(robot.pos[2])}`],
+    ["Velocity X / Y / Z", `${fmt(out[O.vel])} / ${fmt(out[O.vel + 1])} / ${fmt(out[O.vel + 2])}`],
+    ["Torque limit", `${fmt(out[O.tq], 0)} %`], ["In position", out[O.inpos] ? "yes" : "no"],
+    ["Retries (shift / total)", `${out[O.retry]} / ${out[O.total]}`], ["Last event", text("RGS_GetEventText", out[O.ev])],
+  ];
+  document.getElementById("kv").innerHTML = rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("");
+  document.querySelectorAll("#gears button").forEach(b => { const r = +b.dataset.r; b.classList.toggle("sel", r === target); b.classList.toggle("cur", out[O.homed] && GEAR_ID(r) === out[O.gear] && (r < 14 || (r === 15) === !!out[O.range])); });
+  document.getElementById("pathInfo").textContent = path.length ? `${path.length - 1} steps` : "idle";
+  document.getElementById("path").innerHTML = path.length ? `<thead><tr><th>#</th><th>Phase</th><th>Position</th><th class="n">X</th><th class="n">Y</th><th class="n">Z</th></tr></thead><tbody>${path.map((p, i) =>
+    `<tr style="${i === out[O.step] ? "background:var(--accent-soft)" : ""}"><td>${i || "start"}</td><td>${PHASES[p[3]]}</td><td>${p[4] ? NAMES[p[4] - 1] : "–"}</td><td class="n">${fmt(p[0])}</td><td class="n">${fmt(p[1])}</td><td class="n">${fmt(p[2])}</td></tr>`).join("")}</tbody>` : "";
+  // Trace
+  dll.RGS_GetTrace(P.trace, 256, P.n);
+  const n = u32(P.n, 1)[0], t = f64(P.trace, n * 4);
+  const key = n + ":" + (n ? t[(n - 1) * 4] + "," + t[(n - 1) * 4 + 2] : "");
+  if (key !== lastTrace) {
+    lastTrace = key;
+    const items = [];
+    for (let i = n - 1; i >= Math.max(0, n - 40); i--) { const [ms, loc, ev, val] = t.subarray(i * 4, i * 4 + 4); items.push(`<tr><td class="n">${(ms / 1000).toFixed(2)} s</td><td class="n">${String(loc).padStart(4, "0")}</td><td>${text("RGS_GetLocationText", loc)}</td><td>${text("RGS_GetEventText", ev)}</td><td class="n">${val}</td></tr>`); }
+    document.getElementById("trace").innerHTML = `<thead><tr><th class="n">Time</th><th class="n">Loc</th><th>Location</th><th>Event</th><th class="n">Value</th></tr></thead><tbody>${items.join("")}</tbody>`;
+  }
+}
+
+// ------------------------------------------------------------ controls
+document.getElementById("gears").addEventListener("click", e => { const b = e.target.closest("button"); if (b) target = +b.dataset.r; });
+document.getElementById("mode").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; manual = +b.dataset.m;
+  document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b));
+  document.getElementById("autoBox").hidden = !!manual; document.getElementById("manBox").hidden = !manual;
+});
+for (const k of ["start", "home", "ack", "reset"]) document.getElementById(k).addEventListener("click", () => { pulses[k] = 3; });
+document.getElementById("stop").addEventListener("click", e => { stopHeld = !stopHeld; e.currentTarget.classList.toggle("on", stopHeld); e.currentTarget.textContent = stopHeld ? "Release stop" : "Stop"; });
+document.getElementById("block").addEventListener("click", () => { robot.blockMs = 20000; });
+document.getElementById("spike").addEventListener("click", () => { robot.spikeMs = 300; });
+document.getElementById("nudge").addEventListener("click", () => { robot.pos[0] += 9; robot.pos[1] -= 7; });
+document.getElementById("preset").innerHTML = Object.keys(PRESETS).map(n => `<option>${n}</option>`).join("");
+document.getElementById("preset").addEventListener("change", e => { preset = e.target.value; path = []; target = 15; configure(); });
+
+// ------------------------------------------------------------ start
+let acc = 0, lastT = performance.now();
+function frame(t) {
+  acc += Math.min(100, t - lastT) * +document.getElementById("simSpeed").value; lastT = t;
+  while (acc >= CYCLE_MS) { step(); acc -= CYCLE_MS; }
+  draw2d(); draw3d(); renderPanels();
+  requestAnimationFrame(frame);
+}
+(async () => {
+  try { await load(); configure(); }
+  catch (e) { document.getElementById("version").textContent = "WebAssembly failed: " + e.message; return; }
+  for (let i = 0; i < 2; i++) step();
+  requestAnimationFrame(frame);
+})();
+</script>
