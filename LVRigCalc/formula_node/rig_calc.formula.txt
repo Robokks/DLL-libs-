@@ -40,6 +40,8 @@ float64 pf;
 float64 pr;
 float64 tsum;
 float64 rshare;
+float64 nmid;
+int32 tab;
 float64 stol;
 
 k = 2.0 * 3.141592653589793 / 60.0 / 1000.0;   // kW per (Nm x rpm)
@@ -146,7 +148,7 @@ if (b2b) {
 }
 
 // ---------------------------------------------------------------- ratios, gear detection
-ratio_valid = 0; r_all = 0; gear = 0; gear_err = 0;
+ratio_valid = 0; r_all = 0; gear = 0; gear_err = 0; r_t1 = 0; r_t2 = 0; gear2 = 0; gear2_err = 0;
 r_front = 0; r_front_err = 0; r_rear = 0; r_rear_err = 0; r_pto = 0; r_pto_err = 0;
 ok = navail[0] && abs(sh_n[0]) >= ms;
 for (s = 1; s < 8; s++) {
@@ -173,7 +175,29 @@ if (ok) {
         r_pto = sh_n[0] / sh_n[7];
         if (exp_pto != 0) r_pto_err = (r_pto - exp_pto) / exp_pto * 100;
     }
-    if (trans) {
+    if (b2b) {
+        // Back-to-back, coupled output to output at MID: T1 = IP/MID (table 1),
+        // T2 = OP/MID (table 2). MID speed measured or n_IP / b2b_ratio1.
+        ok = 0; nmid = 0;
+        if (mid_measured > 0.5) { if (navail[2]) { nmid = sh_n[2]; ok = 1; } }
+        else if (b2b_ratio1 != 0) { nmid = sh_n[0] / b2b_ratio1; ok = 1; }
+        if (ok && abs(nmid) >= ms) {
+            r_t1 = sh_n[0] / nmid;
+            r_t2 = sh_n[1] / nmid;
+            for (tab = 1; tab <= 2; tab++) {
+                best = -1; bestrel = 0;
+                for (g = 0; g < ((tab == 1) ? gear_count : gear_count2); g++) {
+                    target = ((tab == 1) ? gears[g] : gears2[g]) * ds;
+                    rel = (((tab == 1) ? r_t1 : r_t2) - target) / target;
+                    if (rel == rel && abs(rel) <= tol_pct / 100) {
+                        if (best < 0 || abs(rel) < abs(bestrel)) { best = g; bestrel = rel; }
+                    }
+                }
+                if (best >= 0 && tab == 1) { gear = best + 1; gear_err = bestrel * 100; }
+                if (best >= 0 && tab == 2) { gear2 = best + 1; gear2_err = bestrel * 100; }
+            }
+        }
+    } else if (trans) {
         best = -1; bestrel = 0;
         for (g = 0; g < gear_count; g++) {
             target = gears[g] * ds;

@@ -16,7 +16,7 @@ station outputs only the parameters its rig type has (SPEC section 7).
 | Order | Function | Notes |
 |---|---|---|
 | 1 | `LRC_Init(count)` | 1–16 stations |
-| 2 | `LRC_Configure(id, config)` | `LrcStationConfig`: cluster of 259 DBL (rig type, gear table, ratios, thresholds, 8 shaft settings) |
+| 2 | `LRC_Configure(id, config)` | `LrcStationConfig`: cluster of 272 DBL (rig type, gear table, ratios, thresholds, 8 shaft settings) |
 | 3 | `LRC_Execute(...)` | Every loop |
 | – | `LRC_Reset(id)` | Clear the averaging buffer |
 | – | `LRC_SetDiffLock(id, locked)` | AGB 4×4 (rig 12, 15): diff lock 0 off (expected 30 / 70 front / rear), 1 on (50 / 50) |
@@ -25,7 +25,7 @@ station outputs only the parameters its rig type has (SPEC section 7).
 `LRC_Execute` arrays: inputs `speed[]`, `motor_torque[]`, `rts_torque[]`, `sgb_gear[]`
 (DBL, stations × 8 in shaft order IP, OP, MID, FA_LH, FA_RH, RA_LH, RA_RH, PTO);
 outputs `shaft_torque[]`, `shaft_speed[]`, `shaft_power[]` (DBL), `shaft_source[]`,
-`sgb_gear_used[]` (U8), and `results[]`: one `LrcResult` cluster of 32 DBL per
+`sgb_gear_used[]` (U8), and `results[]`: one `LrcResult` cluster of 36 DBL per
 station (power in / out / loss, efficiency + valid / plausible flags, power flow
 mode, back-to-back efficiencies, overall / front / rear / PTO ratios with errors,
 detected gear, differential speeds, torque and power split, PTO share, torque ratio).

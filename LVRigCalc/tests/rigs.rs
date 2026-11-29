@@ -48,6 +48,8 @@ fn station(rig_type: f64) -> LrcStationConfig {
         b2b_first_ratio: 0.0,
         agb_rear_share_pct: 0.0,
         split_tolerance_pct: 0.0,
+        gear_count_2: 0.0,
+        gear_ratios_2: [0.0; 12],
         shafts: [shaft(RTS); SHAFTS],
     }
 }
@@ -184,6 +186,72 @@ fn back_to_back_mid_speed_from_first_ratio() {
     );
     assert_eq!(r.efficiency_estimated, 0.0);
     assert!(r.efficiency_1 > 90.0 && r.efficiency_1 < 100.0);
+}
+
+#[test]
+fn back_to_back_output_to_output_detects_each_transmission_gear() {
+    // T1 in gear 3 (4.0): IP 2000 -> MID 500. T2 (own table) in gear 2 (2.5), driven
+    // from its output: OP = MID x 2.5 = 1250 rpm.
+    let mut config = station(2.0);
+    config.mid_speed_measured = 1.0;
+    config.gear_count_2 = 3.0;
+    config.gear_ratios_2[..3].copy_from_slice(&[5.0, 2.5, 1.0]);
+    let (_, r) = run(
+        &config,
+        &measure(&[
+            (Ip, 2000.0, 300.0),
+            (Mid, 500.0, 1140.0),
+            (Op, 1250.0, 410.0),
+        ]),
+    );
+    assert_near!(r.ratio_t1, 4.0, 1e-9);
+    assert_near!(r.ratio_t2, 2.5, 1e-9);
+    assert_eq!((r.detected_gear, r.detected_gear_2), (3.0, 2.0));
+    assert_near!(r.ratio_overall, 1.6, 1e-9);
+    assert_near!(
+        r.efficiency_1,
+        p(1140.0, 500.0) / p(300.0, 2000.0) * 100.0,
+        1e-9
+    );
+    assert_near!(
+        r.efficiency_2,
+        p(410.0, 1250.0) / p(1140.0, 500.0) * 100.0,
+        1e-9
+    );
+}
+
+#[test]
+fn back_to_back_gear_2_outside_tolerance_and_mid_below_min_speed() {
+    let mut config = station(2.0);
+    config.mid_speed_measured = 1.0;
+    config.gear_count_2 = 1.0;
+    config.gear_ratios_2[0] = 2.5;
+    let (_, r) = run(
+        &config,
+        &measure(&[
+            (Ip, 2000.0, 300.0),
+            (Mid, 500.0, 1140.0),
+            (Op, 1400.0, 380.0),
+        ]),
+    );
+    assert_eq!(
+        (r.detected_gear, r.detected_gear_2),
+        (3.0, 0.0),
+        "2.8 is 12 % off 2.5"
+    );
+    let (_, r) = run(
+        &config,
+        &measure(&[
+            (Ip, 2000.0, 300.0),
+            (Mid, 10.0, 1140.0),
+            (Op, 1250.0, 380.0),
+        ]),
+    );
+    assert_eq!(
+        (r.ratio_t1, r.detected_gear),
+        (0.0, 0.0),
+        "MID below minimum speed"
+    );
 }
 
 #[test]
@@ -541,6 +609,11 @@ fn invalid_configurations_are_rejected() {
         );
     };
     reject(|c| c.rig_type = 16.0);
+    reject(|c| c.gear_count_2 = 13.0);
+    reject(|c| {
+        c.gear_count_2 = 1.0;
+        c.gear_ratios_2[0] = 0.0;
+    });
     reject(|c| c.rig_type = 1.5);
     reject(|c| c.pto_present = 1.0); // PTO only for rig types 8-10
     reject(|c| c.gear_count = 13.0);

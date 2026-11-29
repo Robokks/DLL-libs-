@@ -217,11 +217,12 @@ const RESULT_FIELDS = ["power_in", "power_out", "power_loss", "efficiency", "eff
   "ratio_valid", "ratio_overall", "detected_gear", "gear_ratio_error", "ratio_front",
   "ratio_front_error", "ratio_rear", "ratio_rear_error", "ratio_pto", "ratio_pto_error",
   "diff_speed_front", "diff_speed_rear", "split_left_front", "split_left_rear", "split_front",
-  "pto_power", "pto_share", "torque_ratio", "expected_split_front", "split_error",
+  "pto_power", "pto_share", "torque_ratio", "ratio_t1", "ratio_t2", "detected_gear_2",
+  "gear_ratio_error_2", "expected_split_front", "split_error",
   "split_check", "configured"];
 const ERRORS = { 1: "INVALID_ID", 4: "INVALID_CONFIG", 6: "NULL_POINTER", 8: "ARRAY_SIZE", 9: "NOT_INITIALIZED" };
 const K = 2 * Math.PI / 60 / 1000; // kW per (Nm x rpm)
-const CONFIG_DBL = 27 + 8 * 29, RESULT_DBL = 32;
+const CONFIG_DBL = 40 + 8 * 29, RESULT_DBL = 36;
 
 // Same layouts as RigLayout::of in src/config.rs.
 function layout(rig) {
@@ -270,9 +271,10 @@ function writeConfig(st) {
   const head = [st.rig, st.pto && ptoAllowed(st.rig) ? 1 : 0, st.gears.length];
   c.set(head, 0); c.set(st.gears.slice(0, 12), 3);
   c.set([st.ds, st.expF, st.expR, st.expP, st.tol, st.minN, st.minP, st.avg, st.midMeas ? 1 : 0,
-         st.b2b1, st.agbRear, st.splitTol], 15);
+         st.b2b1, st.agbRear, st.splitTol, st.gears2.length], 15);
+  c.set(st.gears2.slice(0, 12), 28);
   st.shafts.forEach((s, i) => {
-    const o = 27 + i * 29;
+    const o = 40 + i * 29;
     c.set([s.src, s.tsign, s.ssign, s.sgb.length], o);
     s.sgb.forEach((r, g) => { c[o + 4 + g] = r; c[o + 12 + g] = s.effM; c[o + 20 + g] = s.effU; });
     for (let g = s.sgb.length; g < 8; g++) { c[o + 12 + g] = 1; c[o + 20 + g] = 1; }
@@ -308,14 +310,14 @@ function defaultShaft() {
 function defaultState(rig) {
   const axle = [3, 4, 5, 6, 7, 8, 9, 10].includes(rig), agb = rig >= 11;
   return {
-    rig, pto: false, diffLock: false, gears: [12, 8, 4, 2.8, 1.5, 1, -10],
+    rig, pto: false, diffLock: false, gears: [12, 8, 4, 2.8, 1.5, 1, -10], gears2: [12, 8, 4, 2.8, 1.5, 1, -10],
     ds: axle ? 4 : agb ? (rig <= 12 ? 2 : 8) : 1, expF: 0, expR: 0, expP: 0, tol: 2, minN: 50,
-    minP: 0.5, avg: 1, midMeas: false, b2b1: 2, agbRear: 70, splitTol: 5,
+    minP: 0.5, avg: 1, midMeas: rig === 2, b2b1: 2, agbRear: 70, splitTol: 5,
     shafts: SHAFTS.map(defaultShaft),
   };
 }
 function defaultCondition(rig) {
-  return { mode: "drive", gear: 3, nIn: 2000, tIn: 300, eff: 95, front: rig === 12 || rig === 15 ? 30 : 40,
+  return { mode: "drive", gear: 3, gear2: 3, nIn: 2000, tIn: 300, eff: 95, front: rig === 12 || rig === 15 ? 30 : 40,
            left: 50, ptoShare: 10, fault: "none" };
 }
 let state = defaultState(1), cond = defaultCondition(1);
@@ -365,8 +367,11 @@ function generate(st, c) {
   else if (L.rear.length) side(L.rear, rest);
   else invertShaft(st.shafts[OP], OP, nOut, rest);
   if (L.b2b) {
-    const r1 = st.b2b1 || 2, root = Math.sqrt(eta);
-    invertShaft(st.shafts[MID], MID, c.nIn / r1, c.mode === "coast" ? pIn / root : pIn * root);
+    // Coupled output to output at MID: T1 = IP / MID, T2 = OP / MID (driven from its output).
+    const ds = st.ds || 1, g1 = st.gears[c.gear - 1] ?? 1, g2 = st.gears2[c.gear2 - 1] ?? 1;
+    const nMid = st.midMeas ? c.nIn / (g1 * ds) : c.nIn / (st.b2b1 || 2), root = Math.sqrt(eta);
+    invertShaft(st.shafts[MID], MID, nMid, c.mode === "coast" ? pIn / root : pIn * root);
+    invertShaft(st.shafts[OP], OP, nMid * g2 * ds, rest);
   }
   const [shaft, what] = c.fault.split(":");
   if (shaft && what) st.shafts[SHAFTS.indexOf(shaft)][what] = NaN;
@@ -392,7 +397,7 @@ function field(label, key, value, attrs = "", cls = "") {
 function renderRigFields() {
   const st = state, L = layout(st.rig);
   const html = [
-    `<label class="f wide">Gear table (transmission ratios, reverse negative)<input id="gears" class="num" data-k="gears" value="${st.gears.join(", ")}"></label>`,
+    `<label class="f wide">Gear table${st.rig === 2 ? " transmission 1" : ""} (ratios, reverse negative)<input id="gears" class="num" data-k="gears" value="${st.gears.join(", ")}"></label>`,
     field("Downstream ratio (axle × AGB)", "ds", st.ds),
     field("Ratio tolerance, %", "tol", st.tol),
     field("Expected front ratio", "expF", st.expF),
@@ -404,6 +409,7 @@ function renderRigFields() {
     `<label class="chk"><input type="checkbox" data-k="pto" id="pto" ${st.pto ? "checked" : ""} ${ptoAllowed(st.rig) ? "" : "disabled"}> PTO present (rigs 8–10)</label>`,
   ];
   if (L.b2b) html.push(
+    `<label class="f wide">Gear table transmission 2<input id="gears2" class="num" data-k="gears2" value="${st.gears2.join(", ")}"></label>`,
     `<label class="chk"><input type="checkbox" data-k="midMeas" id="midMeas" ${st.midMeas ? "checked" : ""}> MID speed measured</label>`,
     field("Ratio of transmission 1", "b2b1", st.b2b1));
   if (L.agbSplit) html.push(
@@ -420,7 +426,11 @@ function renderCondition() {
     `<option value="${SHAFTS[i]}:speed">${SHAFTS[i]} speed sensor NaN</option>`,
     `<option value="${SHAFTS[i]}:torque">${SHAFTS[i]} torque sensor NaN</option>`]));
   const html = [];
-  if (L.trans) html.push(`<label class="f">Gear<select id="c_gear" data-c="gear">${gearOptions}</select></label>`);
+  if (L.b2b) {
+    const opts2 = st.gears2.map((g, i) => `<option value="${i + 1}" ${c.gear2 === i + 1 ? "selected" : ""}>${i + 1} · ${g}</option>`).join("");
+    html.push(`<label class="f">Gear transmission 1<select id="c_gear" data-c="gear">${gearOptions}</select></label>`,
+              `<label class="f">Gear transmission 2<select id="c_gear2" data-c="gear2">${opts2}</select></label>`);
+  } else if (L.trans) html.push(`<label class="f">Gear<select id="c_gear" data-c="gear">${gearOptions}</select></label>`);
   html.push(field("Input speed, rpm", "c_nIn", c.nIn, 'data-c="nIn"').replace('data-k="c_nIn"', ""),
             field("Input torque, Nm", "c_tIn", c.tIn, 'data-c="tIn"').replace('data-k="c_tIn"', ""),
             field("UUT efficiency, %", "c_eff", c.eff, 'data-c="eff"').replace('data-k="c_eff"', ""));
@@ -433,7 +443,9 @@ function renderCondition() {
   html.push(`<label class="f wide">Sensor fault<select id="c_fault" data-c="fault">${faults.join("").replace(`value="${c.fault}"`, `value="${c.fault}" selected`)}</select></label>`);
   document.getElementById("condFields").innerHTML = html.join("");
   const ratio = outputRatio(st, c);
-  document.getElementById("condHint").textContent = L.trans
+  document.getElementById("condHint").textContent = L.b2b
+    ? `Coupled output to output at MID. MID speed = input ÷ gear T1${st.midMeas ? "" : " (not measured: input ÷ ratio of transmission 1 setting)"}; OP speed = MID × gear T2. Each transmission gets √(efficiency).`
+    : L.trans
     ? `Output speed = input speed ÷ (gear ${st.gears[c.gear - 1] ?? "?"} × downstream ${st.ds || 1}) = ${fmt(c.nIn / ratio, 1)} rpm. Power at the outputs = input power × efficiency (drive) or ÷ efficiency (coast).`
     : `Axle rig: output speed = input speed ÷ axle ratio (downstream ${st.ds || 1}) = ${fmt(c.nIn / ratio, 1)} rpm.`;
 }
@@ -470,7 +482,9 @@ function renderSetup() {
 // ---------------------------------------------------------------- results
 const PARAMS = {
   gear: [["ratio_overall", "Overall ratio", 3], ["detected_gear", "Detected gear"], ["gear_ratio_error", "Gear ratio error, %", 2], ["torque_ratio", "Torque ratio", 3]],
-  b2b: [["efficiency_1", "Efficiency transmission 1, %"], ["efficiency_2", "Efficiency transmission 2, %"], ["efficiency_estimated", "Estimated (√η total)"]],
+  b2b: [["ratio_t1", "Ratio T1 (IP / MID)", 3], ["detected_gear", "Gear T1"], ["gear_ratio_error", "Gear T1 error, %"],
+        ["ratio_t2", "Ratio T2 (OP / MID)", 3], ["detected_gear_2", "Gear T2"], ["gear_ratio_error_2", "Gear T2 error, %"],
+        ["efficiency_1", "Efficiency transmission 1, %"], ["efficiency_2", "Efficiency transmission 2, %"], ["efficiency_estimated", "Estimated (√η total)"]],
   front: [["ratio_front", "Front ratio", 3], ["ratio_front_error", "Front ratio error, %"], ["diff_speed_front", "Front diff. speed LH−RH, rpm"], ["split_left_front", "Front left torque share, %"]],
   rear: [["ratio_rear", "Rear ratio", 3], ["ratio_rear_error", "Rear ratio error, %"], ["diff_speed_rear", "Rear diff. speed LH−RH, rpm"], ["split_left_rear", "Rear left torque share, %"]],
   split: [["split_front", "Front power share, %"]],
@@ -479,7 +493,7 @@ const PARAMS = {
 };
 function paramGroups(st) {
   const L = layout(st.rig), groups = [];
-  groups.push(["Ratios", L.trans ? PARAMS.gear : PARAMS.gear.filter(p => p[0] === "torque_ratio")]);
+  groups.push(["Ratios", L.trans && !L.b2b ? PARAMS.gear : PARAMS.gear.filter(p => p[0] === "torque_ratio" || (L.b2b && p[0] === "ratio_overall"))]);
   if (L.b2b) groups.push(["Back-to-back", PARAMS.b2b]);
   if (L.front.length) groups.push(["Front", L.front.length === 2 ? PARAMS.front : PARAMS.front.slice(0, 2)]);
   if (L.rear.length) groups.push(["Rear", L.rear.length === 2 ? PARAMS.rear : PARAMS.rear.slice(0, 2)]);
@@ -489,6 +503,7 @@ function paramGroups(st) {
 }
 function paramValue(key, v, digits = 2) {
   if (key === "detected_gear") return v ? `${v} (${state.gears[v - 1] ?? "?"})` : "none";
+  if (key === "detected_gear_2") return v ? `${v} (${state.gears2[v - 1] ?? "?"})` : "none";
   if (key === "efficiency_estimated") return v ? "yes" : "no";
   if (key === "split_check") return ['<span class="pill idle">not checked</span>', '<span class="pill good">OK</span>', '<span class="pill bad">outside</span>'][v] ?? v;
   return fmt(v, digits);
@@ -506,7 +521,10 @@ function renderResults(out, cycle) {
     : r.efficiency_plausible ? '<span class="pill good">valid</span>' : '<span class="pill warn">outside 0–100 %</span>';
   const flowPill = `<span class="pill ${r.flow_mode ? "good" : "idle"}">${FLOW[r.flow_mode] ?? "?"}</span>`;
   const L = layout(state.rig);
-  const gearKpi = L.trans
+  const gearKpi = L.b2b
+    ? `<div class="kpi"><span class="k">Gear T1 / T2</span><span class="v">${r.detected_gear || "–"} / ${r.detected_gear_2 || "–"}</span>
+       ${r.ratio_t1 ? `<span class="pill ${r.detected_gear && r.detected_gear_2 ? "good" : "warn"}">${fmt(r.ratio_t1, 2)} / ${fmt(r.ratio_t2, 2)}</span>` : '<span class="pill idle">MID speed not valid</span>'}</div>`
+    : L.trans
     ? `<div class="kpi"><span class="k">Detected gear</span><span class="v">${r.detected_gear || "–"}</span>
        ${r.ratio_valid ? `<span class="pill ${r.detected_gear ? "good" : "warn"}">ratio ${fmt(r.ratio_overall, 3)}</span>` : '<span class="pill idle">ratio not valid</span>'}</div>`
     : `<div class="kpi"><span class="k">Axle ratio</span><span class="v">${r.ratio_valid ? fmt(L.front.length ? r.ratio_front : r.ratio_rear, 3) : "–"}</span>
@@ -556,6 +574,7 @@ document.addEventListener("change", e => {
     const k = t.dataset.k;
     if (t.type === "checkbox") state[k] = t.checked;
     else if (k === "gears") { state.gears = list(t.value).slice(0, 12); cond.gear = Math.min(cond.gear, state.gears.length || 1); }
+    else if (k === "gears2") { state.gears2 = list(t.value).slice(0, 12); cond.gear2 = Math.min(cond.gear2, state.gears2.length || 1); }
     else state[k] = num(t.value) || 0;
     renderRigFields(); renderCondition(); renderShafts(); recalc(); return;
   }
@@ -617,7 +636,11 @@ const SUITE = [
   { name: "Transmission, motor torque with friction and torque sign −", rig: 1, c: {},
     set: st => { Object.assign(st.shafts[IP], { src: 2, fric: 4, tsign: -1 }); st.shafts[OP].src = 2; },
     checks: [["efficiency 95 %", o => near(o.r.efficiency, 95)], ["IP source = motor", o => o.src[IP] === 2]] },
-  { name: "Back-to-back, MID from ratio of transmission 1", rig: 2, c: { eff: 90.25 },
+  { name: "Back-to-back, T1 gear 3, T2 gear 5 (different gears)", rig: 2, c: { gear: 3, gear2: 5 },
+    checks: [["T1 ratio 4, gear 3", o => near(o.r.ratio_t1, 4) && o.r.detected_gear === 3], ["T2 ratio 1.5, gear 5", o => near(o.r.ratio_t2, 1.5) && o.r.detected_gear_2 === 5], ["overall IP / OP 2.67", o => near(o.r.ratio_overall, 4 / 1.5)]] },
+  { name: "Back-to-back, own gear table for T2", rig: 2, c: { gear: 2, gear2: 2 }, set: st => { st.gears2 = [5, 2.5, 1]; },
+    checks: [["T1 gear 2 (8.0)", o => o.r.detected_gear === 2], ["T2 gear 2 (2.5)", o => o.r.detected_gear_2 === 2 && near(o.r.ratio_t2, 2.5)]] },
+  { name: "Back-to-back, MID from ratio of transmission 1", rig: 2, c: { eff: 90.25 }, set: st => { st.midMeas = false; },
     checks: [["total efficiency 90.25 %", o => near(o.r.efficiency, 90.25)], ["transmission 1 = 95 %", o => near(o.r.efficiency_1, 95)], ["transmission 2 = 95 %", o => near(o.r.efficiency_2, 95)], ["not estimated", o => o.r.efficiency_estimated === 0]] },
   { name: "Back-to-back, no MID torque → estimated", rig: 2, c: { eff: 81 },
     set: st => { st.shafts[MID].src = 0; },

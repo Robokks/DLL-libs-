@@ -27,7 +27,7 @@ WITH_PTO_REAR = {"IP": (2000, 330), "RA_LH": (500, 560), "RA_RH": (500, 560)}
 EXAMPLES = [
     # rig, motors, pto, settings, shaft values, SGB on shafts (motor torque)
     (1, "2", False, {}, TRANSMISSION, []),
-    (2, "2", False, {}, {"IP": (2000, 300), "OP": (2000, 270)}, []),
+    (2, "2", False, {"mid_speed_measured": 1}, {"IP": (2000, 300), "MID": (500, 1169.6), "OP": (750, 760)}, []),
     (3, "3", False, {"downstream_ratio": 1.0}, {"IP": (2000, 330), "RA_LH": (1500, 200), "RA_RH": (1500, 200)}, ["RA_LH", "RA_RH"]),
     (4, "3", False, {"downstream_ratio": 1.0}, {"IP": (2000, 330), "RA_LH": (1500, 200), "RA_RH": (1500, 200)}, ["RA_LH", "RA_RH"]),
     (5, "3", False, {"downstream_ratio": 1.0}, AXLE, []),
@@ -50,7 +50,9 @@ COMMON = [("power_in", "Input power", "kW"), ("power_out", "Output power", "kW")
           ("flow_mode", "Power flow", "")]
 GEAR = [("ratio_overall", "Overall ratio", ""), ("detected_gear", "Detected gear", ""),
         ("gear_ratio_error", "Gear ratio error", "%"), ("torque_ratio", "Torque ratio", "")]
-B2B = [("efficiency_1", "Efficiency transmission 1", "%"), ("efficiency_2", "Efficiency transmission 2", "%"),
+B2B = [("ratio_t1", "Ratio T1 (IP/MID)", ""), ("detected_gear", "Gear T1", ""),
+       ("ratio_t2", "Ratio T2 (OP/MID)", ""), ("detected_gear_2", "Gear T2", ""),
+       ("efficiency_1", "Efficiency transmission 1", "%"), ("efficiency_2", "Efficiency transmission 2", "%"),
        ("efficiency_estimated", "Estimated (√η total)", "")]
 REAR = [("ratio_rear", "Rear ratio", ""), ("ratio_rear_error", "Rear ratio error", "%"),
         ("diff_speed_rear", "Rear diff. speed LH−RH", "rpm"), ("split_left_rear", "Rear left torque share", "%")]
@@ -68,7 +70,7 @@ def parameters(rig, pto):
     if rig not in (6, 7):
         params += GEAR
     if rig == 2:
-        params += B2B
+        params = COMMON + [("ratio_overall", "Overall ratio IP/OP", ""), ("torque_ratio", "Torque ratio", "")] + B2B
     if rig in (7, 8, 10, 13, 15):
         params += FRONT_OUT
     if rig in (3, 4, 5, 6, 9, 10, 14, 15):
@@ -87,7 +89,7 @@ def parameters(rig, pto):
 def fmt(value, unit, key):
     if key == "flow_mode":
         return {0: "Idle", 1: "Drive", 2: "Coast"}[int(value)]
-    if key in ("detected_gear",):
+    if key in ("detected_gear", "detected_gear_2"):
         return f"{int(value)}" if value else "none"
     if key == "split_check":
         return {0: "not checked", 1: "OK", 2: "outside"}[int(value)]

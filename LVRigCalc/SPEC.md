@@ -171,8 +171,20 @@ for rigs without intermediate torque measurement.
 | MID torque available (RTS) | η₁ = P_MID / P_in, η₂ = P_OUT / P_MID (drive; inverted in coast), each transmission separately |
 | MID not available | η_total = P_OUT / P_IN; per transmission η ≈ √η_total (assumes both transmissions are equal; flagged as estimated) |
 
-MID speed = measured if a sensor is configured, else n_IP / i₁ (i₁ from the gear table
-or the detected gear).
+**Layout:** input motor → T1 input … T1 output ══ MID (RTS + speed sensor) ══ T2 output …
+T2 input → output motor. The transmissions are coupled **output to output**; T2 runs
+with power flowing from its output to its input.
+
+MID speed = measured (`mid_speed_measured` = 1), else n_IP / `b2b_first_ratio`.
+
+| Output | Formula | Gear table |
+|---|---|---|
+| `ratio_t1`, `detected_gear`, `gear_ratio_error` | n_IP / n_MID | `gear_ratios` (transmission 1) |
+| `ratio_t2`, `detected_gear_2`, `gear_ratio_error_2` | n_OP / n_MID | `gear_ratios_2` (transmission 2) |
+| `ratio_overall` | n_IP / n_OP = i₁ / i₂ (information only) | — |
+
+The two transmissions may have different gear tables and run in different gears.
+Ratios are not calculated when |n_MID| is below the minimum speed.
 
 ### 6.6 Ratios, gear detection, split
 
@@ -339,6 +351,10 @@ ARRAY_SIZE, NOT_INITIALIZED, INTERNAL_ERROR).
    (`agb_rear_share_pct`, `split_tolerance_pct` after `b2b_first_ratio`); results to
    32 DBL (`expected_split_front`, `split_error`, `split_check` before `configured`);
    new function `LRC_SetDiffLock`.
+12. **Back-to-back output to output (section 6.5):** gear per transmission from n_IP / n_MID
+   and n_OP / n_MID with separate gear tables. Station configuration 272 DBL
+   (`gear_count_2`, `gear_ratios_2[12]` after `split_tolerance_pct`); results 36 DBL
+   (`ratio_t1`, `ratio_t2`, `detected_gear_2`, `gear_ratio_error_2` after `torque_ratio`).
 
 ## 11. Testing
 

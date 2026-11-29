@@ -32,7 +32,9 @@ RA_LH the rear output; for AGB 4×2 (11) OP is the output.
 | `rig_type` | DBL | 1–15 (SPEC.md section 3) |
 | `pto` | DBL | 1 = PTO present (rig types 8–10 only) |
 | `gear_count` | DBL | Entries used in `gears` (0–12) |
-| `gears` | DBL[12] | Transmission gear ratios (reverse negative) |
+| `gears` | DBL[12] | Transmission gear ratios (reverse negative); back-to-back: transmission 1 |
+| `gear_count2` | DBL | Back-to-back: entries used in `gears2` |
+| `gears2` | DBL[12] | Back-to-back: gear table of transmission 2 |
 | `downstream` | DBL | Axle × AGB ratio after the transmission, 0 = 1 |
 | `exp_front`, `exp_rear`, `exp_pto` | DBL | Expected ratios, 0 = no check |
 | `tol_pct` | DBL | Gear detection tolerance, % |
@@ -68,6 +70,8 @@ RA_LH the rear output; for AGB 4×2 (11) OP is the output.
 | `spl_front` | DBL | Front power share, % |
 | `p_pto`, `pto_share` | DBL | PTO power kW, % of input |
 | `tq_ratio` | DBL | Sum output torque / input torque |
+| `r_t1`, `r_t2` | DBL | Back-to-back: n_IP / n_MID, n_OP / n_MID |
+| `gear2`, `gear2_err` | DBL | Back-to-back: detected gear of transmission 2, error % (`gear` = transmission 1) |
 | `exp_split` | DBL | AGB 4×4: expected front power share, % |
 | `split_err` | DBL | AGB 4×4: measured − expected front share, % points |
 | `split_chk` | DBL | AGB 4×4: 0 not checked, 1 OK, 2 outside tolerance |

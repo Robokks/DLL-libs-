@@ -28,7 +28,8 @@ OUTPUTS = {
     "r_pto_err": "ratio_pto_error", "dn_front": "diff_speed_front", "dn_rear": "diff_speed_rear",
     "spl_lf": "split_left_front", "spl_lr": "split_left_rear", "spl_front": "split_front",
     "p_pto": "pto_power", "pto_share": "pto_share", "tq_ratio": "torque_ratio",
-    "exp_split": "expected_split_front", "split_err": "split_error", "split_chk": "split_check",
+    "r_t1": "ratio_t1", "r_t2": "ratio_t2", "gear2": "detected_gear_2",
+    "gear2_err": "gear_ratio_error_2", "exp_split": "expected_split_front", "split_err": "split_error", "split_chk": "split_check",
 }
 
 
@@ -66,6 +67,10 @@ def main():
         diff_lock = pick([0, 1])
         config = station_config(rig, pto=pto, gears=gears or (1,), **settings)
         config.gear_count = len(gears)
+        gears2 = [pick([5, 2.5, 4, 1, -3]) for _ in range(rng.randint(0, 12))]
+        config.gear_count_2 = len(gears2)
+        for i, ratio in enumerate(gears2):
+            config.gear_ratios_2[i] = ratio
         calc = RigCalc(1, library)
         sel = []
         for shaft in config.shafts:
@@ -81,7 +86,7 @@ def main():
         assert calc.configure(0, config) == 0, case
         calc.set_diff_lock(0, diff_lock)
         for i in range(8):
-            calc.speed[i] = pick([0, 1, -800, 2000, 500, 250, math.nan, 1e9])
+            calc.speed[i] = pick([0, 1, -800, 2000, 500, 250, 1250, math.nan, 1e9])
             calc.motor_torque[i] = pick([0, 50, -300, 1100, math.inf])
             calc.rts_torque[i] = pick([0, 120, -60, 1900, math.nan])
             calc.sgb_gear[i] = 1 if sel[i][0] else 0
@@ -100,11 +105,13 @@ def main():
                             ("b2b_ratio1", settings["b2b_first_ratio"]),
                             ("agb_rear", settings["agb_rear_share_pct"]),
                             ("split_tol", settings["split_tolerance_pct"]),
-                            ("diff_lock", diff_lock)]:
+                            ("diff_lock", diff_lock), ("gear_count2", len(gears2))]:
             dbl(name).value = value
         g = arr("gears", 12)
+        g2 = arr("gears2", 12)
         for i in range(12):
             g[i] = gears[i] if i < len(gears) else 0
+            g2[i] = gears2[i] if i < len(gears2) else 0
         for i, shaft in enumerate(config.shafts):
             arr("speed", 8)[i], arr("mtq", 8)[i] = calc.speed[i], calc.motor_torque[i]
             arr("rtq", 8)[i], arr("src", 8)[i] = calc.rts_torque[i], shaft.torque_source

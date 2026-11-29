@@ -66,7 +66,7 @@ pub struct LrcShaftConfig {
     pub friction_torque: f64,
 }
 
-/// Settings of one station: 27 DBL + 8 shafts x 29 DBL = 259 DBL.
+/// Settings of one station: 40 DBL + 8 shafts x 29 DBL = 272 DBL.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct LrcStationConfig {
@@ -103,6 +103,10 @@ pub struct LrcStationConfig {
     pub agb_rear_share_pct: f64,
     /// AGB 4x4: allowed deviation of the measured front / rear split, % points. 0 = 5.
     pub split_tolerance_pct: f64,
+    /// Back-to-back: number of entries in `gear_ratios_2` (0..=12).
+    pub gear_count_2: f64,
+    /// Back-to-back: gear table of transmission 2 (`gear_ratios` is transmission 1).
+    pub gear_ratios_2: [f64; MAX_GEARS],
     /// Settings per shaft, in shaft order.
     pub shafts: [LrcShaftConfig; SHAFTS],
 }
@@ -180,6 +184,10 @@ pub struct StationConfig {
     pub split_tolerance_pct: f64,
     /// AGB 4x4: diff lock engaged (set at run time with `LRC_SetDiffLock`).
     pub diff_lock: bool,
+    /// Back-to-back: gear table of transmission 2.
+    pub gear_ratios_2: [f64; MAX_GEARS],
+    /// Back-to-back: entries used in `gear_ratios_2`.
+    pub gear_count_2: usize,
     /// Shaft settings.
     pub shafts: [ShaftConfig; SHAFTS],
 }
@@ -195,9 +203,10 @@ impl StationConfig {
         if pto_present && !(8..=10).contains(&rig_type) {
             return invalid;
         }
-        let gears_ok = raw.gear_ratios[..gear_count]
-            .iter()
-            .all(|ratio| ratio.is_finite() && *ratio != 0.0);
+        let gear_count_2 = whole(raw.gear_count_2, 0, MAX_GEARS as i64)? as usize;
+        let table_ok = |table: &[f64]| table.iter().all(|r| r.is_finite() && *r != 0.0);
+        let gears_ok = table_ok(&raw.gear_ratios[..gear_count])
+            && table_ok(&raw.gear_ratios_2[..gear_count_2]);
         let scalars = [
             raw.downstream_ratio,
             raw.expected_front_ratio,
@@ -245,6 +254,8 @@ impl StationConfig {
             agb_rear_share_pct: default_if_zero(raw.agb_rear_share_pct, 70.0),
             split_tolerance_pct: default_if_zero(raw.split_tolerance_pct, 5.0),
             diff_lock: false,
+            gear_ratios_2: raw.gear_ratios_2,
+            gear_count_2,
             shafts,
         })
     }

@@ -116,6 +116,14 @@ pub struct LrcResult {
     pub pto_share: f64,
     /// Output torque sum / input torque (UUT side, without PTO).
     pub torque_ratio: f64,
+    /// Back-to-back: ratio of transmission 1, n_IP / n_MID.
+    pub ratio_t1: f64,
+    /// Back-to-back: ratio of transmission 2, n_OP / n_MID (driven from its output).
+    pub ratio_t2: f64,
+    /// Back-to-back: detected gear of transmission 2 (table 2 index 1..=12), 0 = none.
+    pub detected_gear_2: f64,
+    /// Back-to-back: gear ratio error of transmission 2, %.
+    pub gear_ratio_error_2: f64,
     /// AGB 4x4: expected front power share, % (50 with diff lock, else 100 - rear share).
     pub expected_split_front: f64,
     /// AGB 4x4: measured - expected front share, % points.
@@ -438,20 +446,67 @@ fn ratios(
     }
 
     // Gear detection: closest gear table entry within the tolerance.
-    if layout.transmission {
-        let best = config.gear_ratios[..config.gear_count]
-            .iter()
-            .enumerate()
-            .map(|(index, gear)| {
-                let target = gear * config.downstream_ratio;
-                (index, (result.ratio_overall - target) / target)
-            })
-            .filter(|(_, relative)| relative.is_finite() && relative.abs() <= config.tolerance)
-            .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
-        if let Some((index, relative)) = best {
-            result.detected_gear = index as f64 + 1.0;
-            result.gear_ratio_error = finite(relative * 100.0);
+    if layout.back_to_back {
+        back_to_back_gears(config, shafts, result);
+    } else if layout.transmission {
+        let table = &config.gear_ratios[..config.gear_count];
+        if let Some((gear, error)) = detect_gear(table, config, result.ratio_overall) {
+            result.detected_gear = gear;
+            result.gear_ratio_error = error;
         }
+    }
+}
+
+/// Closest entry of `table` (x downstream ratio) to `measured` within the tolerance:
+/// (gear number 1.., error %).
+fn detect_gear(table: &[f64], config: &StationConfig, measured: f64) -> Option<(f64, f64)> {
+    table
+        .iter()
+        .enumerate()
+        .map(|(index, gear)| {
+            let target = gear * config.downstream_ratio;
+            (index, (measured - target) / target)
+        })
+        .filter(|(_, relative)| relative.is_finite() && relative.abs() <= config.tolerance)
+        .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .map(|(index, relative)| (index as f64 + 1.0, finite(relative * 100.0)))
+}
+
+/// Back-to-back (SPEC.md 6.5): the transmissions are coupled output to output at MID.
+/// Transmission 1 = n_IP / n_MID (gear table 1), transmission 2 = n_OP / n_MID
+/// (gear table 2). MID speed is measured, or n_IP / `b2b_first_ratio`.
+fn back_to_back_gears(
+    config: &StationConfig,
+    shafts: &[ShaftResult; SHAFTS],
+    result: &mut LrcResult,
+) {
+    let (ip, mid, op) = (
+        &shafts[Shaft::Ip as usize],
+        &shafts[Shaft::Mid as usize],
+        &shafts[Shaft::Op as usize],
+    );
+    let mid_speed = if config.mid_speed_measured {
+        mid.speed_available.then_some(mid.speed)
+    } else if config.b2b_first_ratio != 0.0 {
+        Some(ip.speed / config.b2b_first_ratio)
+    } else {
+        None
+    };
+    let Some(mid_speed) = mid_speed.filter(|n| n.abs() >= config.min_speed.max(f64::MIN_POSITIVE))
+    else {
+        return;
+    };
+    result.ratio_t1 = finite(ip.speed / mid_speed);
+    result.ratio_t2 = finite(op.speed / mid_speed);
+    let table_1 = &config.gear_ratios[..config.gear_count];
+    if let Some((gear, error)) = detect_gear(table_1, config, result.ratio_t1) {
+        result.detected_gear = gear;
+        result.gear_ratio_error = error;
+    }
+    let table_2 = &config.gear_ratios_2[..config.gear_count_2];
+    if let Some((gear, error)) = detect_gear(table_2, config, result.ratio_t2) {
+        result.detected_gear_2 = gear;
+        result.gear_ratio_error_2 = error;
     }
 }
 

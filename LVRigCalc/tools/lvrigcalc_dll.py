@@ -33,8 +33,8 @@ class StationConfig(C.Structure):
             "downstream_ratio", "expected_front_ratio", "expected_rear_ratio",
             "expected_pto_ratio", "ratio_tolerance_pct", "min_speed_rpm", "min_power_kw",
             "averaging_samples", "mid_speed_measured", "b2b_first_ratio",
-            "agb_rear_share_pct", "split_tolerance_pct")
-    ] + [("shafts", ShaftConfig * 8)]
+            "agb_rear_share_pct", "split_tolerance_pct", "gear_count_2")
+    ] + [("gear_ratios_2", C.c_double * 12), ("shafts", ShaftConfig * 8)]
 
 
 RESULT_FIELDS = [
@@ -44,7 +44,8 @@ RESULT_FIELDS = [
     "gear_ratio_error", "ratio_front", "ratio_front_error", "ratio_rear",
     "ratio_rear_error", "ratio_pto", "ratio_pto_error", "diff_speed_front",
     "diff_speed_rear", "split_left_front", "split_left_rear", "split_front",
-    "pto_power", "pto_share", "torque_ratio", "expected_split_front", "split_error",
+    "pto_power", "pto_share", "torque_ratio", "ratio_t1", "ratio_t2", "detected_gear_2",
+    "gear_ratio_error_2", "expected_split_front", "split_error",
     "split_check", "configured",
 ]
 
@@ -62,8 +63,9 @@ def station_config(rig_type, pto=False, gears=(12, 8, 4, 2.8, 1.5, 1, -10), **se
     config = StationConfig(rig_type=rig_type, pto_present=float(pto), gear_count=len(gears),
                            ratio_tolerance_pct=2, min_speed_rpm=50, min_power_kw=0.5,
                            averaging_samples=1)
+    config.gear_count_2 = len(gears)  # back-to-back: transmission 2 uses the same table by default
     for i, ratio in enumerate(gears):
-        config.gear_ratios[i] = ratio
+        config.gear_ratios[i] = config.gear_ratios_2[i] = ratio
     for name, value in settings.items():
         setattr(config, name, value)
     for shaft in config.shafts:

@@ -22,8 +22,8 @@ class RigCalcApiTests(unittest.TestCase):
 
     def test_layouts(self):
         self.assertEqual(C.sizeof(ShaftConfig), 29 * 8)
-        self.assertEqual(C.sizeof(StationConfig), 259 * 8)
-        self.assertEqual(C.sizeof(Result), 32 * 8)
+        self.assertEqual(C.sizeof(StationConfig), 272 * 8)
+        self.assertEqual(C.sizeof(Result), 36 * 8)
 
     def test_transmission_through_c_interface(self):
         rig = RigCalc(2, LIBRARY)

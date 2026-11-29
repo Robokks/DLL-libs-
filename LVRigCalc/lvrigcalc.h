@@ -46,7 +46,7 @@ typedef struct {
     double friction_torque;      /* Nm, subtracted from motor torque                  */
 } LrcShaftConfig;
 
-/* One station: 27 DBL + 8 x LrcShaftConfig = 259 DBL (2072 bytes). */
+/* One station: 40 DBL + 8 x LrcShaftConfig = 272 DBL (2176 bytes). */
 typedef struct {
     double rig_type;             /* 1..12                                             */
     double pto_present;          /* 1 = PTO used (rig types 8..12)                    */
@@ -64,10 +64,12 @@ typedef struct {
     double b2b_first_ratio;      /* back-to-back: ratio of transmission 1             */
     double agb_rear_share_pct;   /* AGB 4x4, diff lock off: rear power share %, 0 = 70 */
     double split_tolerance_pct;  /* AGB 4x4: allowed split deviation, % points, 0 = 5  */
+    double gear_count_2;         /* back-to-back: entries in gear_ratios_2 (0..12)     */
+    double gear_ratios_2[12];    /* back-to-back: gear table of transmission 2         */
     LrcShaftConfig shafts[8];
 } LrcStationConfig;
 
-/* Results of one station: 32 DBL (flags 0 / 1). */
+/* Results of one station: 36 DBL (flags 0 / 1). */
 typedef struct {
     double power_in, power_out, power_loss;            /* kW                          */
     double efficiency, efficiency_valid, efficiency_plausible;
@@ -82,6 +84,8 @@ typedef struct {
     double split_left_front, split_left_rear, split_front;   /* %                     */
     double pto_power, pto_share;                        /* kW, % of input             */
     double torque_ratio;
+    double ratio_t1, ratio_t2;                          /* back-to-back: IP/MID, OP/MID */
+    double detected_gear_2, gear_ratio_error_2;         /* back-to-back: transmission 2 */
     double expected_split_front, split_error;           /* AGB 4x4: %, % points       */
     double split_check;                                 /* 0 none, 1 OK, 2 outside    */
     double configured;
