@@ -1,6 +1,6 @@
-# LVRgs – Robotic Gear Shifter block (specification draft v0.4)
+# LVRgs – Robotic Gear Shifter block (specification draft v0.5)
 
-**Status:** draft v0.3 for approval (decisions of section 10, homing 5.6 and Auto / Manual 5.7 included). Nothing implemented yet.
+**Status:** draft v0.3 for approval (decisions of section 10, homing 5.6, Auto / Manual 5.7, torque limit 5.8 and retry 5.9 included). Nothing implemented yet.
 
 ## 1. Purpose
 
@@ -66,6 +66,7 @@ directly from the table positions.
 | Last range | Range before power down (0 low / 1 high), kept by LabVIEW (file / retain) |
 | Actual X, Y, Z | Feedback from the servos, mm |
 | Tolerance X, Y, Z | In-position window per axis, mm |
+| Actual torque X, Y, Z | From the servo drives, % of rated torque |
 | Time | ms counter (roll-over safe), for the step timeout |
 
 | Output | Meaning |
@@ -74,6 +75,8 @@ directly from the table positions.
 | Step / step count | Current step of the planned path and total steps |
 | X, Y, Z position | Commanded target of the current step, mm |
 | X, Y, Z velocity | Per axis, mm/s, so all axes arrive together (section 5.4) |
+| Torque limit X, Y, Z | Per axis for the drives, % (section 5.8) |
+| Retry count / total retries | Retries of the current shift / since configuration |
 | Current gear ID / range | Last confirmed position (from table match), unknown = −99 |
 | Busy, In position, Done | Status bits |
 | Home done | Homing steps 1–2 finished: waiting for the operator to set neutral and acknowledge |
@@ -149,16 +152,41 @@ homing (state = not homed).
 - Manual: no gear path or gear checks; the set position must be inside the software
   limits (min / max per axis), otherwise fault "outside limits" and no movement.
 - A mode change is accepted only when not busy (robot standing still).
-- Manual → Auto: if the actual position matches a table position (gear or neutral)
-  within the tolerances, that becomes the current gear; otherwise "homing required".
+- Manual → Auto (setting): **A (default)** homing always required; **B** if the actual
+  position matches a table position (gear or neutral) within the tolerances, that becomes
+  the current gear, otherwise homing required.
 - Homing (5.6) and Stop work in both modes.
+
+### 5.8 Torque limit
+
+- Output: torque limit per axis for the drives, configured **per phase** (disengage,
+  select, engage, homing, manual), %.
+- Monitoring: an axis whose actual torque stays above its limit longer than the
+  **torque filter time** (e.g. 50 ms) makes the step **blocked** (e.g. synchronizer not
+  letting the gear in).
+
+### 5.9 Retry
+
+On a blocked step or a step timeout in Auto:
+
+1. Stop (velocity 0).
+2. Move back to the start point of the phase (engage: gate neutral point; disengage: the
+   engaged position; select: the gate neutral it started from).
+3. Wait the **retry delay** (e.g. 500 ms).
+4. Repeat the phase, at **retry speed %** of the phase speed (e.g. 50 %).
+5. After **retry count** retries (default 3, 0 = no retry): fault "engage failed" /
+   "disengage failed" / "select failed"; the robot stays at the start point of the phase.
+
+Retry count of the current shift and the total since configuration are outputs. Manual
+and homing moves are not retried (fault directly).
 
 ## 6. Configuration (one cluster, all DBL)
 
 Shift axis (0 = X, 1 = Y), 16 table rows (enabled, range, X, Y, Z, curve point count,
 4 × curve X / Y, engage speed), neutral-to-neutral point count + 4 × X / Y, speeds of the
 three phases, maximum speed per axis, step timeout, manual speed, software limits
-min / max per axis, homing: home X / Y, home mode
+min / max per axis, torque limit per axis and phase, torque filter time, retry count,
+retry delay, retry speed %, manual → auto mode (A / B), homing: home X / Y, home mode
 (fixed home position / last-range neutral), homing speed.
 
 ## 7. Functions (concept)
@@ -169,7 +197,8 @@ min / max per axis, homing: home X / Y, home mode
 ## 8. Faults (latched until fault reset)
 
 Invalid gear ID, gear disabled, range mismatch, homing required, step timeout,
-outside limits (manual), configuration invalid.
+outside limits (manual), engage / disengage / select failed (after retries),
+configuration invalid.
 
 ## 9. Formula Node version
 
@@ -182,6 +211,7 @@ Path calculation only (stateless): from current gear + target gear → list of s
 2. Unknown position (power down, manual movement): homing procedure of section 5.6;
    gear commands need Homed = 1.
 3. Speeds: one common set (disengage, select, engage) plus optional engage speed per gear.
-4. Positions only (no lever force / torque).
+4. ~~Positions only~~: replaced by decision 7.
 5. Neutral to neutral on a range change: straight line, optional up to 4 points.
-6. Auto / Manual mode (section 5.7).
+6. Auto / Manual mode (section 5.7); Manual → Auto: homing (A, default) or position match (B).
+7. Torque limit per axis and phase (5.8) and retry (5.9). This replaces "positions only" (decision 4).
