@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ramp Simulator</title>
+<link rel="stylesheet" href="/static/sim.css">
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div><h1>Ramp Simulator</h1>
+      <p class="sub">The real LVDrive DLL ramps the set point every 10 ms; a drive model follows the ramp output. Change the set point, bits and settings while it runs.</p></div>
+    <div class="dll" id="dll">loading…</div>
+  </header>
+  <div id="error"></div>
+  <div class="cols">
+    <div style="display:grid;gap:14px">
+      <section class="panel"><h2>Set point and bits</h2><div class="body">
+        <label class="f">Set point<input id="sp" type="number" value="0" step="100"></label>
+        <div class="row" id="spButtons"></div>
+        <label class="chk"><input type="checkbox" id="enable" checked> Enable</label>
+        <label class="chk"><input type="checkbox" id="quick_stop"> Quick stop</label>
+        <label class="chk"><input type="checkbox" id="hold"> Hold</label>
+        <div class="row"><button id="sync">Sync (pulse)</button>
+          <label class="f" style="flex:1">Preset value<input id="presetValue" type="number" value="0"></label><button id="preset">Preset</button></div>
+      </div></section>
+      <section class="panel"><h2>Ramp settings (LDR_RampConfigure)</h2><div class="body">
+        <label class="f">Ramp time mode<select id="ramp_time_mode"><option value="0">0 Rate (units/s)</option><option value="1">1 Full range time (s)</option><option value="2">2 Time to target (s)</option></select></label>
+        <div class="grid2">
+          <label class="f">Acceleration<input id="acceleration" type="number" step="any"></label>
+          <label class="f">Deceleration<input id="deceleration" type="number" step="any"></label>
+          <label class="f">Quick stop rate<input id="quick_stop_rate" type="number" step="any"></label>
+          <label class="f">Jerk (0 = linear)<input id="jerk" type="number" step="any"></label>
+          <label class="f">Rate limit (0 = off)<input id="rate_limit" type="number" step="any"></label>
+          <label class="f">Max value<input id="max_value" type="number" step="any"></label>
+          <label class="f">Max count<input id="max_count" type="number" step="1"></label>
+          <label class="f">Tracking window (0 = off)<input id="tracking_window" type="number" step="any"></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="fly_catch"> Fly catch (start from actual)</label>
+        <button class="primary" id="apply">Apply settings</button>
+      </div></section>
+      <section class="panel"><h2>Drive model</h2><div class="body">
+        <label class="f">Actual follows with lag, ms<input id="lag_ms" type="number" value="150"></label>
+        <label class="chk"><input type="checkbox" id="torque_limited"> Torque limited (actual cannot accelerate)</label>
+      </div></section>
+    </div>
+    <div style="display:grid;gap:14px">
+      <section class="panel"><h2>Live <span class="pill idle" id="state">–</span></h2><div class="body">
+        <div class="kpis">
+          <div class="kpi"><span>Ramp output</span><b id="kValue">–</b></div>
+          <div class="kpi"><span>Counts (I16)</span><b id="kCounts">–</b></div>
+          <div class="kpi"><span>Rate /s</span><b id="kRate">–</b></div>
+          <div class="kpi"><span>Actual</span><b id="kActual">–</b></div>
+          <div class="kpi"><span>Ramp over</span><b id="kOver">–</b></div>
+        </div>
+        <canvas id="chart" width="1000" height="420"></canvas>
+        <div class="legend"><span><i style="background:var(--c2)"></i>Set point</span><span><i style="background:var(--c1)"></i>Ramp output</span><span><i style="background:var(--c3)"></i>Actual (drive model)</span></div>
+      </div></section>
+    </div>
+  </div>
+</div>
+<script src="/static/sim.js"></script>
+<script>
+const CONFIG = ["ramp_time_mode", "acceleration", "deceleration", "quick_stop_rate", "jerk", "rate_limit", "max_value", "max_count", "tracking_window"];
+let samples = [], lastN = 0, loaded = false;
+async function refresh() {
+  const s = await get("state", `since=${lastN}`);
+  if (s.error && !s.history) { $("error").innerHTML = `<div class="msg">${esc(s.error)}</div>`; return; }
+  $("error").innerHTML = s.error ? `<div class="msg">${esc(s.error)}</div>` : "";
+  if (!loaded) {
+    for (const k of CONFIG) $(k).value = s.config[k];
+    $("fly_catch").checked = !!s.config.fly_catch;
+    $("lag_ms").value = s.drive.lag_ms; loaded = true;
+    $("spButtons").innerHTML = [0, 1000, -1000, s.config.max_value, -s.config.max_value].map(v => `<button data-sp="${v}">${v}</button>`).join("") + '<button data-sp="nan">NaN</button>';
+  }
+  samples.push(...s.history); if (s.history.length) lastN = s.history[s.history.length - 1].n;
+  samples = samples.slice(-1500);
+  const last = samples[samples.length - 1];
+  if (last) {
+    $("kValue").textContent = last.value.toFixed(1); $("kRate").textContent = last.rate.toFixed(0);
+    $("kActual").textContent = last.actual.toFixed(1); $("kCounts").textContent = s.counts; $("kOver").textContent = s.ramp_over ? "yes" : "no";
+    $("state").textContent = `${last.state} · ${s.state_text}`;
+    $("state").className = "pill " + (last.state === 0 ? "good" : last.state === 7 || last.state === 3 ? "bad" : "warn");
+  }
+  drawChart($("chart"), samples, [{ key: "sp", color: "--c2", dash: [6, 4] }, { key: "value", color: "--c1", width: 2.5 }, { key: "actual", color: "--c3" }], 12);
+}
+const sendInputs = () => post("inputs", { setpoint: $("sp").value === "" ? 0 : $("sp").value, enable: +$("enable").checked, quick_stop: +$("quick_stop").checked, hold: +$("hold").checked });
+["sp", "enable", "quick_stop", "hold"].forEach(id => $(id).addEventListener("change", sendInputs));
+$("spButtons").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.sp === "nan") post("inputs", { setpoint: "nan" }); else { $("sp").value = b.dataset.sp; sendInputs(); } });
+$("sync").addEventListener("click", () => post("inputs", { sync: 1 }));
+$("preset").addEventListener("click", () => post("preset", { value: +$("presetValue").value }));
+$("apply").addEventListener("click", async () => {
+  const body = Object.fromEntries(CONFIG.map(k => [k, +$(k).value])); body.fly_catch = +$("fly_catch").checked;
+  const r = await post("config", body);
+  $("error").innerHTML = r.error ? `<div class="msg">${esc(r.error)}</div>` : "";
+});
+["lag_ms", "torque_limited"].forEach(id => $(id).addEventListener("change", () => post("drive", { lag_ms: +$("lag_ms").value, torque_limited: +$("torque_limited").checked })));
+showDllInfo(); setInterval(refresh, 100); refresh();
+</script>
+</body>
+</html>

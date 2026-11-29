@@ -19,8 +19,15 @@ import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 import libraries as libs
+from sims import drive as sim_drive
+
+# Interactive simulators: key -> module (each calls the real DLL, see sims/__init__.py).
+SIMULATORS = {"drive": sim_drive}
+sim_instances = {}
+sim_lock = threading.Lock()
 
 PORT = int(os.environ.get("TESTBENCH_PORT", "8765"))
 WEB = os.path.join(libs.HERE, "web")
@@ -53,7 +60,7 @@ def status():
         path = libs.locate(key)
         row = {"key": key, "name": folder, "description": description, "path": path,
                "found": bool(path), "version": None, "error": None,
-               "simulator": bool(simulator and os.path.isfile(os.path.join(libs.ROOT, simulator))),
+               "simulator": key in SIMULATORS,
                "searched": libs.candidates(key)}
         if path:
             try:
@@ -136,6 +143,20 @@ def start_stress(key, cycles, seed):
     return {"started": True}
 
 
+def simulator(key):
+    """The running simulator of a library (created on first use), or an error text."""
+    with sim_lock:
+        if key not in sim_instances:
+            path = libs.locate(key)
+            if not path:
+                return None, "DLL not found: " + ", ".join(libs.candidates(key))
+            try:
+                sim_instances[key] = SIMULATORS[key].create(path)
+            except Exception as error:  # load or init failure: show it on the page
+                return None, f"{type(error).__name__}: {error}"
+        return sim_instances[key], None
+
+
 def stop_stress(key):
     job = stress_jobs.get(key)
     if job and job["running"]:
@@ -172,18 +193,46 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             return self.file(os.path.join(WEB, "index.html"), "text/html; charset=utf-8")
+        m = re.fullmatch(r"/static/([\w.]+)", self.path)
+        if m and m.group(1) in ("sim.css", "sim.js"):
+            kind = "text/css" if m.group(1).endswith(".css") else "text/javascript"
+            return self.file(os.path.join(WEB, m.group(1)), kind + "; charset=utf-8")
         if self.path == "/api/status":
             return self.send(200, status())
         if self.path == "/api/stress":
             return self.send(200, stress_status())
-        m = re.fullmatch(r"/sim/(\w+)", self.path)
-        if m and m.group(1) in libs.LIBRARIES and libs.LIBRARIES[m.group(1)][4]:
-            return self.file(os.path.join(libs.ROOT, libs.LIBRARIES[m.group(1)][4]), "text/html; charset=utf-8")
+        m = re.fullmatch(r"/sim/(\w+)(/.*)?", self.path)
+        if m and m.group(1) in SIMULATORS:
+            return self.simulator_get(m.group(1), m.group(2) or "")
         self.send(404, {"error": "not found"})
+
+    def simulator_get(self, key, rest):
+        if rest == "":
+            self.send_response(302)
+            self.send_header("Location", f"/sim/{key}/")
+            self.end_headers()
+            return None
+        if rest == "/":
+            return self.file(os.path.join(WEB, SIMULATORS[key].PAGE), "text/html; charset=utf-8")
+        m = re.fullmatch(r"/api/(\w+)(?:\?(.*))?", rest)
+        if not m:
+            return self.send(404, {"error": "not found"})
+        if m.group(1) == "info":
+            path = libs.locate(key)
+            return self.send(200, {"library": path, "version": path and libs.version(key, path),
+                                   "name": libs.LIBRARIES[key][0], "platform": libs.PLATFORM})
+        sim, error = simulator(key)
+        if error:
+            return self.send(200, {"error": error})
+        return self.send(200, sim.get(m.group(1), parse_qs(m.group(2) or "")))
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        m = re.fullmatch(r"/sim/(\w+)/api/(\w+)", self.path)
+        if m and m.group(1) in SIMULATORS:
+            sim, error = simulator(m.group(1))
+            return self.send(200, {"error": error} if error else sim.post(m.group(2), body))
         m = re.fullmatch(r"/api/(conditions|stress|stop)/(\w+)", self.path)
         if not m or m.group(2) not in libs.LIBRARIES:
             return self.send(404, {"error": "not found"})
