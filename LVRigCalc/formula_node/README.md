@@ -40,6 +40,9 @@ RA_LH the rear output; for AGB 4×2 (11) OP is the output.
 | `min_power` | DBL | kW below which efficiency is not calculated |
 | `mid_measured` | DBL | Back-to-back: 1 = MID speed measured |
 | `b2b_ratio1` | DBL | Back-to-back: ratio of transmission 1 (MID speed = n_IP / ratio) |
+| `agb_rear` | DBL | AGB 4×4 (rig 12, 15): rear power share with diff lock off, %, 0 = 70 |
+| `split_tol` | DBL | AGB 4×4: allowed split deviation, % points, 0 = 5 |
+| `diff_lock` | DBL | AGB 4×4: 1 = diff lock on (expected 50 / 50) |
 | `speed` | DBL[8] | Measured speed, rpm (at the motor side of the SGB) |
 | `mtq`, `rtq` | DBL[8] | Motor torque, RTS torque, Nm |
 | `src` | DBL[8] | Torque source: 0 none, 1 RTS, 2 motor |
@@ -65,6 +68,9 @@ RA_LH the rear output; for AGB 4×2 (11) OP is the output.
 | `spl_front` | DBL | Front power share, % |
 | `p_pto`, `pto_share` | DBL | PTO power kW, % of input |
 | `tq_ratio` | DBL | Sum output torque / input torque |
+| `exp_split` | DBL | AGB 4×4: expected front power share, % |
+| `split_err` | DBL | AGB 4×4: measured − expected front share, % points |
+| `split_chk` | DBL | AGB 4×4: 0 not checked, 1 OK, 2 outside tolerance |
 
 ## Checking against the DLL
 

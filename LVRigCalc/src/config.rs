@@ -66,7 +66,7 @@ pub struct LrcShaftConfig {
     pub friction_torque: f64,
 }
 
-/// Settings of one station: 25 DBL + 8 shafts x 29 DBL = 257 DBL.
+/// Settings of one station: 27 DBL + 8 shafts x 29 DBL = 259 DBL.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct LrcStationConfig {
@@ -98,6 +98,11 @@ pub struct LrcStationConfig {
     pub mid_speed_measured: f64,
     /// Back-to-back: ratio of transmission 1, used for the MID speed when not measured.
     pub b2b_first_ratio: f64,
+    /// AGB 4x4 (rig 12, 15): rear share of the output power with the diff lock off, %.
+    /// 0 = 70 %. With the diff lock on the expected share is 50 %.
+    pub agb_rear_share_pct: f64,
+    /// AGB 4x4: allowed deviation of the measured front / rear split, % points. 0 = 5.
+    pub split_tolerance_pct: f64,
     /// Settings per shaft, in shaft order.
     pub shafts: [LrcShaftConfig; SHAFTS],
 }
@@ -169,6 +174,12 @@ pub struct StationConfig {
     pub mid_speed_measured: bool,
     /// Back-to-back: ratio of transmission 1 (0 = unknown).
     pub b2b_first_ratio: f64,
+    /// AGB 4x4: expected rear share with the diff lock off, %.
+    pub agb_rear_share_pct: f64,
+    /// AGB 4x4: allowed split deviation, % points.
+    pub split_tolerance_pct: f64,
+    /// AGB 4x4: diff lock engaged (set at run time with `LRC_SetDiffLock`).
+    pub diff_lock: bool,
     /// Shaft settings.
     pub shafts: [ShaftConfig; SHAFTS],
 }
@@ -194,6 +205,8 @@ impl StationConfig {
             raw.expected_pto_ratio,
             raw.b2b_first_ratio,
         ];
+        let split_ok = (0.0..100.0).contains(&raw.agb_rear_share_pct)
+            && (0.0..=50.0).contains(&raw.split_tolerance_pct);
         let scalars_ok = scalars.iter().all(|value| value.is_finite());
         let limits_ok = raw.ratio_tolerance_pct > 0.0
             && raw.ratio_tolerance_pct <= 50.0
@@ -201,7 +214,7 @@ impl StationConfig {
             && raw.min_power_kw >= 0.0
             && raw.min_speed_rpm.is_finite()
             && raw.min_power_kw.is_finite();
-        if !(gears_ok && scalars_ok && limits_ok) {
+        if !(gears_ok && scalars_ok && limits_ok && split_ok) {
             return invalid;
         }
 
@@ -229,6 +242,9 @@ impl StationConfig {
             averaging,
             mid_speed_measured: flag(raw.mid_speed_measured)?,
             b2b_first_ratio: raw.b2b_first_ratio,
+            agb_rear_share_pct: default_if_zero(raw.agb_rear_share_pct, 70.0),
+            split_tolerance_pct: default_if_zero(raw.split_tolerance_pct, 5.0),
+            diff_lock: false,
             shafts,
         })
     }
@@ -280,6 +296,15 @@ impl ShaftConfig {
     }
 }
 
+/// `value`, or `default` when the setting is 0 (not set).
+fn default_if_zero(value: f64, default: f64) -> f64 {
+    if value == 0.0 {
+        default
+    } else {
+        value
+    }
+}
+
 /// A whole number within `min..=max` stored as DBL.
 fn whole(value: f64, min: i64, max: i64) -> Result<i64, ErrorCode> {
     if value.is_finite() && value.fract() == 0.0 && (min as f64..=max as f64).contains(&value) {
@@ -311,6 +336,8 @@ pub struct RigLayout {
     pub transmission: bool,
     /// Back-to-back rig.
     pub back_to_back: bool,
+    /// The AGB splits the power between front and rear output (rig 12, 15).
+    pub agb_split: bool,
 }
 
 impl RigLayout {
@@ -337,6 +364,7 @@ impl RigLayout {
             rear,
             transmission,
             back_to_back: rig_type == 2,
+            agb_split: rig_type == 12 || rig_type == 15,
         }
     }
 }

@@ -46,7 +46,7 @@ typedef struct {
     double friction_torque;      /* Nm, subtracted from motor torque                  */
 } LrcShaftConfig;
 
-/* One station: 25 DBL + 8 x LrcShaftConfig = 257 DBL (2056 bytes). */
+/* One station: 27 DBL + 8 x LrcShaftConfig = 259 DBL (2072 bytes). */
 typedef struct {
     double rig_type;             /* 1..12                                             */
     double pto_present;          /* 1 = PTO used (rig types 8..12)                    */
@@ -62,10 +62,12 @@ typedef struct {
     double averaging_samples;    /* 1..100, 1 = off                                   */
     double mid_speed_measured;   /* back-to-back: 1 = MID speed input is measured     */
     double b2b_first_ratio;      /* back-to-back: ratio of transmission 1             */
+    double agb_rear_share_pct;   /* AGB 4x4, diff lock off: rear power share %, 0 = 70 */
+    double split_tolerance_pct;  /* AGB 4x4: allowed split deviation, % points, 0 = 5  */
     LrcShaftConfig shafts[8];
 } LrcStationConfig;
 
-/* Results of one station: 29 DBL (flags 0 / 1). */
+/* Results of one station: 32 DBL (flags 0 / 1). */
 typedef struct {
     double power_in, power_out, power_loss;            /* kW                          */
     double efficiency, efficiency_valid, efficiency_plausible;
@@ -80,12 +82,15 @@ typedef struct {
     double split_left_front, split_left_rear, split_front;   /* %                     */
     double pto_power, pto_share;                        /* kW, % of input             */
     double torque_ratio;
+    double expected_split_front, split_error;           /* AGB 4x4: %, % points       */
+    double split_check;                                 /* 0 none, 1 OK, 2 outside    */
     double configured;
 } LrcResult;
 
 int32_t LRC_Init(int32_t count);                          /* 1..16 stations */
 int32_t LRC_Configure(int32_t id, const LrcStationConfig *config);
 int32_t LRC_Reset(int32_t id);                            /* clear averaging */
+int32_t LRC_SetDiffLock(int32_t id, int32_t locked);      /* AGB 4x4: 0 off, 1 on */
 int32_t LRC_Close(void);
 
 /* One call per loop. Shaft arrays: count x 8, results: count. */

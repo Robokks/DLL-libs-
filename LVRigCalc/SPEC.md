@@ -86,6 +86,8 @@ platform). Enumerations are whole numbers stored as DBL.
 | Minimum speed | 50 rpm | Below this, ratios are not valid |
 | Minimum power | 0.5 kW | Below this input power, efficiency is not valid |
 | Averaging samples | 1 | Moving average of torque and speed, 1 = off (max 100) |
+| AGB rear share (diff lock off) | 70 % | Rig 12, 15: expected rear share of the output power; 0 = 70 |
+| Split tolerance | 5 % points | Rig 12, 15: allowed deviation of the measured split; 0 = 5 |
 
 ### 4.2 Shaft settings (8 per station)
 
@@ -191,7 +193,24 @@ or the detected gear).
 
 Reverse rotation keeps its sign: a reverse gear shows a negative ratio.
 
-### 6.7 Validity and safety of the numbers
+### 6.7 AGB 4×4 power split and diff lock (rig 12, 15)
+
+The power split happens **in the AGB**, between its front and rear output (not at the
+axles). Through the AGB, torque × ratio and speed ÷ ratio, so the power is kept apart
+from losses. The expected split depends on the diff lock (run-time input,
+`LRC_SetDiffLock(station, 0 / 1)`):
+
+| Diff lock | Expected front / rear power share |
+|---|---|
+| On | 50 % / 50 % |
+| Off | (100 − rear share) / rear share, default 30 % / 70 % |
+
+Measured front share = P_front / (P_front + P_rear) × 100 (`split_front`; rig 12: FA_LH
+vs RA_LH, rig 15: FA_LH + FA_RH vs RA_LH + RA_RH). Outputs: `expected_split_front`,
+`split_error` = measured − expected (% points), `split_check` 0 = not checked (outputs
+missing, idle, or no output power), 1 = within the tolerance, 2 = outside.
+
+### 6.8 Validity and safety of the numbers
 
 - NaN / ±Inf inputs make the affected outputs 0 with the matching valid flag 0.
 - No division when a divisor is below the minimum speed / power.
@@ -215,6 +234,7 @@ Reverse rotation keeps its sign: a reverse gear shows a negative ratio.
 | Differential speed LH − RH | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (both axles) | — | — | ✔ | ✔ | ✔ (both axles) |
 | Torque split left / right | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | — | — | ✔ | ✔ | ✔ |
 | Torque / power split front / rear | — | — | — | — | — | — | — | — | — | ✔ | — | ✔ | — | — | ✔ |
+| AGB split check (expected, error, OK) | — | — | — | — | — | — | — | — | — | — | — | ✔ | — | — | ✔ |
 | PTO power, % of input, PTO ratio | — | — | — | — | — | — | — | PTO | PTO | PTO | — | — | — | — | — |
 | SGB gear used / detected | per shaft with SGB, all rig types | | | | | | | | | | | |
 
@@ -267,6 +287,7 @@ speed 0, split left 50 %.
 | `LRC_Configure(station, config)` | Rig type and settings (DBL cluster) |
 | `LRC_Execute(count, speed[], motor_torque[], rts_torque[], sgb_gear[], shaft_torque[], shaft_speed[], shaft_power[], shaft_source[], sgb_gear_used[], results[])` | Every loop: inputs of section 5, outputs of section 7 |
 | `LRC_Reset(station)` | Clear averaging buffers |
+| `LRC_SetDiffLock(station, locked)` | AGB 4×4 diff lock 0 = off, 1 = on (kept over Configure) |
 | `LRC_GetVersion`, `LRC_Close` | |
 
 Error codes as in the other DLLs (INVALID_ID, INVALID_CONFIG, NULL_POINTER,
@@ -314,6 +335,10 @@ ARRAY_SIZE, NOT_INITIALIZED, INTERNAL_ERROR).
    Same shafts and outputs as 8 / 9 / 10; set the downstream ratio to AGB × axle.
 10. **Formula Node version** (`formula_node/`): the same calculation for one station
    without the DLL, checked identical to the DLL on 20 000 random cases.
+11. **AGB 4×4 split check (section 6.7):** station configuration grows to 259 DBL
+   (`agb_rear_share_pct`, `split_tolerance_pct` after `b2b_first_ratio`); results to
+   32 DBL (`expected_split_front`, `split_error`, `split_check` before `configured`);
+   new function `LRC_SetDiffLock`.
 
 ## 11. Testing
 

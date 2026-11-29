@@ -94,6 +94,16 @@ pub extern "C" fn LRC_Reset(id: i32) -> i32 {
     with_engine(|engine| engine.reset(to_index(id)?))
 }
 
+/// Sets the AGB 4x4 diff lock of a station: `locked` 0 = off (rear share as
+/// configured, default 70 %), 1 = on (50 / 50). Kept when the station is configured again.
+#[no_mangle]
+pub extern "C" fn LRC_SetDiffLock(id: i32, locked: i32) -> i32 {
+    with_engine(|engine| match locked {
+        0 | 1 => engine.set_diff_lock(to_index(id)?, locked == 1),
+        _ => Err(ErrorCode::InvalidConfig),
+    })
+}
+
 /// Calculates all stations. Shaft arrays have `count x 8` elements,
 /// `results` has `count` clusters.
 ///

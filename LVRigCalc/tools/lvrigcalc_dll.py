@@ -32,7 +32,8 @@ class StationConfig(C.Structure):
         (name, C.c_double) for name in (
             "downstream_ratio", "expected_front_ratio", "expected_rear_ratio",
             "expected_pto_ratio", "ratio_tolerance_pct", "min_speed_rpm", "min_power_kw",
-            "averaging_samples", "mid_speed_measured", "b2b_first_ratio")
+            "averaging_samples", "mid_speed_measured", "b2b_first_ratio",
+            "agb_rear_share_pct", "split_tolerance_pct")
     ] + [("shafts", ShaftConfig * 8)]
 
 
@@ -43,7 +44,8 @@ RESULT_FIELDS = [
     "gear_ratio_error", "ratio_front", "ratio_front_error", "ratio_rear",
     "ratio_rear_error", "ratio_pto", "ratio_pto_error", "diff_speed_front",
     "diff_speed_rear", "split_left_front", "split_left_rear", "split_front",
-    "pto_power", "pto_share", "torque_ratio", "configured",
+    "pto_power", "pto_share", "torque_ratio", "expected_split_front", "split_error",
+    "split_check", "configured",
 ]
 
 
@@ -77,6 +79,7 @@ class RigCalc:
         f64p, u8p, u32p = C.POINTER(C.c_double), C.POINTER(C.c_uint8), C.POINTER(C.c_uint32)
         for name, args in {
             "LRC_Init": [C.c_int32], "LRC_Close": [], "LRC_Reset": [C.c_int32],
+            "LRC_SetDiffLock": [C.c_int32, C.c_int32],
             "LRC_Configure": [C.c_int32, C.POINTER(StationConfig)],
             "LRC_Execute": [C.c_int32, f64p, f64p, f64p, f64p, f64p, f64p, f64p, u8p, u8p,
                             C.POINTER(Result)],
@@ -96,6 +99,9 @@ class RigCalc:
 
     def configure(self, station, config):
         return self.lib.LRC_Configure(station, C.byref(config))
+
+    def set_diff_lock(self, station, locked):
+        return self.lib.LRC_SetDiffLock(station, int(locked))
 
     def set_shaft(self, station, shaft, speed, torque):
         index = station * 8 + SHAFTS.index(shaft)

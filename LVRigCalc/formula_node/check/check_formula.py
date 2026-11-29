@@ -28,6 +28,7 @@ OUTPUTS = {
     "r_pto_err": "ratio_pto_error", "dn_front": "diff_speed_front", "dn_rear": "diff_speed_rear",
     "spl_lf": "split_left_front", "spl_lr": "split_left_rear", "spl_front": "split_front",
     "p_pto": "pto_power", "pto_share": "pto_share", "tq_ratio": "torque_ratio",
+    "exp_split": "expected_split_front", "split_err": "split_error", "split_chk": "split_check",
 }
 
 
@@ -60,7 +61,9 @@ def main():
             expected_rear_ratio=pick([0, 4, 8]), expected_pto_ratio=pick([0, 2]),
             ratio_tolerance_pct=pick([0.5, 2, 10]), min_speed_rpm=pick([0, 50]),
             min_power_kw=pick([0, 0.5]), mid_speed_measured=pick([0, 1]),
-            b2b_first_ratio=pick([0, 2, 4]))
+            b2b_first_ratio=pick([0, 2, 4]), agb_rear_share_pct=pick([0, 60, 70]),
+            split_tolerance_pct=pick([0, 2, 40]))
+        diff_lock = pick([0, 1])
         config = station_config(rig, pto=pto, gears=gears or (1,), **settings)
         config.gear_count = len(gears)
         calc = RigCalc(1, library)
@@ -76,6 +79,7 @@ def main():
                 shaft.sgb_eff_to_motor[0], shaft.sgb_eff_to_uut[0] = em, eu
             sel.append((ratio, em, eu))
         assert calc.configure(0, config) == 0, case
+        calc.set_diff_lock(0, diff_lock)
         for i in range(8):
             calc.speed[i] = pick([0, 1, -800, 2000, 500, 250, math.nan, 1e9])
             calc.motor_torque[i] = pick([0, 50, -300, 1100, math.inf])
@@ -93,7 +97,10 @@ def main():
                             ("min_speed", settings["min_speed_rpm"]),
                             ("min_power", settings["min_power_kw"]),
                             ("mid_measured", settings["mid_speed_measured"]),
-                            ("b2b_ratio1", settings["b2b_first_ratio"])]:
+                            ("b2b_ratio1", settings["b2b_first_ratio"]),
+                            ("agb_rear", settings["agb_rear_share_pct"]),
+                            ("split_tol", settings["split_tolerance_pct"]),
+                            ("diff_lock", diff_lock)]:
             dbl(name).value = value
         g = arr("gears", 12)
         for i in range(12):

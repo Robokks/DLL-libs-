@@ -39,6 +39,8 @@ int32 pmid_ok;
 float64 pf;
 float64 pr;
 float64 tsum;
+float64 rshare;
+float64 stol;
 
 k = 2.0 * 3.141592653589793 / 60.0 / 1000.0;   // kW per (Nm x rpm)
 eps = 2.220446049250313e-16;
@@ -211,3 +213,16 @@ for (s = 1; s < 8; s++) {
     if (isout[s]) { tsum = tsum + sh_tq[s]; if (!avail[s]) ok = 0; }
 }
 if (ok) tq_ratio = tsum / sh_tq[0];
+
+// ---------------------------------------------------------------- AGB 4x4 split check (rig 12, 15)
+// Diff lock on: 50 / 50. Off: rear share agb_rear (0 = 70 %). Tolerance split_tol (0 = 5).
+exp_split = 0; split_err = 0; split_chk = 0;
+if (rig_type == 12 || rig_type == 15) {
+    rshare = (agb_rear == 0) ? 70.0 : agb_rear;
+    stol = (split_tol == 0) ? 5.0 : split_tol;
+    exp_split = (diff_lock > 0.5) ? 50.0 : 100.0 - rshare;
+    if (allav && flow != 0 && abs(p_out) > eps) {
+        split_err = spl_front - exp_split;
+        split_chk = (abs(split_err) <= stol) ? 1 : 2;
+    }
+}

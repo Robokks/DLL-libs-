@@ -116,6 +116,12 @@ pub struct LrcResult {
     pub pto_share: f64,
     /// Output torque sum / input torque (UUT side, without PTO).
     pub torque_ratio: f64,
+    /// AGB 4x4: expected front power share, % (50 with diff lock, else 100 - rear share).
+    pub expected_split_front: f64,
+    /// AGB 4x4: measured - expected front share, % points.
+    pub split_error: f64,
+    /// AGB 4x4: 0 = not checked, 1 = split within tolerance, 2 = outside tolerance.
+    pub split_check: f64,
     /// 1 = station configured and calculated.
     pub configured: f64,
 }
@@ -494,6 +500,35 @@ fn split(
     if ip.available && out_ok && ip.torque.abs() > f64::EPSILON {
         let out: f64 = layout.outputs.iter().map(|&s| get(s).torque).sum();
         result.torque_ratio = finite(out / ip.torque);
+    }
+    if layout.agb_split {
+        agb_split_check(config, layout, shafts, result);
+    }
+}
+
+/// AGB 4x4: compares the measured front power share with the expected split
+/// (diff lock on 50 / 50, off = configured rear share). SPEC.md 6.7.
+fn agb_split_check(
+    config: &StationConfig,
+    layout: &RigLayout,
+    shafts: &[ShaftResult; SHAFTS],
+    result: &mut LrcResult,
+) {
+    result.expected_split_front = if config.diff_lock {
+        50.0
+    } else {
+        100.0 - config.agb_rear_share_pct
+    };
+    let measured = layout.outputs.iter().all(|&s| shafts[s as usize].available)
+        && result.flow_mode != 0.0
+        && result.power_out.abs() > f64::EPSILON;
+    if measured {
+        result.split_error = finite(result.split_front - result.expected_split_front);
+        result.split_check = if result.split_error.abs() <= config.split_tolerance_pct {
+            1.0
+        } else {
+            2.0
+        };
     }
 }
 

@@ -22,8 +22,8 @@ class RigCalcApiTests(unittest.TestCase):
 
     def test_layouts(self):
         self.assertEqual(C.sizeof(ShaftConfig), 29 * 8)
-        self.assertEqual(C.sizeof(StationConfig), 257 * 8)
-        self.assertEqual(C.sizeof(Result), 29 * 8)
+        self.assertEqual(C.sizeof(StationConfig), 259 * 8)
+        self.assertEqual(C.sizeof(Result), 32 * 8)
 
     def test_transmission_through_c_interface(self):
         rig = RigCalc(2, LIBRARY)
@@ -38,6 +38,21 @@ class RigCalcApiTests(unittest.TestCase):
         self.assertEqual(r["detected_gear"], 3)
         self.assertEqual(rig.result(0)["configured"], 0, "unconfigured station")
         self.assertAlmostEqual(rig.shaft_power[8], 62.83, places=2)
+
+    def test_diff_lock(self):
+        rig = RigCalc(1, LIBRARY)
+        rig.configure(0, station_config(12))
+        rig.set_shaft(0, "IP", 2000, 400)
+        rig.set_shaft(0, "FA_LH", 250, 900)
+        rig.set_shaft(0, "RA_LH", 250, 2100)
+        rig.execute()
+        self.assertEqual(rig.result(0)["expected_split_front"], 30)
+        self.assertEqual(rig.result(0)["split_check"], 1)
+        self.assertEqual(rig.set_diff_lock(0, 1), OK)
+        rig.execute()
+        self.assertEqual(rig.result(0)["expected_split_front"], 50)
+        self.assertEqual(rig.result(0)["split_check"], 2)
+        self.assertEqual(rig.set_diff_lock(0, 5), INVALID_CONFIG)
 
     def test_nan_input(self):
         rig = RigCalc(1, LIBRARY)

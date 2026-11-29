@@ -46,6 +46,8 @@ fn station(rig_type: f64) -> LrcStationConfig {
         averaging_samples: 1.0,
         mid_speed_measured: 0.0,
         b2b_first_ratio: 0.0,
+        agb_rear_share_pct: 0.0,
+        split_tolerance_pct: 0.0,
         shafts: [shaft(RTS); SHAFTS],
     }
 }
@@ -321,6 +323,57 @@ fn transmission_with_agb_and_front_and_rear_axle_five_motors() {
     assert_near!(r.ratio_front, 16.0, 1e-9);
     assert_near!(r.split_left_rear, 50.0, 1e-9);
     assert_near!(r.split_front, 1100.0 / (1100.0 + 1700.0) * 100.0, 1e-9);
+}
+
+#[test]
+fn agb_split_diff_lock_off_expects_70_rear() {
+    // Rear 2100 Nm, front 900 Nm at the same speed -> front share 30 %.
+    let inputs = measure(&[
+        (Ip, 2000.0, 400.0),
+        (FaLh, 250.0, 900.0),
+        (RaLh, 250.0, 2100.0),
+    ]);
+    let (_, r) = run(&station(12.0), &inputs);
+    assert_near!(r.split_front, 30.0, 1e-9);
+    assert_eq!(r.expected_split_front, 30.0);
+    assert_near!(r.split_error, 0.0, 1e-9);
+    assert_eq!(r.split_check, 1.0);
+}
+
+#[test]
+fn agb_split_diff_lock_on_expects_50_50() {
+    let mut config = StationConfig::from_raw(&station(15.0)).unwrap();
+    config.diff_lock = true;
+    let inputs = measure(&[
+        (Ip, 2000.0, 400.0),
+        (FaLh, 125.0, 800.0),
+        (FaRh, 125.0, 800.0),
+        (RaLh, 125.0, 1600.0),
+        (RaRh, 125.0, 1600.0),
+    ]);
+    let (_, r) = calculate(&config, &inputs);
+    assert_eq!(r.expected_split_front, 50.0);
+    assert_near!(r.split_error, 100.0 / 3.0 - 50.0, 1e-9);
+    assert_eq!(r.split_check, 2.0, "33 / 67 is outside 50 / 50 +- 5");
+}
+
+#[test]
+fn agb_split_setting_and_other_rigs() {
+    let mut raw = station(12.0);
+    raw.agb_rear_share_pct = 60.0;
+    raw.split_tolerance_pct = 2.0;
+    let inputs = measure(&[
+        (Ip, 2000.0, 400.0),
+        (FaLh, 250.0, 1200.0),
+        (RaLh, 250.0, 1800.0),
+    ]);
+    let (_, r) = run(&raw, &inputs);
+    assert_eq!((r.expected_split_front, r.split_check), (40.0, 1.0));
+    // Rig 10 has no AGB split check.
+    let (_, r) = run(&station(10.0), &measure(&[(Ip, 2000.0, 400.0)]));
+    assert_eq!((r.expected_split_front, r.split_check), (0.0, 0.0));
+    raw.agb_rear_share_pct = 100.0;
+    assert!(StationConfig::from_raw(&raw).is_err());
 }
 
 #[test]

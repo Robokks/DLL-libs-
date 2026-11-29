@@ -57,6 +57,8 @@ REAR = [("ratio_rear", "Rear ratio", ""), ("ratio_rear_error", "Rear ratio error
 FRONT_OUT = [("ratio_front", "Front ratio", ""), ("ratio_front_error", "Front ratio error", "%"),
              ("diff_speed_front", "Front diff. speed LH−RH", "rpm"), ("split_left_front", "Front left torque share", "%")]
 SPLIT = [("split_front", "Front power share", "%")]
+AGB_SPLIT = [("expected_split_front", "Expected front share (diff lock off)", "%"),
+             ("split_error", "Split error", "% pts"), ("split_check", "Split check", "")]
 PTO_OUT = [("pto_power", "PTO power", "kW"), ("pto_share", "PTO share of input", "%"),
            ("ratio_pto", "PTO ratio", ""), ("ratio_pto_error", "PTO ratio error", "%")]
 
@@ -75,6 +77,8 @@ def parameters(rig, pto):
         params += FRONT_OUT[:2] + REAR[:2]
     if rig in (10, 12, 15):
         params += SPLIT
+    if rig in (12, 15):
+        params += AGB_SPLIT
     if pto:
         params += PTO_OUT
     return params
@@ -85,6 +89,8 @@ def fmt(value, unit, key):
         return {0: "Idle", 1: "Drive", 2: "Coast"}[int(value)]
     if key in ("detected_gear",):
         return f"{int(value)}" if value else "none"
+    if key == "split_check":
+        return {0: "not checked", 1: "OK", 2: "outside"}[int(value)]
     if key == "efficiency_estimated":
         return "yes" if value else "no"
     return f"{value:,.2f} {unit}".strip()

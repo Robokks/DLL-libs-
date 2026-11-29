@@ -89,6 +89,7 @@ impl Averager {
 struct Station {
     config: Option<StationConfig>,
     averager: Averager,
+    diff_lock: bool,
 }
 
 /// All stations.
@@ -105,6 +106,7 @@ impl Engine {
         let station = Station {
             config: None,
             averager: Averager::new(),
+            diff_lock: false,
         };
         Ok(Engine {
             stations: vec![station; count],
@@ -118,10 +120,21 @@ impl Engine {
 
     /// Configures a station and clears its averaging buffer.
     pub fn configure(&mut self, id: usize, raw: &LrcStationConfig) -> Result<(), ErrorCode> {
-        let config = StationConfig::from_raw(raw)?;
+        let mut config = StationConfig::from_raw(raw)?;
         let station = self.stations.get_mut(id).ok_or(ErrorCode::InvalidId)?;
+        config.diff_lock = station.diff_lock;
         station.config = Some(config);
         station.averager.reset();
+        Ok(())
+    }
+
+    /// Sets the AGB diff lock state of a station (kept over `configure`).
+    pub fn set_diff_lock(&mut self, id: usize, locked: bool) -> Result<(), ErrorCode> {
+        let station = self.stations.get_mut(id).ok_or(ErrorCode::InvalidId)?;
+        station.diff_lock = locked;
+        if let Some(config) = station.config.as_mut() {
+            config.diff_lock = locked;
+        }
         Ok(())
     }
 
