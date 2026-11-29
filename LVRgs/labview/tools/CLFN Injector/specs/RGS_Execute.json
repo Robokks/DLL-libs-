@@ -1,0 +1,28 @@
+{
+  "library": "lvrgs.*",
+  "function": "RGS_Execute",
+  "calling convention": "C",
+  "any thread": true,
+  "parameters": [
+    {
+      "name": "return type",
+      "type": "I32",
+      "minimum size": ""
+    },
+    {
+      "name": "time_ms",
+      "type": "U32",
+      "minimum size": ""
+    },
+    {
+      "name": "inputs",
+      "type": "DBL[]",
+      "minimum size": ""
+    },
+    {
+      "name": "outputs",
+      "type": "DBL[]",
+      "minimum size": ""
+    }
+  ]
+}

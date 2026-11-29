@@ -41,6 +41,8 @@
 		<Item Name="RGS Close.vi" Type="VI" URL="../Public/RGS Close.vi"/>
 		<Item Name="RGS Configure.vi" Type="VI" URL="../Public/RGS Configure.vi"/>
 		<Item Name="RGS Default Config.vi" Type="VI" URL="../Public/RGS Default Config.vi"/>
+		<Item Name="RGS Execute Arrays.vi" Type="VI" URL="../Public/RGS Execute Arrays.vi"/>
+		<Item Name="RGS Execute.vi" Type="VI" URL="../Public/RGS Execute.vi"/>
 		<Item Name="RGS Get Error Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Error Text.vi"/>
 		<Item Name="RGS Get Event Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Event Text.vi"/>
 		<Item Name="RGS Get Fault Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Fault Text.vi"/>
@@ -51,6 +53,8 @@
 		<Item Name="RGS Init.vi" Type="VI" URL="../Public/RGS Init.vi"/>
 	</Item>
 	<Item Name="Tests" Type="Folder">
+		<Item Name="RGS Execute Replay.vi" Type="VI" URL="../Tests/RGS Execute Replay.vi"/>
+		<Item Name="RGS Execute Test.vi" Type="VI" URL="../Tests/RGS Execute Test.vi"/>
 		<Item Name="RGS Init Configure Close Test.vi" Type="VI" URL="../Tests/RGS Init Configure Close Test.vi"/>
 		<Item Name="RGS Pack Config Test.vi" Type="VI" URL="../Tests/RGS Pack Config Test.vi"/>
 		<Item Name="RGS Pack IO Test.vi" Type="VI" URL="../Tests/RGS Pack IO Test.vi"/>

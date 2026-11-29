@@ -15,7 +15,8 @@ Target: Windows. NI Linux RT comes later.
 | 3 | `RGS Error Converter.vi`, Get Text VIs + polymorphic `RGS Get Text.vi` | done: texts read from the DLL; tested by the user in LabVIEW 2026 |
 | 4 | typedefs + `RGS Pack Config.vi`, `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi`, `RGS Default Config.vi` | done: Pack Config equals the machine preset and `h_pattern_config()` in all 289 elements; IO test passes |
 | 5 | `RGS Init.vi`, `RGS Configure.vi`, `RGS Close.vi` | done: test against the DLL passes (5009 before Init, 0 with the default config, 5004 with select speed 0, Close runs on an incoming error) |
-| 6-9 | Execute, Trace/Path, Host Example, Unit Test | not started |
+| 6 | `RGS Execute Arrays.vi`, `RGS Execute.vi` | built: test against the DLL passes (5009 before Init, 5008 for 20/27 elements with no DLL call, Not Homed / gear -99 at start, 97 cycles equal to Python within 1e-9); waiting for the user test |
+| 7-9 | Trace/Path, Host Example, Unit Test | not started |
 
 ## Library `LVRgs.lvlib`
 
@@ -33,10 +34,13 @@ Target: Windows. NI Linux RT comes later.
 | Public | `RGS Init.vi` | `RGS_Init` | creates the block; calling again clears everything |
 | Public | `RGS Configure.vi` | `RGS_Configure` | packs RGS Config to 289 DBL (5008 if not 289), invalid config gives 5004; homing needed afterwards |
 | Public | `RGS Close.vi` | `RGS_Close` | runs even on an incoming error; merges errors |
+| Public | `RGS Execute Arrays.vi` | `RGS_Execute` | time-critical core: 21 / 28 DBL, the caller's 28-DBL buffer is written in place (5008 if a size is wrong, no DLL call); preallocated clone |
+| Public | `RGS Execute.vi` | `RGS_Execute` | typed version (RGS Inputs / RGS Outputs) for host and HMI loops; packs and unpacks each cycle; preallocated clone with its own buffer |
 | Public | `RGS Default Config.vi` | - | the "Machine (actual positions)" preset of the web simulator |
 | Private | `RGS Pack Config.vi`, `RGS Pack Gear Row.vi` | - | `RGS Config.ctl` to 289 DBL (lvrgs.h order) |
 | Private | `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi` | - | 21 / 28 DBL; wrong length gives error 5008 |
 | Tests | `RGS Pack Config Test.vi`, `RGS Pack IO Test.vi` | - | compare with `Tests/reference_configs.json` and fixed arrays |
+| Tests | `RGS Execute Test.vi`, `RGS Execute Replay.vi` | - | replays `Tests/execute_reference.json` (made by `Tests/make_execute_reference.py` with `tools/lvrgs_dll.py`) and compares all 28 outputs per cycle |
 | Controls | `RGS Config.ctl`, `RGS Gear Row.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` and 9 enums | - | every element's description gives its C offset |
 
 The Get Text VIs are for the HMI loop only (string work), not for time-critical loops.
