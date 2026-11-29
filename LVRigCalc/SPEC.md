@@ -1,7 +1,7 @@
 # LVRigCalc DLL: Specification
 
-**Version:** 0.1 (draft for review)
-**Status:** Awaiting approval. No code is written until this spec is approved.
+**Version:** 1.0
+**Status:** Approved and implemented in DLL version 0.1.0 (`src/`, header `lvrigcalc.h`). Section 12 lists the changes made while implementing.
 
 ---
 
@@ -261,7 +261,7 @@ from n_IP to the mean front and mean rear wheel speeds.
 |---|---|
 | `LRC_Init(stations)` | 1–16 stations |
 | `LRC_Configure(station, config)` | Rig type and settings (DBL cluster) |
-| `LRC_Execute(...)` | Every loop: inputs of section 5, outputs of section 7 |
+| `LRC_Execute(count, speed[], motor_torque[], rts_torque[], sgb_gear[], shaft_torque[], shaft_speed[], shaft_power[], shaft_source[], sgb_gear_used[], results[])` | Every loop: inputs of section 5, outputs of section 7 |
 | `LRC_Reset(station)` | Clear averaging buffers |
 | `LRC_GetVersion`, `LRC_Close` | |
 
@@ -277,6 +277,30 @@ ARRAY_SIZE, NOT_INITIALIZED, INTERNAL_ERROR).
 5. Several stations per call (1–16).
 6. Path efficiencies between transmission and axles are not calculated without an
    intermediate torque measurement; the power split is reported instead.
+
+## 12. Changes made while implementing (version 1.0)
+
+1. **Gear detection with axles:** the gear table holds the **transmission** ratios. A
+   new setting **downstream ratio** (axle × AGB after the transmission, 0 = 1) is
+   multiplied in for detection: detected gear = table entry with
+   |n_IP / n_out − gear × downstream| within the tolerance.
+2. **Ratio outputs** are named by where they are measured: `ratio_overall` (n_IP / mean
+   of all rig outputs), `ratio_front`, `ratio_rear`, `ratio_pto`, each with an error
+   against `expected_front_ratio`, `expected_rear_ratio`, `expected_pto_ratio`
+   (these replace "expected axle / AGB ratio"). `detected_gear` is the gear table index
+   1..12 (0 = none); a reverse gear is a table entry with a negative ratio.
+3. **Two signs per shaft:** `torque_sign` sets the power direction, `speed_sign` the
+   rotation direction (reverse ratio negative). Power = torque_sign × measured torque ×
+   measured speed.
+4. **SGB efficiencies by power direction:** `sgb_eff_to_motor` (power UUT → motor) and
+   `sgb_eff_to_uut` (power motor → UUT), per SGB gear.
+5. **Back-to-back MID speed:** `mid_speed_measured` = 1 uses the MID speed input,
+   otherwise `b2b_first_ratio` (n_IP / ratio of transmission 1); without either the
+   per-transmission efficiency is estimated (√η_total).
+6. **Clusters:** station configuration = 257 DBL (2056 bytes); results = one cluster of
+   29 DBL per station (`LrcResult`, flags 0 / 1). Shaft outputs are arrays of
+   stations × 8.
+7. **Efficiency plausibility flag** when the value is outside 0–100 %.
 
 ## 11. Testing
 
