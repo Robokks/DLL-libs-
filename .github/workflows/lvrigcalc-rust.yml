@@ -107,6 +107,9 @@ jobs:
           mkdir -p dist
           cp target/${{ matrix.target }}/release/${{ matrix.file }} dist/${{ matrix.output }}
           cp README.md SPEC.md lvrigcalc.h dist/
+          cp docs/LVRigCalc_LabVIEW_Guide.md docs/LVRigCalc_LabVIEW_Guide.html dist/
+          cp simulator/rig_simulator.html dist/
+          cp -r formula_node dist/formula_node
           cp tools/lvrigcalc_dll.py dist/
           if [ -d target/doc ]; then cp -r target/doc dist/api-reference; fi
       - name: Publish tested binary to GitHub prerelease

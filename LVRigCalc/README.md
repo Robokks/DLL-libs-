@@ -5,6 +5,9 @@ ratios, gear detection, torque / power split**, for 15 rig types (transmission,
 back-to-back, transaxle, front / rear axle, transmission with axles, AGB 4×2 / 4×4, transmission + AGB with front / rear / both axles,
 with or without PTO and slave gearboxes). Specification: [`SPEC.md`](SPEC.md).
 
+**LabVIEW integration:** [`docs/LVRigCalc_LabVIEW_Guide.md`](docs/LVRigCalc_LabVIEW_Guide.md)
+(HTML version next to it). Simulator: [`simulator/`](simulator/README.md).
+
 No DLL wanted? [`formula_node/`](formula_node/README.md) has the same calculation as
 LabVIEW Formula Node code, checked identical to the DLL.
 
