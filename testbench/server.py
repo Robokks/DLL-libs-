@@ -1,0 +1,194 @@
+"""DLL test bench: offline web app that tests every LabVIEW DLL from Python.
+
+    python testbench/server.py            then open http://localhost:8765
+
+Standard library only (no install, no internet). For each library it:
+  * finds the DLL / .so for this platform and reads its version,
+  * runs the condition tests (the library's tests/test_api.py, through the C interface),
+  * runs the stress test (testbench/stress/<library>.py) with live progress,
+  * serves the library's HTML simulator, if it has one.
+Tests run in their own process, so a crash in a DLL cannot stop the web app.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import libraries as libs
+
+PORT = int(os.environ.get("TESTBENCH_PORT", "8765"))
+WEB = os.path.join(libs.HERE, "web")
+TEST_LINE = re.compile(r"^(test\w+) \(([^)]*)\).*?\.\.\. (ok|FAIL|ERROR|skipped.*)$")
+TEST_START = re.compile(r"^(test\w+) \(([^)]*)\).*?\.\.\. ")
+RESULT_ONLY = re.compile(r"^(ok|FAIL|ERROR)$")
+
+stress_jobs = {}          # key -> {"process", "state": latest JSON line, "running", "log"}
+stress_lock = threading.Lock()
+
+
+def status():
+    rows = []
+    for key, (folder, crate, release, _, simulator, description) in libs.LIBRARIES.items():
+        path = libs.locate(key)
+        row = {"key": key, "name": folder, "description": description, "path": path,
+               "found": bool(path), "version": None, "error": None,
+               "simulator": bool(simulator and os.path.isfile(os.path.join(libs.ROOT, simulator))),
+               "searched": libs.candidates(key)}
+        if path:
+            try:
+                row["version"] = libs.version(key, path)
+            except OSError as error:  # wrong architecture, missing runtime, ...
+                row["error"] = str(error)
+        rows.append(row)
+    return {"platform": libs.PLATFORM, "python": sys.version.split()[0], "libraries": rows}
+
+
+def run_conditions(key):
+    """Runs the library's test_api.py in its own process; one row per test."""
+    path = libs.locate(key)
+    if not path:
+        return {"key": key, "error": "Library file not found", "tests": []}
+    script = libs.test_script(key)
+    try:
+        done = subprocess.run([sys.executable, script, path, "-v"], capture_output=True, text=True,
+                              timeout=600, cwd=os.path.dirname(script))
+    except subprocess.TimeoutExpired:
+        return {"key": key, "error": "Timeout after 600 s", "tests": []}
+    output = done.stderr + done.stdout
+    tests, details = [], {}
+    for block in re.split(r"^=+$", output, flags=re.M):
+        m = re.search(r"^(FAIL|ERROR): (test\w+)", block, re.M)
+        if m:
+            details[m.group(2)] = block.strip()[:3000]
+    pending = None  # a test whose result follows its own printed output
+    for line in output.splitlines():
+        line = line.strip()
+        m = TEST_LINE.match(line)
+        start = TEST_START.match(line)
+        if m:
+            name, result = m.group(1), m.group(3)
+        elif start:
+            pending = start.group(1)
+            continue
+        elif pending and RESULT_ONLY.match(line):
+            name, result, pending = pending, line, None
+        else:
+            continue
+        state = "pass" if result == "ok" else "skip" if result.startswith("skipped") else "fail"
+        tests.append({"name": name, "status": state, "detail": details.get(name, "")})
+    crashed = done.returncode not in (0, 1) or not tests
+    return {"key": key, "tests": tests, "passed": done.returncode == 0 and bool(tests),
+            "crashed": crashed, "returncode": done.returncode, "output": output[-6000:] if crashed else ""}
+
+
+def start_stress(key, cycles, seed):
+    path = libs.locate(key)
+    if not path:
+        return {"error": "Library file not found"}
+    with stress_lock:
+        job = stress_jobs.get(key)
+        if job and job["running"]:
+            return {"error": "Already running"}
+        process = subprocess.Popen([sys.executable, libs.stress_script(key), path, "--cycles",
+                                    str(cycles), "--seed", str(seed)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        job = {"process": process, "running": True, "state": {"done": 0, "total": cycles},
+               "log": [], "cycles": cycles, "seed": seed}
+        stress_jobs[key] = job
+
+    def read():
+        for line in process.stdout:
+            line = line.strip()
+            try:
+                job["state"] = json.loads(line)
+            except ValueError:
+                job["log"].append(line)
+                del job["log"][:-40]
+        code = process.wait()
+        job["running"] = False
+        if job["state"].get("type") != "result":
+            job["state"]["type"] = "result"
+            job["state"]["passed"] = False
+            job["state"]["crashed"] = True
+            job["state"]["message"] = f"Stress process ended with code {code}"
+    threading.Thread(target=read, daemon=True).start()
+    return {"started": True}
+
+
+def stop_stress(key):
+    job = stress_jobs.get(key)
+    if job and job["running"]:
+        job["process"].terminate()
+        job["state"]["message"] = "Stopped by user"
+    return {"stopped": True}
+
+
+def stress_status():
+    return {key: {"running": j["running"], "state": j["state"], "log": j["log"][-10:],
+                  "cycles": j["cycles"], "seed": j["seed"]} for key, j in stress_jobs.items()}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):  # quiet console
+        pass
+
+    def send(self, code, body, kind="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def file(self, path, kind):
+        try:
+            with open(path, "rb") as f:
+                self.send(200, f.read(), kind)
+        except OSError:
+            self.send(404, {"error": "not found"})
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            return self.file(os.path.join(WEB, "index.html"), "text/html; charset=utf-8")
+        if self.path == "/api/status":
+            return self.send(200, status())
+        if self.path == "/api/stress":
+            return self.send(200, stress_status())
+        m = re.fullmatch(r"/sim/(\w+)", self.path)
+        if m and m.group(1) in libs.LIBRARIES and libs.LIBRARIES[m.group(1)][4]:
+            return self.file(os.path.join(libs.ROOT, libs.LIBRARIES[m.group(1)][4]), "text/html; charset=utf-8")
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}")
+        m = re.fullmatch(r"/api/(conditions|stress|stop)/(\w+)", self.path)
+        if not m or m.group(2) not in libs.LIBRARIES:
+            return self.send(404, {"error": "not found"})
+        action, key = m.groups()
+        if action == "conditions":
+            return self.send(200, run_conditions(key))
+        if action == "stress":
+            cycles = max(100, min(5_000_000, int(body.get("cycles", 100_000))))
+            return self.send(200, start_stress(key, cycles, int(body.get("seed", 1))))
+        return self.send(200, stop_stress(key))
+
+
+def main():
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"DLL test bench on http://localhost:{PORT}  (platform {libs.PLATFORM}, Ctrl+C to stop)")
+    for row in status()["libraries"]:
+        print(f"  {row['name']:<12} {'v' + row['version'] if row['version'] else '':<8} {row['path'] or 'NOT FOUND'}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

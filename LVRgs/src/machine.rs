@@ -324,7 +324,14 @@ impl Machine {
         if self.motion.is_some() {
             self.run_motion(now, input, actual, tolerance, &mut interlock);
         }
-        // A fault latched during this cycle shows its interlock at once.
+        // States entered during this cycle show their interlock at once.
+        if interlock == 0 && self.motion.is_none() {
+            interlock = match self.state {
+                State::WaitOperator => diag::IL_OPERATOR_ACK,
+                State::NotHomed if !self.manual => diag::IL_NOT_HOMED,
+                _ => 0,
+            };
+        }
         if self.state == State::Fault && interlock != diag::IL_STOP {
             interlock = diag::IL_FAULT;
         }
