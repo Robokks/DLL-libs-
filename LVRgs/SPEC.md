@@ -1,6 +1,6 @@
-# LVRgs – Robotic Gear Shifter block (specification draft v0.1)
+# LVRgs – Robotic Gear Shifter block (specification draft v0.2)
 
-**Status:** draft for approval. Nothing implemented yet.
+**Status:** draft v0.2 for approval (decisions of section 10 included). Nothing implemented yet.
 
 ## 1. Purpose
 
@@ -43,6 +43,7 @@ Each row:
 | Range | 0 = low, 1 = high (fixed per gear, e.g. 1–5 low, 6–12 high) |
 | X, Y, Z | Engaged position, mm |
 | Curve points (0–4) | Optional intermediate X, Y points between the gate neutral and the engaged position, for curved paths |
+| Engage speed | Optional per gear, mm/s; 0 = common engage speed |
 
 **Gate neutral point** of a gear = its select coordinate, the shift coordinate of the
 neutral of its range, and that neutral's Z. So opposite gears in one gate (e.g. 1 and 2)
@@ -84,10 +85,13 @@ current gear ──► its gate neutral ──► [own neutral ──► other n
 - **Same gate** (e.g. 1 → 2): no select move: disengage → engage through the shared gate
   neutral.
 - **Range change** (target range ≠ current range): the path passes through the current
-  neutral and then the other neutral (N-L ↔ N-H).
+  neutral and then the other neutral (N-L ↔ N-H): a straight line, or through up to 4
+  optional neutral-to-neutral points (configuration).
 - **Curve points** are followed in order on engage and in reverse order on disengage.
 - **Start position unknown** (actual position matches no table row within tolerance):
-  fault, unless a setting allows moving to the nearest neutral first.
+  setting **A (default): fault**, nothing moves; the operator jogs the robot to a gear or
+  neutral. Setting **B: recovery**: move along the shift axis only, at the disengage
+  speed, to the neutral line of the current select position, then continue normally.
 
 ### 5.2 Phases and speeds
 
@@ -95,7 +99,7 @@ current gear ──► its gate neutral ──► [own neutral ──► other n
 |---|---|
 | Disengage (gear → gate neutral) | mm/s |
 | Select (across the gate, neutral changes) | mm/s |
-| Engage (gate neutral → gear) | mm/s |
+| Engage (gate neutral → gear) | mm/s; a gear's own engage speed replaces it when set |
 
 ### 5.3 Z movement
 
@@ -116,8 +120,8 @@ the step timeout → fault, outputs hold the last position, velocity 0.
 ## 6. Configuration (one cluster, all DBL)
 
 Shift axis (0 = X, 1 = Y), 16 table rows (enabled, range, X, Y, Z, curve point count,
-4 × curve X / Y), speeds of the three phases, maximum speed per axis, step timeout,
-start-position behaviour.
+4 × curve X / Y, engage speed), neutral-to-neutral point count + 4 × X / Y, speeds of the
+three phases, maximum speed per axis, step timeout, start-position behaviour (A / B).
 
 ## 7. Functions (concept)
 
@@ -134,10 +138,11 @@ configuration invalid.
 Path calculation only (stateless): from current gear + target gear → list of steps
 (index, X, Y, Z, velocity). LabVIEW steps through the list and checks in-position.
 
-## 10. Questions still open
+## 10. Decisions
 
-1. Curve: are up to 4 intermediate points per gear enough?
-2. Start position unknown: fault, or move to the nearest neutral first?
-3. Speeds: one set for the whole gearbox, or per gear?
-4. Should the block also drive the **lever force** limit / torque, or positions only?
-5. Neutral → neutral on a range change: straight line, or via intermediate points?
+1. Up to 4 curve points per gear: enough.
+2. Start position unknown: setting, default A = fault (no movement); B = recovery along the
+   shift axis to the neutral line.
+3. Speeds: one common set (disengage, select, engage) plus optional engage speed per gear.
+4. Positions only (no lever force / torque).
+5. Neutral to neutral on a range change: straight line, optional up to 4 points.
