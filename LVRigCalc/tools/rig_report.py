@@ -36,8 +36,9 @@ EXAMPLES = [
     (8, "4 (with PTO)", True, {"downstream_ratio": 1.0, "expected_pto_ratio": 2.0}, {**WITH_PTO_FRONT, **PTO}, []),
     (9, "3", False, {"downstream_ratio": 1.0}, AXLE, []),
     (10, "5 (without PTO)", False, {"downstream_ratio": 4.0, "expected_front_ratio": 16, "expected_rear_ratio": 16}, FOUR_BY_FOUR, []),
-    (11, "4 (with PTO)", True, {"downstream_ratio": 1.0, "expected_pto_ratio": 2.0}, {**WITH_PTO_REAR, **PTO}, []),
-    (12, "6 (with PTO)", True, {"downstream_ratio": 4.0, "expected_front_ratio": 16, "expected_rear_ratio": 16, "expected_pto_ratio": 2.0}, {**FOUR_BY_FOUR, **PTO}, []),
+    (11, "2", False, {"downstream_ratio": 2.0}, {"IP": (2000, 300), "OP": (250, 2300)}, []),
+    (12, "3", False, {"downstream_ratio": 2.0, "expected_front_ratio": 8, "expected_rear_ratio": 8},
+     {"IP": (2000, 400), "FA_LH": (250, 1100), "RA_LH": (250, 1900)}, []),
 ]
 
 # Output parameters per rig type (SPEC.md section 7).
@@ -63,10 +64,12 @@ def parameters(rig, pto):
         params += GEAR
     if rig == 2:
         params += B2B
-    if rig in (7, 8, 10, 12):
+    if rig in (7, 8, 10):
         params += FRONT_OUT
-    if rig in (3, 4, 5, 6, 9, 10, 11, 12):
+    if rig in (3, 4, 5, 6, 9, 10):
         params += REAR
+    if rig == 12:  # single front / rear AGB outputs: ratios, no wheel split
+        params += FRONT_OUT[:2] + REAR[:2]
     if rig in (10, 12):
         params += SPLIT
     if pto:

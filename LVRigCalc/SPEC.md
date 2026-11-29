@@ -1,7 +1,7 @@
 # LVRigCalc DLL: Specification
 
 **Version:** 1.0
-**Status:** Approved and implemented in DLL version 0.1.0 (`src/`, header `lvrigcalc.h`). Section 12 lists the changes made while implementing.
+**Status:** Approved and implemented in DLL version 0.2.0 (`src/`, header `lvrigcalc.h`). Section 12 lists the changes made while implementing.
 
 ---
 
@@ -55,10 +55,10 @@ the UUT at every other shaft** (the drive direction). Each shaft has a sign sett
 | Transmission with front axle | 8 | 3 (+1 with PTO) | IP, FA_LH, FA_RH, (PTO) |
 | Transmission with rear axle | 9 | 3 (+1 with PTO) | IP, RA_LH, RA_RH, (PTO) |
 | Transmission with front and rear axle | 10 | **5** without PTO, **6** with PTO | IP, FA_LH, FA_RH, RA_LH, RA_RH, (PTO) |
-| Transmission with AGB 4×2 | 11 | 3 (+1 with PTO) | IP, RA_LH, RA_RH, (PTO) |
-| Transmission with AGB 4×4 | 12 | **5** without PTO, **6** with PTO | IP, FA_LH, FA_RH, RA_LH, RA_RH, (PTO) |
+| Transmission with AGB 4×2 | 11 | 2 | IP, OP (single AGB output) |
+| Transmission with AGB 4×4 | 12 | 3 | IP, FA_LH (front AGB output), RA_LH (rear AGB output) |
 
-**PTO present** is a separate setting (0 / 1) for rig types 8–12. A slave gearbox (SGB)
+**PTO present** is a separate setting (0 / 1) for rig types 8–10 (not for the AGB rigs 11, 12). A slave gearbox (SGB)
 can be configured on any shaft (section 4.2), so "with / without SGB" is a per-shaft
 setting rather than a separate rig type.
 
@@ -207,12 +207,12 @@ Reverse rotation keeps its sign: a reverse gear shows a negative ratio.
 | Overall efficiency, power flow mode | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | Efficiency transmission 1 / 2 | — | ✔ / E | — | — | — | — | — | — | — | — | — | — |
 | Overall ratio + detected gear + ratio error | ✔ | ✔ (each) | ✔ | ✔ | ✔ | — | — | ✔ | ✔ | ✔ | ✔ | ✔ |
-| Axle ratio + error | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (front, rear) | ✔ | ✔ (front, rear) |
-| Front / rear AGB ratio + error | — | — | — | — | — | — | — | — | — | — | ✔ (rear) | ✔ |
-| Differential speed LH − RH | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (both axles) | ✔ | ✔ (both axles) |
-| Torque split left / right | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Axle ratio + error | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (front, rear) | — | — |
+| Front / rear AGB ratio + error | — | — | — | — | — | — | — | — | — | — | — | ✔ |
+| Differential speed LH − RH | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (both axles) | — | — |
+| Torque split left / right | — | — | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | — | — |
 | Torque / power split front / rear | — | — | — | — | — | — | — | — | — | ✔ | — | ✔ |
-| PTO power, % of input, PTO ratio | — | — | — | — | — | — | — | PTO | PTO | PTO | PTO | PTO |
+| PTO power, % of input, PTO ratio | — | — | — | — | — | — | — | PTO | PTO | PTO | — | — |
 | SGB gear used / detected | per shaft with SGB, all rig types | | | | | | | | | | | |
 
 "PTO" = only when PTO present = 1.
@@ -251,9 +251,10 @@ gear = the table entry within 4.00 ± 2 %.
 P_out = 64.78 kW, η = **93.7 %**, axle ratio = 2000 / 500 = **4.00**, differential
 speed 0, split left 50 %.
 
-**Transmission with AGB 4×4 and PTO (type 12, 6 motors).** Overall efficiency from IP
-to all five outputs; front / rear power split; PTO share = P_PTO / P_in; AGB ratios
-from n_IP to the mean front and mean rear wheel speeds.
+**Transmission with AGB 4×4 (type 12, 3 motors).** IP 2000 rpm, 400 Nm; front output
+(FA_LH) 250 rpm, 1100 Nm; rear output (RA_LH) 250 rpm, 1900 Nm. Overall ratio 8.0
+(gear 4.0 × AGB 2.0); front / rear AGB ratio 8.0 each; front power share
+1100 / 3000 = 36.7 %; torque ratio 3000 / 400 = 7.5.
 
 ## 9. Functions (concept)
 
@@ -301,6 +302,12 @@ ARRAY_SIZE, NOT_INITIALIZED, INTERNAL_ERROR).
    29 DBL per station (`LrcResult`, flags 0 / 1). Shaft outputs are arrays of
    stations × 8.
 7. **Efficiency plausibility flag** when the value is outside 0–100 %.
+8. **Version 0.2.0 – AGB rigs:** AGB 4×2 (type 11) is a 2-motor rig (IP, OP = single
+   AGB output); AGB 4×4 (type 12) is a 3-motor rig (IP, FA_LH = front output, RA_LH =
+   rear output). No PTO on either (configuration rejected). Type 12 reports front / rear
+   ratio and front power share; no wheel differential speed or left / right split.
+9. **Formula Node version** (`formula_node/`): the same calculation for one station
+   without the DLL, checked identical to the DLL on 20 000 random cases.
 
 ## 11. Testing
 

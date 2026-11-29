@@ -41,7 +41,7 @@ class RigCalcApiTests(unittest.TestCase):
 
     def test_nan_input(self):
         rig = RigCalc(1, LIBRARY)
-        rig.configure(0, station_config(12, pto=True))
+        rig.configure(0, station_config(10, pto=True))
         rig.set_shaft(0, "IP", math.nan, 300)
         self.assertEqual(rig.execute(), OK)
         self.assertTrue(all(math.isfinite(v) for v in rig.result(0).values()))

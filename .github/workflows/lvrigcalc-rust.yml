@@ -98,6 +98,9 @@ jobs:
       - name: Test ABI on native runner
         if: matrix.target != 'armv7-unknown-linux-gnueabi'
         run: python tests/test_api.py target/${{ matrix.target }}/release/${{ matrix.file }}
+      - name: Check Formula Node against the DLL
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: python formula_node/check/check_formula.py target/${{ matrix.target }}/release/${{ matrix.file }} 20000
       - name: Stage library and integration guide
         shell: bash
         run: |

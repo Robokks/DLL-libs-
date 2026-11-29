@@ -23,6 +23,11 @@ fn shaft(source: f64) -> LrcShaftConfig {
 }
 
 /// Station of a rig type: every shaft RTS, a 6-speed + reverse gear table.
+/// Power in kW from torque (Nm) and speed (rpm).
+fn p(torque: f64, speed: f64) -> f64 {
+    torque * speed * std::f64::consts::TAU / 60.0 / 1000.0
+}
+
 fn station(rig_type: f64) -> LrcStationConfig {
     let mut gear_ratios = [0.0; 12];
     gear_ratios[..7].copy_from_slice(&[12.0, 8.0, 4.0, 2.8, 1.5, 1.0, -10.0]);
@@ -154,7 +159,6 @@ fn back_to_back_with_mid_sensor_gives_each_transmission() {
             (Op, 2000.0, 270.0),
         ]),
     );
-    let p = |t: f64, n: f64| t * n * std::f64::consts::TAU / 60.0 / 1000.0;
     assert_near!(
         r.efficiency_1,
         p(1140.0, 500.0) / p(300.0, 2000.0) * 100.0,
@@ -250,33 +254,62 @@ fn multi_ratio_sgb_selected_or_detected() {
 }
 
 #[test]
-fn transmission_with_agb_4x4_and_pto_six_motors() {
+fn transmission_with_agb_4x2_two_motors() {
+    let mut config = station(11.0);
+    config.downstream_ratio = 2.0; // AGB ratio
+    let (shafts, r) = run(
+        &config,
+        &measure(&[(Ip, 2000.0, 300.0), (Op, 250.0, 2300.0)]),
+    );
+    assert_near!(r.ratio_overall, 8.0, 1e-9);
+    assert_eq!(r.detected_gear, 3.0, "8 / AGB 2 = gear ratio 4.0");
+    assert_near!(
+        r.efficiency,
+        p(2300.0, 250.0) / p(300.0, 2000.0) * 100.0,
+        1e-9
+    );
+    assert_eq!((r.ratio_rear, r.split_left_rear), (0.0, 0.0));
+    assert_eq!(shafts[RaLh as usize], ShaftResult::default());
+}
+
+#[test]
+fn transmission_with_agb_4x4_three_motors() {
     let mut config = station(12.0);
-    config.pto_present = 1.0;
-    config.downstream_ratio = 4.0; // AGB x axle
-    config.expected_front_ratio = 16.0;
-    config.expected_rear_ratio = 16.0;
-    config.expected_pto_ratio = 2.0;
-    let (_, r) = run(
+    config.downstream_ratio = 2.0; // AGB ratio
+    config.expected_front_ratio = 8.0;
+    config.expected_rear_ratio = 8.0;
+    let (shafts, r) = run(
         &config,
         &measure(&[
             (Ip, 2000.0, 400.0),
-            (FaLh, 125.0, 1100.0),
-            (FaRh, 125.0, 1100.0),
-            (RaLh, 125.0, 1700.0),
-            (RaRh, 125.0, 1700.0),
-            (Pto, 1000.0, 40.0),
+            (FaLh, 250.0, 1100.0), // front AGB output
+            (RaLh, 250.0, 1900.0), // rear AGB output
+            (FaRh, 250.0, 999.0),  // not used
+            (RaRh, 250.0, 999.0),  // not used
         ]),
     );
-    assert_near!(r.ratio_overall, 16.0, 1e-9);
-    assert_eq!(r.detected_gear, 3.0, "16 / downstream 4 = gear ratio 4.0");
-    assert_near!(r.ratio_front, 16.0, 1e-9);
+    assert_eq!(shafts[FaRh as usize], ShaftResult::default());
+    assert_eq!(shafts[RaRh as usize], ShaftResult::default());
+    assert_near!(r.ratio_overall, 8.0, 1e-9);
+    assert_eq!(r.detected_gear, 3.0);
+    assert_near!(r.ratio_front, 8.0, 1e-9);
     assert_eq!(r.ratio_rear_error, 0.0);
-    assert_near!(r.ratio_pto, 2.0, 1e-9);
-    assert_near!(r.split_front, 1100.0 / (1100.0 + 1700.0) * 100.0, 1e-9);
-    assert!(r.pto_power > 0.0 && r.pto_share > 0.0);
-    let total_out = r.power_out;
-    assert_near!(total_out, r.power_in - r.power_loss, 1e-9);
+    assert_near!(r.split_front, 1100.0 / (1100.0 + 1900.0) * 100.0, 1e-9);
+    assert_eq!((r.diff_speed_front, r.split_left_front), (0.0, 0.0));
+    assert_near!(r.power_out, p(3000.0, 250.0), 1e-9);
+    assert_near!(r.torque_ratio, 3000.0 / 400.0, 1e-9);
+}
+
+#[test]
+fn pto_is_rejected_on_agb_rigs() {
+    for rig in [11.0, 12.0] {
+        let mut config = station(rig);
+        config.pto_present = 1.0;
+        assert_eq!(
+            StationConfig::from_raw(&config).err(),
+            Some(ErrorCode::InvalidConfig)
+        );
+    }
 }
 
 #[test]
@@ -401,8 +434,8 @@ fn every_rig_type_uses_only_its_shafts() {
         (8.0, &[Ip, FaLh, FaRh]),
         (9.0, &[Ip, RaLh, RaRh]),
         (10.0, &[Ip, FaLh, FaRh, RaLh, RaRh]),
-        (11.0, &[Ip, RaLh, RaRh]),
-        (12.0, &[Ip, FaLh, FaRh, RaLh, RaRh]),
+        (11.0, &[Ip, Op]),
+        (12.0, &[Ip, FaLh, RaLh]),
     ];
     let all: Vec<(Shaft, f64, f64)> = [Ip, Op, Mid, FaLh, FaRh, RaLh, RaRh, Pto]
         .iter()
@@ -430,7 +463,7 @@ fn invalid_configurations_are_rejected() {
     };
     reject(|c| c.rig_type = 13.0);
     reject(|c| c.rig_type = 1.5);
-    reject(|c| c.pto_present = 1.0); // PTO only for rig types 8-12
+    reject(|c| c.pto_present = 1.0); // PTO only for rig types 8-10
     reject(|c| c.gear_count = 13.0);
     reject(|c| c.gear_ratios[0] = 0.0);
     reject(|c| c.ratio_tolerance_pct = 0.0);
@@ -514,7 +547,7 @@ fn random_inputs_keep_power_balance_and_finite_outputs() {
     for _ in 0..20_000 {
         let rig = (next() % 12 + 1) as f64;
         let mut config = station(rig);
-        if rig >= 8.0 && next() % 2 == 0 {
+        if (8.0..=10.0).contains(&rig) && next() % 2 == 0 {
             config.pto_present = 1.0;
         }
         for s in config.shafts.iter_mut() {

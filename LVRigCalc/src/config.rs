@@ -72,7 +72,7 @@ pub struct LrcShaftConfig {
 pub struct LrcStationConfig {
     /// Rig type 1..=12 (SPEC.md section 3).
     pub rig_type: f64,
-    /// 1 = PTO shaft used (rig types 8..=12).
+    /// 1 = PTO shaft used (rig types 8..=10).
     pub pto_present: f64,
     /// Number of entries in `gear_ratios` (0..=12).
     pub gear_count: f64,
@@ -181,7 +181,7 @@ impl StationConfig {
         let gear_count = whole(raw.gear_count, 0, MAX_GEARS as i64)? as usize;
         let averaging = whole(raw.averaging_samples, 1, MAX_AVERAGING as i64)? as usize;
         let pto_present = flag(raw.pto_present)?;
-        if pto_present && rig_type < 8 {
+        if pto_present && !(8..=10).contains(&rig_type) {
             return invalid;
         }
         let gears_ok = raw.gear_ratios[..gear_count]
@@ -303,10 +303,10 @@ fn flag(value: f64) -> Result<bool, ErrorCode> {
 pub struct RigLayout {
     /// Output shafts used for P_out (in shaft order).
     pub outputs: &'static [Shaft],
-    /// Front axle present.
-    pub front_axle: bool,
-    /// Rear axle (or single axle in the rear slots) present.
-    pub rear_axle: bool,
+    /// Front output shafts: wheels LH + RH, or the single AGB front output (FA_LH slot).
+    pub front: &'static [Shaft],
+    /// Rear output shafts: wheels LH + RH, or the single AGB rear output (RA_LH slot).
+    pub rear: &'static [Shaft],
     /// A transmission is part of the UUT (gear detection makes sense).
     pub transmission: bool,
     /// Back-to-back rig.
@@ -317,21 +317,24 @@ impl RigLayout {
     /// Layout of a rig type; the PTO is added when `pto_present`.
     pub fn of(rig_type: u8) -> RigLayout {
         use Shaft::*;
+        const NONE: &[Shaft] = &[];
         const FRONT: &[Shaft] = &[FaLh, FaRh];
         const REAR: &[Shaft] = &[RaLh, RaRh];
         const BOTH: &[Shaft] = &[FaLh, FaRh, RaLh, RaRh];
-        let (outputs, front_axle, rear_axle, transmission) = match rig_type {
-            1 | 2 => (&[Op][..], false, false, true),
-            3..=5 | 9 | 11 => (REAR, false, true, true),
-            6 => (REAR, false, true, false),
-            7 => (FRONT, true, false, false),
-            8 => (FRONT, true, false, true),
-            _ => (BOTH, true, true, true), // 10, 12
+        const AGB_4X4: &[Shaft] = &[FaLh, RaLh];
+        let (outputs, front, rear, transmission) = match rig_type {
+            1 | 2 | 11 => (&[Op][..], NONE, NONE, true), // 11: AGB 4x2, single output
+            3..=5 | 9 => (REAR, NONE, REAR, true),
+            6 => (REAR, NONE, REAR, false),
+            7 => (FRONT, FRONT, NONE, false),
+            8 => (FRONT, FRONT, NONE, true),
+            10 => (BOTH, FRONT, REAR, true),
+            _ => (AGB_4X4, &[FaLh][..], &[RaLh][..], true), // 12: AGB 4x4, front + rear output
         };
         RigLayout {
             outputs,
-            front_axle,
-            rear_axle,
+            front,
+            rear,
             transmission,
             back_to_back: rig_type == 2,
         }

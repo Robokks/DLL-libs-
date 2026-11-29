@@ -418,12 +418,12 @@ fn ratios(
     };
 
     result.ratio_overall = ratio(mean(layout.outputs));
-    if layout.front_axle {
-        result.ratio_front = ratio(mean(&[Shaft::FaLh, Shaft::FaRh]));
+    if !layout.front.is_empty() {
+        result.ratio_front = ratio(mean(layout.front));
         result.ratio_front_error = error(result.ratio_front, config.expected_front_ratio);
     }
-    if layout.rear_axle {
-        result.ratio_rear = ratio(mean(&[Shaft::RaLh, Shaft::RaRh]));
+    if !layout.rear.is_empty() {
+        result.ratio_rear = ratio(mean(layout.rear));
         result.ratio_rear_error = error(result.ratio_rear, config.expected_rear_ratio);
     }
     if config.pto_present && ok(Shaft::Pto) {
@@ -466,20 +466,19 @@ fn split(
             0.0
         }
     };
-    if layout.front_axle {
-        result.diff_speed_front = finite(get(Shaft::FaLh).speed - get(Shaft::FaRh).speed);
-        result.split_left_front = left_share(Shaft::FaLh, Shaft::FaRh);
+    // Differential speed and left share only where there are two wheels.
+    if let [left, right] = *layout.front {
+        result.diff_speed_front = finite(get(left).speed - get(right).speed);
+        result.split_left_front = left_share(left, right);
     }
-    if layout.rear_axle {
-        result.diff_speed_rear = finite(get(Shaft::RaLh).speed - get(Shaft::RaRh).speed);
-        result.split_left_rear = left_share(Shaft::RaLh, Shaft::RaRh);
+    if let [left, right] = *layout.rear {
+        result.diff_speed_rear = finite(get(left).speed - get(right).speed);
+        result.split_left_rear = left_share(left, right);
     }
-    if layout.front_axle && layout.rear_axle {
-        let front = get(Shaft::FaLh).power + get(Shaft::FaRh).power;
-        let rear = get(Shaft::RaLh).power + get(Shaft::RaRh).power;
-        let all = [Shaft::FaLh, Shaft::FaRh, Shaft::RaLh, Shaft::RaRh]
-            .iter()
-            .all(|&s| get(s).available);
+    if !layout.front.is_empty() && !layout.rear.is_empty() {
+        let power = |list: &[Shaft]| list.iter().map(|&s| get(s).power).sum::<f64>();
+        let (front, rear) = (power(layout.front), power(layout.rear));
+        let all = layout.outputs.iter().all(|&s| get(s).available);
         if all && (front + rear).abs() > f64::EPSILON {
             result.split_front = finite(front / (front + rear) * 100.0);
         }
