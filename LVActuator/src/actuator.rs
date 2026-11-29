@@ -16,6 +16,7 @@
 
 use crate::config::{ActuatorConfig, CommandSettings};
 use crate::error::ErrorCode;
+use crate::probe::{self, Probe, Stage};
 use crate::sensor::{ExpectedMotion, SensorConfig, SensorFault, SensorState};
 use crate::timer::Timer;
 use crate::types::{
@@ -258,6 +259,10 @@ pub struct Actuator {
     travel_time_ms: u32,
     cycle_count: u32,
     simulated: SimulatedFeedback,
+    /// Branch of the cycle logic taken in the last cycle (diagnostics).
+    stage: Stage,
+    /// Probe values (SPEC.md 18).
+    probe: Probe,
     last_outputs: ActuatorOutputs,
 }
 
@@ -287,6 +292,8 @@ impl Actuator {
             travel_time_ms: 0,
             cycle_count: 0,
             simulated: SimulatedFeedback::default(),
+            stage: Stage::NotConfigured,
+            probe: Probe::default(),
             last_outputs: ActuatorOutputs::default(),
         }
     }
@@ -358,19 +365,23 @@ impl Actuator {
 
     /// Runs one cycle and returns the outputs.
     pub fn execute(&mut self, inputs: &ActuatorInputs, cycle: &CycleContext) -> ActuatorOutputs {
+        self.stage = Stage::Running;
         let outputs = self.run_cycle(inputs, cycle);
         self.last_outputs = outputs;
+        self.update_probe(cycle.now_ms);
         outputs
     }
 
     fn run_cycle(&mut self, inputs: &ActuatorInputs, cycle: &CycleContext) -> ActuatorOutputs {
         let Some(config) = self.config else {
+            self.stage = Stage::NotConfigured;
             return ActuatorOutputs::default();
         };
         let now_ms = cycle.now_ms;
 
         // 1. System health: do nothing, all solenoids OFF.
         if !cycle.system_healthy {
+            self.stage = Stage::Unhealthy;
             self.stop();
             self.waiting_for_command_change = true;
             return self.outputs(now_ms);
@@ -389,12 +400,14 @@ impl Actuator {
 
         // 4. Latched fault: ignore all commands until reset.
         if self.is_faulted() {
+            self.stage = Stage::Faulted;
             self.last_command = inputs.command;
             return self.outputs(now_ms);
         }
 
         // 5. Interlock: force solenoids OFF.
         if !inputs.interlock_ok {
+            self.stage = Stage::InterlockOff;
             self.stop();
             self.waiting_for_command_change = true;
             if config.interlock_latch {
@@ -406,6 +419,7 @@ impl Actuator {
 
         // 6. Start-up, after reset or after interlock: wait for a command change.
         if self.waiting_for_command_change {
+            self.stage = Stage::WaitCommandChange;
             self.waiting_for_command_change = false;
             self.last_command = inputs.command;
             return self.outputs(now_ms);
@@ -898,6 +912,62 @@ impl Actuator {
         } else {
             Position::Unknown
         };
+    }
+
+    /// Probe values of the last cycle (SPEC.md 18).
+    pub fn probe(&self) -> Probe {
+        self.probe
+    }
+
+    /// Location and interlock IDs from the state after this cycle.
+    fn update_probe(&mut self, now_ms: u32) {
+        let (location, interlock) = match self.stage {
+            Stage::NotConfigured => (probe::LOC_NOT_CONFIGURED, 0),
+            Stage::Unhealthy => (probe::LOC_UNHEALTHY, probe::IL_UNHEALTHY),
+            Stage::InterlockOff if self.is_faulted() => (probe::LOC_FAULT, probe::IL_FAULT),
+            Stage::InterlockOff => (probe::LOC_INTERLOCK, probe::IL_INTERLOCK),
+            Stage::Faulted => (probe::LOC_FAULT, probe::IL_FAULT),
+            Stage::WaitCommandChange => (probe::LOC_WAIT_CHANGE, probe::IL_WAIT_CHANGE),
+            Stage::Running if self.is_faulted() => (probe::LOC_FAULT, probe::IL_FAULT),
+            Stage::Running => self.running_probe(),
+        };
+        // A rejected command shows why, unless something more important blocks.
+        let interlock = match (interlock, self.command_error) {
+            (0 | probe::IL_WAIT_FEEDBACK, ErrorCode::PermissiveMissing) => probe::IL_PERMISSIVE,
+            (0, ErrorCode::InvalidCommand) => probe::IL_INVALID_COMMAND,
+            (0, ErrorCode::CommandNotSupported) => probe::IL_NOT_SUPPORTED,
+            (0, ErrorCode::PositionUnknown) => probe::IL_POSITION_UNKNOWN,
+            (id, _) => id,
+        };
+        if location != self.probe.location {
+            self.probe.since_ms = now_ms;
+        }
+        self.probe.location = location;
+        self.probe.interlock = interlock;
+    }
+
+    fn running_probe(&self) -> (u32, u32) {
+        let Some(activity) = self.activity else {
+            return match (self.completed, self.position_lost_timer) {
+                (_, Some(_)) => (probe::LOC_POSITION_LOST, 0),
+                (Some(_), None) => (probe::LOC_HOLDING, 0),
+                (None, None) => (probe::LOC_IDLE, 0),
+            };
+        };
+        let base = probe::LOC_ACTIVITY + (activity.target.index() as u32 + 1) * 100;
+        if activity.retry_wait.is_some() {
+            return (base + probe::SUB_RETRY_PAUSE, probe::IL_RETRY_PAUSE);
+        }
+        if activity.mid_search_down {
+            return (base + probe::SUB_MID_SEARCH, probe::IL_WAIT_FEEDBACK);
+        }
+        let sub = match self.drive {
+            Drive::Pulse { .. } => probe::SUB_PULSE,
+            Drive::UntilFeedback { .. } => probe::SUB_UNTIL_FEEDBACK,
+            Drive::Held { .. } => probe::SUB_HELD,
+            Drive::Off => probe::SUB_WAIT_FEEDBACK,
+        };
+        (base + sub, probe::IL_WAIT_FEEDBACK)
     }
 
     fn outputs(&self, now_ms: u32) -> ActuatorOutputs {

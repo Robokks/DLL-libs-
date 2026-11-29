@@ -6,6 +6,7 @@
 use crate::actuator::{Actuator, ActuatorInputs, ActuatorOutputs, CycleContext};
 use crate::config::{ActuatorConfig, LvaActuatorConfig};
 use crate::error::ErrorCode;
+use crate::probe::{Event, Probe, Trace, TraceEntry};
 use crate::sensor::{LvaSensorConfig, SensorConfig};
 use crate::types::Feedback;
 
@@ -168,6 +169,10 @@ pub struct Engine {
     actuators: Vec<Actuator>,
     simulation: bool,
     first_out_fault_id: u16,
+    /// Event trace of all actuators (SPEC.md 18.3).
+    trace: Trace,
+    /// Time of the last `execute`, ms.
+    last_now_ms: u32,
 }
 
 impl Engine {
@@ -182,6 +187,8 @@ impl Engine {
             actuators,
             simulation: false,
             first_out_fault_id: 0,
+            trace: Trace::default(),
+            last_now_ms: 0,
         })
     }
 
@@ -242,11 +249,18 @@ impl Engine {
             system_healthy,
             simulation: self.simulation,
         };
+        self.last_now_ms = now_ms;
         let mut any_fault = false;
 
         for (index, actuator) in self.actuators.iter_mut().enumerate() {
+            let before = (
+                actuator.last_outputs(),
+                actuator.probe(),
+                actuator.last_command(),
+            );
             let result = actuator.execute(&inputs.for_actuator(index), &cycle);
             outputs.write(index, &result);
+            record_events(&mut self.trace, now_ms, index as u16, before, actuator);
 
             if result.fault_id != 0 {
                 any_fault = true;
@@ -261,6 +275,24 @@ impl Engine {
             self.first_out_fault_id = 0;
         }
         Ok(())
+    }
+
+    /// Probe values of an actuator (SPEC.md 18).
+    pub fn probe(&self, id: usize) -> Result<Probe, ErrorCode> {
+        self.actuators
+            .get(id)
+            .map(Actuator::probe)
+            .ok_or(ErrorCode::InvalidId)
+    }
+
+    /// Time of the last `execute`, ms.
+    pub fn last_now_ms(&self) -> u32 {
+        self.last_now_ms
+    }
+
+    /// The event trace of all actuators.
+    pub fn trace(&self) -> &Trace {
+        &self.trace
     }
 
     /// First fault since the last time no fault was active (0 = none).
@@ -313,5 +345,52 @@ impl Engine {
             .get_mut(id)
             .filter(|actuator| actuator.is_configured())
             .ok_or(ErrorCode::InvalidId)
+    }
+}
+
+/// Writes the events of one actuator for this cycle by comparing its state
+/// before and after the cycle (no allocation).
+fn record_events(
+    trace: &mut Trace,
+    now_ms: u32,
+    id: u16,
+    (outputs, probe, command): (ActuatorOutputs, Probe, i8),
+    actuator: &Actuator,
+) {
+    let after = actuator.last_outputs();
+    let now_probe = actuator.probe();
+    let mut add = |event: Event, value: f64| {
+        trace.add(TraceEntry {
+            time_ms: now_ms,
+            actuator: id,
+            location: now_probe.location,
+            event: event as u32,
+            value,
+        })
+    };
+    if actuator.last_command() != command {
+        add(Event::CommandChanged, f64::from(actuator.last_command()));
+    }
+    if after.command_error != outputs.command_error && after.command_error != ErrorCode::Ok {
+        add(Event::CommandError, f64::from(after.command_error.code()));
+    }
+    if after.retry_attempt > outputs.retry_attempt {
+        add(Event::RetryStarted, f64::from(after.retry_attempt));
+    }
+    if after.task_over && !outputs.task_over {
+        add(Event::TaskOver, f64::from(after.position as u8));
+    }
+    if after.fault_id != outputs.fault_id {
+        if after.fault_id != 0 {
+            add(Event::FaultRaised, f64::from(after.fault_id));
+        } else {
+            add(Event::FaultCleared, f64::from(outputs.fault_id));
+        }
+    }
+    if now_probe.interlock != probe.interlock {
+        add(Event::InterlockChanged, f64::from(now_probe.interlock));
+    }
+    if now_probe.location != probe.location {
+        add(Event::LocationChanged, f64::from(now_probe.location));
     }
 }

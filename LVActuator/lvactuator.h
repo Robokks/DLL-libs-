@@ -171,6 +171,15 @@ int32_t LVA_SetCycleCount(int32_t id, uint32_t value);
 int32_t LVA_SetSimulation(uint8_t enabled);
 int32_t LVA_GetVersion(uint32_t *major, uint32_t *minor, uint32_t *patch);
 
+/* Diagnostics (SPEC.md 18, DLL 1.5.0). Call after LVA_Execute. */
+int32_t LVA_GetProbe(int32_t count, uint32_t *location, uint32_t *interlock,
+                     uint32_t *time_in_location_ms);           /* arrays of count */
+int32_t LVA_GetTrace(double *rows, uint32_t row_count, uint32_t *written); /* 5 DBL per row:
+                     time ms, actuator ID, location ID, event ID, value; oldest first */
+int32_t LVA_GetLocationText(uint32_t id, char *buffer, uint32_t size);
+int32_t LVA_GetInterlockText(uint32_t id, char *buffer, uint32_t size);
+int32_t LVA_GetEventText(uint32_t id, char *buffer, uint32_t size);
+
 #ifdef __cplusplus
 }
 #endif

@@ -78,6 +78,9 @@ get_status = declare("LVA_GetStatus", C.c_int32, C.POINTER(Status))
 set_cycle_count = declare("LVA_SetCycleCount", C.c_int32, C.c_uint32)
 set_simulation = declare("LVA_SetSimulation", C.c_uint8)
 get_version = declare("LVA_GetVersion", U32P, U32P, U32P)
+get_probe = declare("LVA_GetProbe", C.c_int32, U32P, U32P, U32P)
+get_trace = declare("LVA_GetTrace", C.POINTER(C.c_double), C.c_uint32, U32P)
+location_text = declare("LVA_GetLocationText", C.c_uint32, C.c_char_p, C.c_uint32)
 
 
 def double_acting_config():
@@ -154,7 +157,7 @@ class ApiTests(unittest.TestCase):
     def test_version(self):
         major, minor, patch = C.c_uint32(), C.c_uint32(), C.c_uint32()
         self.assertEqual(get_version(C.byref(major), C.byref(minor), C.byref(patch)), OK)
-        self.assertEqual((major.value, minor.value, patch.value), (1, 4, 0))
+        self.assertEqual((major.value, minor.value, patch.value), (1, 5, 0))
         self.assertEqual(get_version(None, C.byref(minor), C.byref(patch)), NULL_POINTER)
 
     def test_not_initialized(self):
@@ -187,6 +190,20 @@ class ApiTests(unittest.TestCase):
         status = Status()
         self.assertEqual(get_status(3, C.byref(status)), OK)
         self.assertEqual((status.last_command, status.position, status.engage), (1, 2, 1))
+
+        # Probe and trace (SPEC.md 18): actuator 3 task over, monitoring (2001).
+        location, interlock, time_ms = (C.c_uint32 * 4)(), (C.c_uint32 * 4)(), (C.c_uint32 * 4)()
+        self.assertEqual(get_probe(4, location, interlock, time_ms), OK)
+        self.assertEqual((location[3], interlock[3], time_ms[3]), (2001, 0, 0))
+        self.assertEqual(get_probe(3, location, interlock, time_ms), ARRAY_SIZE)
+        rows, written = (C.c_double * (64 * 5))(), C.c_uint32()
+        self.assertEqual(get_trace(rows, 64, C.byref(written)), OK)
+        events = [(int(rows[i * 5 + 1]), int(rows[i * 5 + 3])) for i in range(written.value)]
+        self.assertIn((3, 1), events)   # command changed
+        self.assertIn((3, 3), events)   # task over
+        text = C.create_string_buffer(100)
+        self.assertEqual(location_text(1201, text, 100), OK)
+        self.assertEqual(text.value, b"Command engage: solenoid pulse running")
 
     def test_fault_id_and_reset(self):
         self.assertEqual(init(3), OK)

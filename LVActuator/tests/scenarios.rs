@@ -1404,3 +1404,90 @@ fn retry_count_above_ten_is_rejected() {
         Err(ErrorCode::InvalidConfig)
     );
 }
+
+// ---------------------------------------------------------------------------
+// Probe and trace (SPEC.md section 18)
+// ---------------------------------------------------------------------------
+
+impl Rig {
+    fn probe(&self, id: usize) -> (u32, u32) {
+        let probe = self.engine.probe(id).unwrap();
+        (probe.location, probe.interlock)
+    }
+
+    fn trace_events(&self) -> Vec<(u16, u32, f64)> {
+        self.engine
+            .trace()
+            .iter()
+            .map(|e| (e.actuator, e.event, e.value))
+            .collect()
+    }
+}
+
+#[test]
+fn probe_follows_an_engage_command() {
+    let mut rig = Rig::single(config(DOUBLE, 2, FEEDBACK_ONLY));
+    rig.command(0, ENGAGE);
+    rig.travelling(0);
+    rig.run();
+    // Engage = target index 1 → 12xx; pulse running, waiting for feedback.
+    assert_eq!(rig.probe(0), (1201, 6));
+    rig.advance(ON_TIME + 10);
+    assert_eq!(
+        rig.probe(0),
+        (1204, 6),
+        "pulse over, still waiting for feedback"
+    );
+    rig.at_engaged(0);
+    rig.run();
+    assert_eq!(rig.probe(0), (2001, 0), "task over, monitoring");
+    let events = rig.trace_events();
+    assert!(
+        events.contains(&(0, 1, f64::from(ENGAGE))),
+        "command changed"
+    );
+    assert!(events.iter().any(|e| e.1 == 3), "task over");
+}
+
+#[test]
+fn probe_shows_interlock_permissive_fault_and_health() {
+    let mut rig = Rig::single(config(DOUBLE, 2, FEEDBACK_ONLY));
+    rig.interlock[0] = 0;
+    rig.run();
+    assert_eq!(rig.probe(0), (40, 1), "interlock FALSE");
+    rig.interlock[0] = 1;
+    rig.run();
+    rig.permissive[0] = 0;
+    rig.command(0, ENGAGE);
+    assert_eq!(rig.probe(0).1, 2, "permissive missing");
+    rig.permissive[0] = 1;
+    rig.command(0, DISENGAGE);
+    rig.command(0, ENGAGE);
+    rig.advance(DELAY + 10); // no feedback → timeout fault
+    assert_eq!(rig.probe(0), (30, 4), "fault latched");
+    assert!(
+        rig.trace_events().iter().any(|e| e.1 == 4),
+        "fault raised event"
+    );
+    rig.system_healthy = false;
+    rig.run();
+    assert_eq!(rig.probe(0), (20, 3), "system not healthy");
+}
+
+#[test]
+fn probe_time_in_location_and_trace_per_actuator() {
+    let mut rig = Rig::new(3, config(DOUBLE, 2, FEEDBACK_ONLY));
+    rig.run(); // leave the start-up state (waiting for a command change)
+    let startup_events = rig.trace_events().len();
+    rig.command(2, ENGAGE);
+    rig.travelling(2);
+    rig.run();
+    rig.advance(300);
+    let probe = rig.engine.probe(2).unwrap();
+    assert_eq!(rig.now_ms.wrapping_sub(probe.since_ms), 300);
+    let after = &rig.trace_events()[startup_events..];
+    assert!(
+        !after.is_empty() && after.iter().all(|e| e.0 == 2),
+        "only actuator 2 had events"
+    );
+}

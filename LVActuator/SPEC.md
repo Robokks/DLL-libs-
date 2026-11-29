@@ -638,3 +638,58 @@ attempt 1 -- fails --> outputs OFF -- Retry Delay --> attempt 2 -- fails --> ...
 
 **Open**
 - None.
+
+## 18. Diagnostics: probe points and trace (DLL 1.5.0)
+
+`LVA_Execute` is unchanged. After it, `LVA_GetProbe` returns for every actuator **where
+it is in the cycle logic** (location ID), **what blocks it** (interlock ID) and **how
+long it has been there** (ms). `LVA_GetTrace` returns the last 1024 events of all
+actuators. Text functions give readable names for the HMI.
+
+### 18.1 Location IDs
+
+| ID | Location |
+|---|---|
+| 0001 | Not configured |
+| 0010 | Idle, no command yet |
+| 0020 | System not healthy: outputs OFF |
+| 0030 | Fault latched: commands ignored |
+| 0040 | Interlock FALSE: solenoids forced OFF |
+| 0050 | Waiting for a command change (start-up, after reset or interlock) |
+| 1T01 | Command T: solenoid pulse running |
+| 1T02 | Command T: solenoid ON until feedback |
+| 1T03 | Command T: solenoid held (single acting) |
+| 1T04 | Command T: solenoid OFF, waiting for feedback |
+| 1T05 | Command T: retry pause |
+| 1T06 | Command T: mid search, going down |
+| 2001 | Task over: monitoring the position |
+| 2002 | Position feedback lost: timer running |
+
+T = 1 disengage, 2 engage, 3 mid (e.g. 1201 = engage, pulse running).
+
+### 18.2 Interlock IDs
+
+| ID | Reason |
+|---|---|
+| 0 | None |
+| 1 | Interlock input FALSE |
+| 2 | Permissive missing at the command change |
+| 3 | System not healthy |
+| 4 | Fault latched: waiting for fault reset |
+| 5 | Waiting for a command change |
+| 6 | Waiting for the target feedback |
+| 7 | Retry pause |
+| 8 | Last command invalid |
+| 9 | Command not supported by this actuator type |
+| 10 | Position unknown for this command |
+
+### 18.3 Trace
+
+Rows of 5 DBL: time (ms), actuator ID, location ID, event ID, value. Events: 1 command
+changed (value = command), 2 location changed (value = location), 3 task over (value =
+position), 4 fault raised (value = fault ID), 5 fault cleared, 6 retry started (value =
+attempt), 7 command error (value = error code), 8 interlock changed (value = interlock).
+
+**Stuck detection:** an actuator whose time in location keeps growing in a 1xxx location
+shows exactly which step it waits in, and the interlock ID says why.
+

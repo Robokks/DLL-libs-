@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 use crate::config::LvaActuatorConfig;
 use crate::engine::{Engine, ExecuteInputs, ExecuteOutputs, SensorOutputs};
 use crate::error::{to_code, ErrorCode};
+use crate::probe;
 use crate::sensor::LvaSensorConfig;
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
@@ -427,6 +428,118 @@ pub unsafe extern "C" fn LVA_GetStatus(id: i32, status: *mut LvaStatus) -> i32 {
         };
         Ok(())
     })
+}
+
+/// Probe of every actuator as of the last `LVA_Execute` (SPEC.md 18): location ID,
+/// interlock ID and time in the current location (ms). Arrays of `count` U32.
+///
+/// # Safety
+/// Each pointer must point to `count` writable U32.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetProbe(
+    count: i32,
+    location: *mut u32,
+    interlock: *mut u32,
+    time_in_location_ms: *mut u32,
+) -> i32 {
+    with_engine(|engine| {
+        let n = usize::try_from(count).map_err(|_| ErrorCode::ArraySize)?;
+        if n != engine.count() {
+            return Err(ErrorCode::ArraySize);
+        }
+        let location = output_array(location, n)?;
+        let interlock = output_array(interlock, n)?;
+        let time = output_array(time_in_location_ms, n)?;
+        let now = engine.last_now_ms();
+        for id in 0..n {
+            let probe = engine.probe(id)?;
+            location[id] = probe.location;
+            interlock[id] = probe.interlock;
+            time[id] = now.wrapping_sub(probe.since_ms);
+        }
+        Ok(())
+    })
+}
+
+/// Copies the event trace of all actuators, oldest first, as rows of 5 DBL
+/// (time ms, actuator ID, location ID, event ID, value) into `buffer` (`rows` rows).
+/// `written` receives the rows copied (the trace keeps the last 1024 events).
+///
+/// # Safety
+/// `buffer` must be writable for `rows × 5` DBL, `written` writable.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetTrace(buffer: *mut f64, rows: u32, written: *mut u32) -> i32 {
+    with_engine(|engine| {
+        let written = written.as_mut().ok_or(ErrorCode::NullPointer)?;
+        let out = output_array(buffer, rows as usize * 5)?;
+        let mut n = 0;
+        for (row, entry) in out.chunks_exact_mut(5).zip(engine.trace().iter()) {
+            row.copy_from_slice(&[
+                f64::from(entry.time_ms),
+                f64::from(entry.actuator),
+                f64::from(entry.location),
+                f64::from(entry.event),
+                entry.value,
+            ]);
+            n += 1;
+        }
+        *written = n;
+        Ok(())
+    })
+}
+
+/// Copies `text` as a C string into `buffer` (`size` bytes, truncated).
+unsafe fn write_text(
+    text: &str,
+    buffer: *mut std::ffi::c_char,
+    size: u32,
+) -> Result<(), ErrorCode> {
+    if buffer.is_null() || size == 0 {
+        return Err(ErrorCode::NullPointer);
+    }
+    let length = text.len().min(size as usize - 1);
+    std::ptr::copy_nonoverlapping(text.as_ptr(), buffer.cast::<u8>(), length);
+    *buffer.add(length) = 0;
+    Ok(())
+}
+
+/// Text of a location ID. Works without `LVA_Init`.
+///
+/// # Safety
+/// `buffer` must be writable for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetLocationText(
+    id: u32,
+    buffer: *mut std::ffi::c_char,
+    size: u32,
+) -> i32 {
+    guarded(|| write_text(&probe::location_text(id), buffer, size))
+}
+
+/// Text of an interlock ID. Works without `LVA_Init`.
+///
+/// # Safety
+/// `buffer` must be writable for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetInterlockText(
+    id: u32,
+    buffer: *mut std::ffi::c_char,
+    size: u32,
+) -> i32 {
+    guarded(|| write_text(probe::interlock_text(id), buffer, size))
+}
+
+/// Text of an event ID. Works without `LVA_Init`.
+///
+/// # Safety
+/// `buffer` must be writable for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn LVA_GetEventText(
+    id: u32,
+    buffer: *mut std::ffi::c_char,
+    size: u32,
+) -> i32 {
+    guarded(|| write_text(probe::event_text(id), buffer, size))
 }
 
 /// Restores a saved cycle count.

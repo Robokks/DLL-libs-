@@ -23,6 +23,7 @@ pub mod config;
 pub mod engine;
 pub mod error;
 pub mod ffi;
+pub mod probe;
 pub mod sensor;
 pub mod timer;
 pub mod types;
