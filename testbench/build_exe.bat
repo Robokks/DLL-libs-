@@ -8,6 +8,9 @@ rem Result: testbench\dist\DLLTestBench_<arch>.exe
 rem ---------------------------------------------------------------------------
 setlocal
 cd /d "%~dp0"
+rem "build_exe.bat --no-pause" for automatic builds (GitHub Actions).
+set PAUSE=pause
+if /i "%~1"=="--no-pause" set PAUSE=rem
 
 python --version >nul 2>&1 || (echo Python not found. Install it from python.org with "Add to PATH". & goto :error)
 for /f %%b in ('python -c "import struct;print(struct.calcsize('P')*8)"') do set BITS=%%b
@@ -37,11 +40,11 @@ echo.
 echo Done: %~dp0dist\DLLTestBench_%ARCH%.exe
 echo Copy it to any PC and double-click it; the browser opens http://localhost:8765
 echo To test newer DLLs, put them in a "bin\windows-%ARCH%" folder next to the exe.
-pause
+%PAUSE%
 exit /b 0
 
 :error
 echo.
 echo Build FAILED (see the messages above).
-pause
+%PAUSE%
 exit /b 1

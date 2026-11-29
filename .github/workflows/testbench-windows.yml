@@ -1,0 +1,130 @@
+# Builds all LabVIEW DLLs for Windows (MSVC, x64 and x86), tests them from Python through
+# their C interface (condition tests + stress tests), builds the DLL test bench exe, checks
+# the exe, and publishes everything as a prerelease ("testbench-<commit>") and an artifact.
+name: Windows DLLs and test bench exe
+
+on:
+  push:
+    branches: [main, "ccr-*"]
+    paths: ["LV*/**", "testbench/**", ".github/workflows/testbench-windows.yml"]
+  pull_request:
+    paths: ["LV*/**", "testbench/**", ".github/workflows/testbench-windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+            python_arch: x64
+          - arch: x86
+            target: i686-pc-windows-msvc
+            python_arch: x86
+    defaults:
+      run:
+        shell: bash
+    env:
+      LIBS: "LVActuator:lvactuator LVDrive:lvdrive LVRigCalc:lvrigcalc LVRgs:lvrgs LVFilter_V2:lvfilter_v2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.python_arch }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build the five DLLs (MSVC)
+        run: |
+          set -e
+          mkdir -p testbench/bin/windows-${{ matrix.arch }}
+          for entry in $LIBS; do
+            dir=${entry%%:*}; crate=${entry##*:}
+            (cd "$dir" && cargo build --release --lib --target ${{ matrix.target }})
+            cp "$dir/target/${{ matrix.target }}/release/$crate.dll" \
+               "testbench/bin/windows-${{ matrix.arch }}/${dir}_${{ matrix.arch }}.dll"
+          done
+          ls -l testbench/bin/windows-${{ matrix.arch }}
+
+      - name: Condition tests (Python, through the C interface)
+        run: |
+          set -e
+          for entry in $LIBS; do
+            dir=${entry%%:*}
+            echo "::group::$dir"
+            python "$dir/tests/test_api.py" "testbench/bin/windows-${{ matrix.arch }}/${dir}_${{ matrix.arch }}.dll" -v
+            echo "::endgroup::"
+          done
+
+      - name: Stress tests (20 000 cycles each)
+        run: |
+          set -e
+          for key in actuator:LVActuator drive:LVDrive rigcalc:LVRigCalc rgs:LVRgs filter:LVFilter_V2; do
+            name=${key%%:*}; dir=${key##*:}
+            python testbench/stress/$name.py "testbench/bin/windows-${{ matrix.arch }}/${dir}_${{ matrix.arch }}.dll" \
+              --cycles 20000 --seed 1 | tail -n 1 > result.json
+            python -c "import json; d=json.load(open('result.json')); print('$name', 'violations', d['violations'], 'complete', d.get('complete')); print('\n'.join(d['examples'])); assert d['passed'], '$name stress test failed'"
+          done
+
+      - name: Build the test bench exe
+        shell: cmd
+        run: testbench\build_exe.bat --no-pause
+
+      - name: Check the exe (runs every condition test through it)
+        run: |
+          set -e
+          exe=testbench/dist/DLLTestBench_${{ matrix.arch }}.exe
+          ls -l "$exe"
+          "$exe" --no-browser > exe.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8765/api/status > status.json && break; sleep 1; done
+          python -c "import json; s=json.load(open('status.json')); [print(l['name'], l['version'], l['path']) for l in s['libraries']]; assert all(l['found'] and not l['error'] for l in s['libraries'])"
+          for key in actuator drive rigcalc rgs filter; do
+            curl -sf -X POST http://localhost:8765/api/conditions/$key -d '{}' > cond.json
+            python -c "import json; d=json.load(open('cond.json')); print('$key', sum(t['status']=='pass' for t in d['tests']), '/', len(d['tests'])); assert d['passed'], '$key failed through the exe'"
+          done
+          taskkill //F //IM DLLTestBench_${{ matrix.arch }}.exe || true
+
+      - name: Package
+        run: |
+          set -e
+          pkg=LVTestBench_windows_${{ matrix.arch }}
+          mkdir -p $pkg/dll $pkg/headers
+          cp testbench/dist/DLLTestBench_${{ matrix.arch }}.exe $pkg/
+          cp testbench/bin/windows-${{ matrix.arch }}/*.dll $pkg/dll/
+          cp LVActuator/lvactuator.h LVDrive/lvdrive.h LVRigCalc/lvrigcalc.h LVFilter_V2/lvfilter_v2.h $pkg/headers/
+          cp testbench/README.md $pkg/README_testbench.md
+          python -c "import shutil; shutil.make_archive('$pkg', 'zip', '$pkg')"
+          ls -l $pkg.zip
+
+      - name: Upload artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: LVTestBench_windows_${{ matrix.arch }}
+          path: LVTestBench_windows_${{ matrix.arch }}.zip
+          retention-days: 14
+
+      - name: Publish to the prerelease testbench-<commit>
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          tag="testbench-${GITHUB_SHA:0:10}"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "DLL test bench ${GITHUB_SHA:0:10} (${GITHUB_REF_NAME})" \
+              --notes "Windows DLLs (MSVC) and DLLTestBench exe for x64 and x86. All condition tests and 20 000-cycle stress tests passed on the build runner. Not yet qualified in LabVIEW." || \
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" LVTestBench_windows_${{ matrix.arch }}.zip --repo "$GITHUB_REPOSITORY" --clobber

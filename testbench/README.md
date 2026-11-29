@@ -35,6 +35,16 @@ instead of the bundled ones; the page shows which file was loaded.
 
 `build_exe.sh` builds the same bundle on Linux (used to check the exe logic).
 
+## Built on GitHub
+
+Workflow `.github/workflows/testbench-windows.yml` (on every push to `main` / `ccr-*` that
+changes a library or the test bench, or by hand: Actions → *Windows DLLs and test bench
+exe* → Run workflow) builds the five DLLs with MSVC for x64 and x86, runs all condition
+tests and a 20 000-cycle stress test per DLL, builds `DLLTestBench_x64.exe` /
+`DLLTestBench_x86.exe`, runs every condition test through the exe, and publishes
+`LVTestBench_windows_x64.zip` / `_x86.zip` (exe, DLLs, headers) on the prerelease
+**testbench-&lt;commit&gt;** (GitHub → Releases) and as a workflow artifact.
+
 ## Where the DLLs come from
 
 1. `bin/windows-x64/*_x64.dll`, `bin/windows-x86/*_x86.dll`: prebuilt Windows DLLs
