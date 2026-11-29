@@ -1,6 +1,6 @@
-# LVRgs – Robotic Gear Shifter block (specification draft v0.3)
+# LVRgs – Robotic Gear Shifter block (specification draft v0.4)
 
-**Status:** draft v0.3 for approval (decisions of section 10 and homing, section 5.6, included). Nothing implemented yet.
+**Status:** draft v0.3 for approval (decisions of section 10, homing 5.6 and Auto / Manual 5.7 included). Nothing implemented yet.
 
 ## 1. Purpose
 
@@ -54,9 +54,11 @@ directly from the table positions.
 
 | Input | Meaning |
 |---|---|
-| Target gear ID | 1–12, −1 R1, −2 R2, 0 neutral |
+| Mode | 0 = Auto (gear ID based), 1 = Manual (set positions) |
+| Target gear ID | Auto: 1–12, −1 R1, −2 R2, 0 neutral |
 | Target range | 0 low / 1 high (for neutral; for a gear it must match the table, else fault) |
-| Start | Rising edge starts the shift |
+| Set X, Y, Z | Manual: target position, mm |
+| Start | Rising edge starts the shift (Auto) or the move to the set position (Manual) |
 | Stop | Stops at the current position (velocity 0), shift aborted |
 | Fault reset | Clears a latched fault |
 | Home | Rising edge starts homing (section 5.6), e.g. after power down or manual movement |
@@ -137,11 +139,26 @@ Homing speed: its own setting (slow). Each homing step uses the step timeout and
 in-position tolerances; a timeout gives a fault and homing must be restarted. Stop aborts
 homing (state = not homed).
 
+### 5.7 Auto / Manual
+
+| Mode | Movement |
+|---|---|
+| Auto | Gear ID + range → planned path (sections 5.1–5.5) |
+| Manual | Set X / Y / Z → one straight move to that position at the manual speed, all axes arriving together |
+
+- Manual: no gear path or gear checks; the set position must be inside the software
+  limits (min / max per axis), otherwise fault "outside limits" and no movement.
+- A mode change is accepted only when not busy (robot standing still).
+- Manual → Auto: if the actual position matches a table position (gear or neutral)
+  within the tolerances, that becomes the current gear; otherwise "homing required".
+- Homing (5.6) and Stop work in both modes.
+
 ## 6. Configuration (one cluster, all DBL)
 
 Shift axis (0 = X, 1 = Y), 16 table rows (enabled, range, X, Y, Z, curve point count,
 4 × curve X / Y, engage speed), neutral-to-neutral point count + 4 × X / Y, speeds of the
-three phases, maximum speed per axis, step timeout, homing: home X / Y, home mode
+three phases, maximum speed per axis, step timeout, manual speed, software limits
+min / max per axis, homing: home X / Y, home mode
 (fixed home position / last-range neutral), homing speed.
 
 ## 7. Functions (concept)
@@ -152,7 +169,7 @@ three phases, maximum speed per axis, step timeout, homing: home X / Y, home mod
 ## 8. Faults (latched until fault reset)
 
 Invalid gear ID, gear disabled, range mismatch, homing required, step timeout,
-configuration invalid.
+outside limits (manual), configuration invalid.
 
 ## 9. Formula Node version
 
@@ -167,3 +184,4 @@ Path calculation only (stateless): from current gear + target gear → list of s
 3. Speeds: one common set (disengage, select, engage) plus optional engage speed per gear.
 4. Positions only (no lever force / torque).
 5. Neutral to neutral on a range change: straight line, optional up to 4 points.
+6. Auto / Manual mode (section 5.7).
