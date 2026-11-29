@@ -83,6 +83,16 @@ td.n { font-family: var(--font-num); text-align: right; }
 table.cfgTable input, table.cfgTable select { padding: 4px 6px; font-size: 12.5px; }
 table.cfgTable input[type="number"] { width: 78px; text-align: right; }
 table.cfgTable input.curve { width: 170px; }
+.view3d { gap: 6px; text-transform: none; letter-spacing: 0; }
+.view3d .seg button { padding: 4px 9px; font-size: 12px; }
+.chkSmall { display: inline-flex; gap: 4px; align-items: center; font: 500 12px var(--font-ui); color: var(--muted); }
+.view3dWrap { position: relative; }
+.view3dWrap canvas { cursor: grab; height: 560px; }
+.view3dWrap canvas:active { cursor: grabbing; }
+.v3panel { position: absolute; top: 10px; left: 10px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px var(--font-num); font-variant-numeric: tabular-nums; display: grid; grid-template-columns: auto auto auto auto; gap: 2px 10px; pointer-events: none; }
+.v3panel .h { color: var(--muted); font-family: var(--font-ui); }
+.v3panel .t { grid-column: 1 / -1; font: 600 12px var(--font-ui); }
+.v3tip { position: absolute; background: var(--text); color: var(--panel); font: 12px var(--font-num); padding: 4px 8px; border-radius: 6px; pointer-events: none; white-space: nowrap; }
 </style>
 
 <div class="shell">
@@ -145,9 +155,16 @@ table.cfgTable input.curve { width: 170px; }
             <div class="legend"><span><i style="background:var(--low)"></i>Low range</span><span><i style="background:var(--high)"></i>High range</span><span><i style="background:var(--neutral)"></i>Neutral</span><span><i style="background:var(--path)"></i>Planned path</span><span><i style="background:var(--target)"></i>Commanded</span><span><i style="background:var(--actual)"></i>Robot</span></div>
           </div>
         </section>
-        <section class="panel"><h2>Robot (3D) <span class="badge">drag to rotate</span></h2>
-          <div class="body"><canvas id="c3d" width="1000" height="560" aria-label="3D robot view"></canvas>
-            <p class="hint">Z = 0 is the gripper lifted; the vertical rod shows the gripper height.</p>
+        <section class="panel"><h2>Robot (3D)
+            <span class="row view3d">
+              <span class="seg" id="v3views"><button type="button" data-view="iso" class="on">Iso</button><button type="button" data-view="top">Top</button><button type="button" data-view="front">Front</button><button type="button" data-view="side">Side</button></span>
+              <span class="seg"><button type="button" id="v3out" title="Zoom out">－</button><button type="button" id="v3fit" title="Fit all">Fit</button><button type="button" id="v3in" title="Zoom in">＋</button></span>
+              <label class="chkSmall"><input type="checkbox" id="v3z2"> Z ×2</label>
+              <label class="chkSmall"><input type="checkbox" id="v3coords"> Coordinates</label>
+            </span></h2>
+          <div class="body"><div class="view3dWrap"><canvas id="c3d" width="1000" height="560" aria-label="3D robot view"></canvas>
+              <div class="v3panel" id="v3panel"></div><div class="v3tip" id="v3tip" hidden></div></div>
+            <p class="hint">Drag: rotate · Shift + drag or right button: pan · Wheel: zoom at the cursor · Double-click: fit. Z = 0 is the gripper lifted; Z grows downwards (engaged).</p>
           </div>
         </section>
       </div>
@@ -213,6 +230,13 @@ const GEAR_ID = r => r < 12 ? r + 1 : r === 12 ? -1 : r === 13 ? -2 : 0;
 // ------------------------------------------------------------ gearbox presets
 function row(x, y, z, high = 0, curve = [], engage = 0) { return { enabled: 1, high, x, y, z, curve, engage }; }
 const PRESETS = {
+  // Default: actual gear positions measured on the machine (12-speed table, gears 1-8 + R1 / R2 used).
+  "Machine (actual positions)": {
+    shiftY: 1, neutralCurve: [],
+    rows: { 0: row(100, 268, 130), 1: row(100, -5, 75), 2: row(70, 268, 130), 3: row(70, -5, 75),
+            4: row(50, 268, 130, 1), 5: row(50, -5, 75, 1), 6: row(5, 268, 130, 1), 7: row(-15, -5, 75, 1),
+            12: row(138, 268, 130, 0, [], 30), 13: row(138, -20, 175, 0, [], 30),
+            14: row(115, 140, 85), 15: row(20, 140, 85, 1) } },
   "6-speed + R, type A (Y = shift)": {
     shiftY: 1, neutralCurve: [],
     rows: { 0: row(-40, 20, 10), 1: row(-40, -50, 10), 2: row(0, 50, 10), 3: row(0, -50, 10), 4: row(40, 50, 10, 0, [[42, 25]]), 5: row(40, -50, 10),
@@ -385,49 +409,128 @@ function draw2d() {
 }
 
 // ------------------------------------------------------------ 3D view (own projection, drag to rotate)
-let yaw = -0.7, pitch = 0.5;
+// ------------------------------------------------------------ 3D view
+// Orthographic view: rotate (yaw / pitch), zoom, pan, standard views, auto fit.
+// Display height = −Z (Z = 0 gripper lifted, Z grows towards the engaged position).
+const VIEWS = { iso: [-0.7, 0.55], top: [0, Math.PI / 2], front: [0, 0], side: [-Math.PI / 2, 0] };
+const view = { yaw: VIEWS.iso[0], pitch: VIEWS.iso[1], zoom: 1, panX: 0, panY: 0, fitKey: "" };
+let hoverPx = null;
+const zScale = () => (document.getElementById("v3z2").checked ? 2 : 1);
+function rot([x, y, z]) {             // world -> camera (u right, v up, w depth)
+  const h = -z * zScale(), cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  const u = x * cy - y * sy, d = x * sy + y * cy;   // d: horizontal depth before pitch
+  return [u, h * cp + d * sp, d * cp - h * sp];
+}
+function sceneBounds() {
+  const pts = table.filter(t => t.enabled).flatMap(t => [[t.x, t.y, t.z], [t.x, t.y, 0], ...t.curve.map(([x, y]) => [x, y, t.z])]);
+  pts.push(robot.pos, ...path.map(p => p.slice(0, 3)));
+  const lo = [0, 1, 2].map(a => Math.min(...pts.map(p => p[a]))), hi = [0, 1, 2].map(a => Math.max(...pts.map(p => p[a])));
+  return { lo, hi, pts };
+}
+function fitView(W, H) {
+  const { pts } = sceneBounds(), uv = pts.map(rot);
+  const us = uv.map(p => p[0]), vs = uv.map(p => p[1]);
+  const spanU = Math.max(1, Math.max(...us) - Math.min(...us)), spanV = Math.max(1, Math.max(...vs) - Math.min(...vs));
+  view.base = Math.min((W - 120) / spanU, (H - 90) / spanV);
+  view.cu = (Math.max(...us) + Math.min(...us)) / 2; view.cv = (Math.max(...vs) + Math.min(...vs)) / 2;
+  view.zoom = 1; view.panX = 0; view.panY = 0;
+}
 function draw3d() {
-  const cv = document.getElementById("c3d"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
-  g.clearRect(0, 0, W, H);
-  const en = table.filter(t => t.enabled), xs = en.map(t => t.x), ys = en.map(t => t.y);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 60) + 60, zTop = 40;
-  const k = Math.min(W, H) / span * 1.35;
-  // Z drawn exaggerated x2 so the gripper movement is visible.
-  const proj = ([x, y, z]) => {
-    const px = x - cx, py = y - cy, pz = -(z) * 2 + zTop;
-    const rx = px * Math.cos(yaw) - py * Math.sin(yaw), ry = px * Math.sin(yaw) + py * Math.cos(yaw);
-    return [W / 2 + rx * k, H * 0.58 + (ry * Math.sin(pitch) - pz * Math.cos(pitch)) * k];
-  };
-  const line = (a, b, color, w = 1, dash = []) => { const p = proj(a), q = proj(b); g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.setLineDash([]); };
-  // Floor grid at the engaged height (z of N-L)
-  const zf = table[14].z;
-  for (let s = -span / 2; s <= span / 2; s += 20) { line([cx + s, cy - span / 2, zf], [cx + s, cy + span / 2, zf], css("--grid")); line([cx - span / 2, cy + s, zf], [cx + span / 2, cy + s, zf], css("--grid")); }
-  // Axes
-  const o = [Math.min(...xs) - 15, Math.min(...ys) - 15, zf];
-  [["X", [40, 0, 0], "--target"], ["Y", [0, 40, 0], "--low"], ["Z", [0, 0, -20], "--path"]].forEach(([n, d, c]) => {
-    const e = [o[0] + d[0], o[1] + d[1], o[2] + d[2]]; line(o, e, css(c), 2.5); const p = proj(e); g.fillStyle = css(c); g.font = "600 13px IBM Plex Mono, monospace"; g.fillText(n, p[0] + 4, p[1]);
+  const cv = document.getElementById("c3d"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const key = preset + JSON.stringify(table.map(t => [t.enabled, t.x, t.y, t.z])) + view.yaw.toFixed(3) + view.pitch.toFixed(3) + zScale() + W + "x" + H;
+  if (view.fitKey !== key && !view.userZoomed) { fitView(W, H); view.fitKey = key; }
+  if (view.base === undefined) fitView(W, H);
+  const k = view.base * view.zoom;
+  const P = pt => { const [u, v] = rot(pt); return [W / 2 + (u - view.cu) * k + view.panX, H / 2 - (v - view.cv) * k + view.panY]; };
+  const line = (a, b, color, w = 1, dash = []) => { const p = P(a), q = P(b); g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.setLineDash([]); };
+  const text = (pt, t, color, dx = 8, dy = -6, font = "12px IBM Plex Mono, monospace") => { const p = P(pt); g.fillStyle = color; g.font = font; g.fillText(t, p[0] + dx, p[1] + dy); };
+  const { lo, hi } = sceneBounds();
+  // Floor grid at the deepest engaged Z, with mm labels.
+  const step = [10, 20, 25, 50, 100, 200].find(s => (Math.max(hi[0] - lo[0], hi[1] - lo[1]) + 40) / s <= 14) || 200;
+  const gx0 = Math.floor((lo[0] - 20) / step) * step, gx1 = Math.ceil((hi[0] + 20) / step) * step;
+  const gy0 = Math.floor((lo[1] - 20) / step) * step, gy1 = Math.ceil((hi[1] + 20) / step) * step, zf = hi[2];
+  for (let x = gx0; x <= gx1; x += step) line([x, gy0, zf], [x, gy1, zf], css("--grid"), x === 0 ? 1.6 : 1);
+  for (let y = gy0; y <= gy1; y += step) line([gx0, y, zf], [gx1, y, zf], css("--grid"), y === 0 ? 1.6 : 1);
+  for (let x = gx0; x <= gx1; x += step * 2) text([x, gy0, zf], `${x}`, css("--muted"), -8, 16, "11px IBM Plex Mono, monospace");
+  for (let y = gy0; y <= gy1; y += step * 2) text([gx1, y, zf], `${y}`, css("--muted"), 6, 4, "11px IBM Plex Mono, monospace");
+  // Axes from the grid corner.
+  const o = [gx0, gy0, zf], L = step * 2;
+  const looksDown = Math.abs(view.pitch - Math.PI / 2) < 0.05;   // Top view: Z points at the viewer
+  [["X", [L, 0, 0], "--target"], ["Y", [0, L, 0], "--low"], ...(looksDown ? [] : [["Z", [0, 0, -L / zScale()], "--path"]])].forEach(([n, d, c]) => {
+    const e = [o[0] + d[0], o[1] + d[1], o[2] + d[2]]; line(o, e, css(c), 2.5); text(e, n === "Z" ? "Z (up = lifted)" : n, css(c), 4, 0, "600 12px IBM Plex Mono, monospace");
   });
-  // Positions
+  // Positions: engaged point, a thin stalk to the lifted plane, label.
+  const shown = [];
   table.forEach((t, r) => {
     if (!t.enabled) return;
-    const p = proj([t.x, t.y, t.z]); g.fillStyle = r >= 14 ? css("--neutral") : t.high ? css("--high") : css("--low");
-    g.beginPath(); g.arc(p[0], p[1], 6, 0, 7); g.fill(); g.fillStyle = css("--muted"); g.font = "12px IBM Plex Mono, monospace"; g.fillText(NAMES[r], p[0] + 8, p[1] - 6);
+    const color = r >= 14 ? css("--neutral") : t.high ? css("--high") : css("--low");
+    line([t.x, t.y, 0], [t.x, t.y, t.z], css("--grid"), 1, [3, 3]);
+    let prev = [t.x, t.y, t.z];   // curve towards the gate neutral, drawn faintly
+    const p = P([t.x, t.y, t.z]); g.fillStyle = color; g.beginPath(); g.arc(p[0], p[1], r >= 14 ? 6 : 7, 0, 7); g.fill();
+    const label = document.getElementById("v3coords").checked ? `${NAMES[r]} (${t.x}, ${t.y}, ${t.z})` : NAMES[r];
+    text([t.x, t.y, t.z], label, css("--muted"));
+    shown.push({ p, name: NAMES[r], t, prev });
   });
-  // Path, trail
+  // Planned path, trail.
   for (let i = 1; i < path.length; i++) line(path[i - 1], path[i], css("--path"), 3);
-  g.globalAlpha = 0.55; for (let i = 1; i < robot.trail.length; i++) line(robot.trail[i - 1], robot.trail[i], css("--muted"), 1.5); g.globalAlpha = 1;
-  // Gripper: rod from the top down to the actual Z, head at the actual position.
-  const top = [robot.pos[0], robot.pos[1], -12];
-  line(top, robot.pos, css("--actual"), 4);
-  const h = proj(robot.pos); g.fillStyle = css("--actual"); g.beginPath(); g.arc(h[0], h[1], 7, 0, 7); g.fill();
-  const t = proj([out[O.pos], out[O.pos + 1], out[O.pos + 2]]); g.strokeStyle = css("--target"); g.lineWidth = 2.5; g.beginPath(); g.arc(t[0], t[1], 10, 0, 7); g.stroke();
+  path.forEach((pt, i) => { const q = P(pt); g.fillStyle = i === out[O.step] ? css("--target") : css("--path"); g.beginPath(); g.arc(q[0], q[1], i === out[O.step] ? 5 : 3, 0, 7); g.fill(); });
+  g.globalAlpha = 0.5; for (let i = 1; i < robot.trail.length; i++) line(robot.trail[i - 1], robot.trail[i], css("--muted"), 1.5); g.globalAlpha = 1;
+  // Gripper: rod from the lifted plane (Z 0) down to the actual Z, drop line to the floor.
+  const a = robot.pos, cmd = [out[O.pos], out[O.pos + 1], out[O.pos + 2]];
+  line([a[0], a[1], Math.min(0, a[2]) - step / zScale()], a, css("--actual"), 4);
+  line(a, [a[0], a[1], zf], css("--actual"), 1, [2, 4]);
+  line(a, cmd, css("--target"), 1.5, [5, 4]);
+  const h = P(a); g.fillStyle = css("--actual"); g.beginPath(); g.arc(h[0], h[1], 7, 0, 7); g.fill();
+  const t = P(cmd); g.strokeStyle = css("--target"); g.lineWidth = 2.5; g.beginPath(); g.arc(t[0], t[1], 10, 0, 7); g.stroke();
+  // Position panel.
+  const f = v => (Number.isFinite(v) ? v.toFixed(1) : "–");
+  const gearNow = out[O.gear] === -99 ? "unknown" : out[O.gear] === 0 ? (out[O.range] ? "N-H" : "N-L") : out[O.gear] < 0 ? "R" + -out[O.gear] : out[O.gear];
+  const moving = out[O.busy] === 1;
+  document.getElementById("v3panel").innerHTML = `<span class="t">${moving ? PHASES[out[O.phase]] : "Idle"}${out[O.steps] ? ` · step ${out[O.step]} / ${out[O.steps]}` : ""} · current gear ${gearNow}${moving && out[O.phase] <= 3 ? ` → target ${NAMES[target]}` : ""}</span>
+    <span class="h"></span><span class="h">X</span><span class="h">Y</span><span class="h">Z</span>
+    <span class="h">Actual</span><span>${f(a[0])}</span><span>${f(a[1])}</span><span>${f(a[2])}</span>
+    <span class="h">Command</span><span>${f(cmd[0])}</span><span>${f(cmd[1])}</span><span>${f(cmd[2])}</span>
+    <span class="h">Velocity</span><span>${f(out[O.vel])}</span><span>${f(out[O.vel + 1])}</span><span>${f(out[O.vel + 2])}</span>`;
+  // Hover: nearest position within 14 px.
+  const tip = document.getElementById("v3tip");
+  const near = hoverPx && shown.map(s => ({ s, d: Math.hypot(s.p[0] - hoverPx[0], s.p[1] - hoverPx[1]) })).sort((x, y) => x.d - y.d)[0];
+  if (near && near.d < 14) {
+    tip.hidden = false; tip.textContent = `${near.s.name}: X ${near.s.t.x} · Y ${near.s.t.y} · Z ${near.s.t.z}`;
+    tip.style.left = `${near.s.p[0] + 12}px`; tip.style.top = `${near.s.p[1] - 30}px`;
+  } else tip.hidden = true;
 }
-(function drag() {
-  const cv = document.getElementById("c3d"); let last = null;
-  cv.addEventListener("pointerdown", e => { last = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener("pointermove", e => { if (!last) return; yaw += (e.clientX - last[0]) * 0.01; pitch = Math.max(0.05, Math.min(1.5, pitch + (e.clientY - last[1]) * 0.01)); last = [e.clientX, e.clientY]; });
+(function viewControls() {
+  const cv = document.getElementById("c3d"); let last = null, panning = false;
+  cv.addEventListener("contextmenu", e => e.preventDefault());
+  cv.addEventListener("pointerdown", e => { last = [e.clientX, e.clientY]; panning = e.shiftKey || e.button === 2; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => {
+    const r = cv.getBoundingClientRect(); hoverPx = [e.clientX - r.left, e.clientY - r.top];
+    if (!last) return;
+    const dx = e.clientX - last[0], dy = e.clientY - last[1]; last = [e.clientX, e.clientY];
+    if (panning) { view.panX += dx; view.panY += dy; view.userZoomed = true; }
+    else { view.yaw += dx * 0.008; view.pitch = Math.max(-0.1, Math.min(Math.PI / 2, view.pitch + dy * 0.008)); setViewButton(null); }
+  });
   cv.addEventListener("pointerup", () => { last = null; });
+  cv.addEventListener("pointerleave", () => { hoverPx = null; });
+  cv.addEventListener("wheel", e => {
+    e.preventDefault();
+    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
+    const f = Math.exp(-e.deltaY * 0.0015), z = Math.max(0.2, Math.min(20, view.zoom * f)), real = z / view.zoom;
+    view.panX = mx - (mx - view.panX) * real; view.panY = my - (my - view.panY) * real; view.zoom = z; view.userZoomed = true;
+  }, { passive: false });
+  cv.addEventListener("dblclick", () => { view.userZoomed = false; view.fitKey = ""; });
+  const zoomBy = f => { view.zoom = Math.max(0.2, Math.min(20, view.zoom * f)); view.panX *= f; view.panY *= f; view.userZoomed = true; };
+  document.getElementById("v3in").addEventListener("click", () => zoomBy(1.25));
+  document.getElementById("v3out").addEventListener("click", () => zoomBy(0.8));
+  document.getElementById("v3fit").addEventListener("click", () => { view.userZoomed = false; view.fitKey = ""; });
+  document.getElementById("v3views").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    [view.yaw, view.pitch] = VIEWS[b.dataset.view]; view.userZoomed = false; view.fitKey = ""; setViewButton(b.dataset.view);
+  });
+  function setViewButton(name) { document.querySelectorAll("#v3views button").forEach(x => x.classList.toggle("on", x.dataset.view === name)); }
 })();
 
 // ------------------------------------------------------------ panels
