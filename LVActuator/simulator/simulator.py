@@ -146,11 +146,14 @@ class Simulator:
         self.log(f"{self.setups[actuator_id].name}: command {COMMAND_NAMES[command]}")
 
     def set_input(self, actuator_id, name, value):
-        """name: 'interlock' or 'permissive'; value TRUE = OK.
-
-        The DLL takes an interlock number (0 = OK); the simulator uses interlock 1."""
+        """name: 'interlock' (interlock number, 0 = OK) or 'permissive' (TRUE = OK)."""
         if name == "interlock":
-            self.dll.interlock[actuator_id] = 0 if value else 1
+            number = int(value)
+            if not 0 <= number <= 65535:
+                raise ValueError("interlock number must be 0..65535")
+            self.dll.interlock[actuator_id] = number
+            self.log(f"{self.setups[actuator_id].name}: interlock {number if number else 'OK (0)'}")
+            return
         else:
             getattr(self.dll, name)[actuator_id] = int(bool(value))
         self.log(f"{self.setups[actuator_id].name}: {name} {'ON' if value else 'OFF'}")
@@ -199,6 +202,12 @@ class Simulator:
             "command_error": ERROR_NAMES[dll.command_error[actuator_id]],
             "interlock": int(dll.interlock[actuator_id] == 0),  # TRUE = OK (dashboard)
             "interlock_id": dll.interlock[actuator_id],
+            "probe_location": dll.probe_location[actuator_id],
+            "probe_location_text": dll.text("LVA_GetLocationText", dll.probe_location[actuator_id]),
+            "probe_reason": dll.probe_reason[actuator_id],
+            "probe_reason_text": dll.text("LVA_GetInterlockText", dll.probe_reason[actuator_id]),
+            "probe_time_ms": dll.probe_time_ms[actuator_id],
+            "interlock_source": dll.interlock_source[actuator_id],
             "permissive": dll.permissive[actuator_id],
             "stroke": round(plant.position_percent, 1),
             "has_sensor": setup.sensor is not None,

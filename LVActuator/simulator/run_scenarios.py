@@ -194,7 +194,7 @@ def build_scenarios():
         Scenario("Interlock", "Interlock drops while engaging; latched as fault 8.",
                  double_acting(interlock_latch=1, solenoid_mode=HOLD_UNTIL_FEEDBACK), 2000)
         .at(200, "Command Engage", command(ENGAGE))
-        .at(600, "Interlock FALSE", lambda sim: sim.set_input(0, "interlock", 0))
+        .at(600, "Interlock 5 active", lambda sim: sim.set_input(0, "interlock", 5))
         .expect(700, "Solenoid OFF and fault 8", lambda s: not s["engage"] and s["fault_id"] == 8))
 
     scenarios.append(

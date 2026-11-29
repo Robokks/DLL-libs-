@@ -113,6 +113,7 @@ function createCard(actuator) {
       <div>Speed<b data-field="speed"></b></div>` : ""}
     </div>
     <div data-field="fault"></div>
+    <div class="probe" data-field="probe"></div>
     <div class="row" style="margin-top:8px">
       <button data-cmd="0">Disengage</button>
       <button data-cmd="1">Engage</button>
@@ -121,7 +122,7 @@ function createCard(actuator) {
       <button class="danger" data-reset>Reset</button>
     </div>
     <div class="row" style="margin-top:8px">
-      <label class="toggle"><input type="checkbox" data-input="interlock" checked> Interlock OK</label>
+      <label class="toggle" title="0 = OK, 1..65535 = interlock number active">Interlock no. <input type="number" min="0" max="65535" value="0" data-input="interlock" style="width:80px"></label>
       <label class="toggle"><input type="checkbox" data-input="permissive" checked> Permissive</label>
       <select data-plant-fault>${PLANT_FAULTS
         .filter(([, , needs]) => needs !== "sensor" || actuator.has_sensor)
@@ -136,7 +137,10 @@ function createCard(actuator) {
     post({ type: "reset", id: actuator.id }));
   root.querySelectorAll("[data-input]").forEach((box) =>
     box.addEventListener("change", () =>
-      post({ type: "input", id: actuator.id, name: box.dataset.input, value: box.checked })));
+      post({ type: "input", id: actuator.id, name: box.dataset.input,
+             value: box.type === "number" ? Number(box.value) : box.checked })));
+  root.querySelectorAll('input[type="number"][data-input]').forEach((box) =>
+    box.addEventListener("click", (event) => event.stopPropagation()));
   const faultSelect = root.querySelector("[data-plant-fault]");
   faultSelect.addEventListener("click", (event) => event.stopPropagation());
   faultSelect.addEventListener("change", () => {
@@ -214,7 +218,14 @@ function updateCard(a) {
 
   root.querySelectorAll("[data-cmd]").forEach((button) =>
     button.classList.toggle("active", Number(button.dataset.cmd) === a.command));
-  root.querySelector('[data-input="interlock"]').checked = !!a.interlock;
+  const interlockBox = root.querySelector('[data-input="interlock"]');
+  if (document.activeElement !== interlockBox) interlockBox.value = a.interlock_id;
+  const probe = root.querySelector('[data-field="probe"]');
+  probe.innerHTML = `<b>Probe ${String(a.probe_location).padStart(4, "0")}</b> ${a.probe_location_text}` +
+    ` · ${(a.probe_time_ms / 1000).toFixed(1)} s` +
+    (a.probe_reason ? `<br>Reason ${a.probe_reason}: ${a.probe_reason_text}` : "") +
+    (a.interlock_source ? ` · <b>interlock source ${a.interlock_source}</b>` : "");
+  probe.classList.toggle("blocked", !!a.probe_reason);
   root.querySelector('[data-input="permissive"]').checked = !!a.permissive;
 }
 

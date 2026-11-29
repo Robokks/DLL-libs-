@@ -1,0 +1,733 @@
+<title>LVRigCalc Rig Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: test-bench console. Setup column (rig, condition, shafts) beside a results column;
+   test suite full width below. Numbers in mono, like an instrument readout. */
+:root {
+  --bg: #eef1f3; --panel: #ffffff; --sunk: #f5f7f8; --line: #d5dce1; --text: #172026;
+  --muted: #5a6872; --accent: #0d7468; --accent-soft: #d8eeea; --on-accent: #ffffff;
+  --good: #1d7a3a; --good-soft: #dcf0e2; --warn: #9a6300; --warn-soft: #f8ecd2;
+  --bad: #b3261e; --bad-soft: #f8dedb;
+  --seg1: #0d7468; --seg2: #3f8fbf; --seg3: #7a6fc0; --seg4: #c0782f; --seg5: #8a9aa5;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1417; --panel: #172025; --sunk: #12191d; --line: #2a363d; --text: #e2e9ec;
+  --muted: #93a3ac; --accent: #4fc2b2; --accent-soft: #173a36; --on-accent: #0c1513;
+  --good: #6fd08f; --good-soft: #17301f; --warn: #e6b45a; --warn-soft: #352a14;
+  --bad: #f28b82; --bad-soft: #3a1c1a;
+  --seg1: #4fc2b2; --seg2: #6cb1de; --seg3: #a69be6; --seg4: #e3a062; --seg5: #6c7c86;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f1417; --panel: #172025; --sunk: #12191d; --line: #2a363d; --text: #e2e9ec;
+  --muted: #93a3ac; --accent: #4fc2b2; --accent-soft: #173a36; --on-accent: #0c1513;
+  --good: #6fd08f; --good-soft: #17301f; --warn: #e6b45a; --warn-soft: #352a14;
+  --bad: #f28b82; --bad-soft: #3a1c1a;
+  --seg1: #4fc2b2; --seg2: #6cb1de; --seg3: #a69be6; --seg4: #e3a062; --seg5: #6c7c86;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.shell { max-width: 1320px; margin: 0 auto; padding-block: 18px 40px; display: grid; gap: 16px; }
+header.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
+.badge { font: 500 12px var(--font-num); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; background: var(--panel); }
+.rigpick { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.rigpick select { font-size: 15px; font-weight: 600; min-width: min(100%, 340px); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: grid; gap: 16px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.panel > h2, .panel > summary { margin: 0; padding: 12px 14px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel > summary { cursor: pointer; list-style: none; }
+.panel > summary::-webkit-details-marker { display: none; }
+.panel > summary::after { content: "▾"; font-size: 12px; }
+details.panel:not([open]) > summary::after { content: "▸"; }
+.body { padding: 0 14px 14px; display: grid; gap: 12px; }
+
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 12px; }
+label.f { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+label.f.wide { grid-column: 1 / -1; }
+label.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); }
+input, select { font: 13px var(--font-ui); color: var(--text); background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; width: 100%; }
+input[type="number"], input.num { font-family: var(--font-num); }
+input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:disabled, select:disabled { opacity: 0.45; }
+.hint { font-size: 12px; color: var(--muted); margin: 0; }
+
+button { font: 600 13px var(--font-ui); border-radius: 6px; padding: 7px 12px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--sunk); font-weight: 500; }
+.seg button.on { background: var(--accent); color: var(--on-accent); }
+
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+td.n, th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+table.edit input, table.edit select { padding: 4px 6px; font-size: 12.5px; }
+table.edit select { width: auto; min-width: 48px; }
+table.edit select[data-f="src"] { min-width: 82px; }
+table.edit input.num { width: 84px; text-align: right; }
+table.edit input.sgb { width: 74px; }
+table.edit input.eff { width: 58px; text-align: right; }
+.shaft { font: 600 12px var(--font-num); }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 0 14px 14px; }
+.kpi { background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
+.kpi .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.kpi .v { font: 500 22px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v small { font-size: 13px; color: var(--muted); }
+.pill { display: inline-block; font: 600 11px var(--font-ui); padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; justify-self: start; }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.idle { background: var(--sunk); color: var(--muted); border: 1px solid var(--line); }
+
+.flowbar { padding: 0 14px 14px; display: grid; gap: 6px; }
+.bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; background: var(--sunk); border: 1px solid var(--line); }
+.bar span { display: block; height: 100%; min-width: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+.params { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 18px; padding: 0 14px 14px; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dotted var(--line); font-size: 13px; min-width: 0; }
+.kv span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kv b { font: 500 13px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.group { grid-column: 1 / -1; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding-top: 8px; }
+
+.msg { margin: 0 14px 14px; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+.msg.bad { background: var(--bad-soft); color: var(--bad); }
+.msg.info { background: var(--accent-soft); color: var(--text); }
+
+.suite td.res { font-weight: 600; }
+.suite td.res.pass { color: var(--good); }
+.suite td.res.fail { color: var(--bad); }
+.suite td.checks { white-space: normal; min-width: 260px; color: var(--muted); font-size: 12px; }
+.suite td.checks .x { color: var(--bad); font-weight: 600; }
+.summary { font: 500 13px var(--font-num); }
+@media (prefers-reduced-motion: no-preference) { .bar span { transition: width 0.25s ease; } }
+</style>
+
+<div class="shell">
+  <header class="top">
+    <div>
+      <h1>LVRigCalc Rig Simulator</h1>
+      <p class="sub">Set up a test rig, build an operating condition and see every output the DLL gives. Every calculation is done by the real LVRigCalc DLL loaded in the test bench (not in this page).</p>
+    </div>
+    <div class="rigpick">
+      <select id="rig" aria-label="Rig type"></select>
+      <span class="badge" id="version">loading…</span>
+    </div>
+  </header>
+
+  <div class="cols">
+    <div class="stack">
+      <details class="panel" open>
+        <summary>Condition</summary>
+        <div class="body">
+          <div class="row">
+            <div class="seg" id="mode">
+              <button type="button" data-mode="drive" class="on">Drive</button>
+              <button type="button" data-mode="coast">Coast</button>
+              <button type="button" data-mode="idle">Idle</button>
+            </div>
+            <button type="button" class="primary" id="generate">Generate shaft values</button>
+          </div>
+          <div class="fields" id="condFields"></div>
+          <p class="hint" id="condHint"></p>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary>Shafts <span class="badge" id="motorCount"></span></summary>
+        <div class="body">
+          <p class="hint">Speed and torque as measured (motor side when an SGB is fitted). SGB ratios: empty = no SGB, "3" = single ratio, "1, 3" = two gears.</p>
+          <div class="scroll"><table class="edit" id="shaftTable"></table></div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Rig settings</summary>
+        <div class="body"><div class="fields" id="rigFields"></div></div>
+      </details>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-live="polite">
+        <h2>Results <span class="row"><span class="badge" id="cycle">cycle 0</span>
+          <button type="button" id="live">Run live</button></span></h2>
+        <div id="error"></div>
+        <div class="kpis" id="kpis"></div>
+        <div class="flowbar" id="flow"></div>
+        <div class="params" id="params"></div>
+      </section>
+      <section class="panel">
+        <h2>Shaft values at the unit under test</h2>
+        <div class="body"><div class="scroll"><table id="shaftOut"></table></div></div>
+      </section>
+      <details class="panel">
+        <summary>Live run settings</summary>
+        <div class="body">
+          <div class="fields">
+            <label class="f">Noise on speed and torque, % <input id="noise" type="number" step="0.1" min="0" value="1"></label>
+            <label class="f">Cycle time, ms <input id="period" type="number" step="10" min="20" value="100"></label>
+          </div>
+          <p class="hint">Live run calls the DLL every cycle with noisy inputs, like a LabVIEW loop. Set "Averaging samples" in the rig settings to see the moving average settle the values.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>Test suite <span class="row"><span class="summary" id="suiteSummary"></span>
+      <button type="button" class="primary" id="runSuite">Run all conditions</button></span></h2>
+    <div class="body">
+      <p class="hint">Each condition sets up a rig, generates the shaft values and checks the DLL outputs against the expected result. Select "Load" to open a condition in the simulator above.</p>
+      <div class="scroll"><table class="suite" id="suite"></table></div>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- constants (SPEC.md)
+const SHAFTS = ["IP", "OP", "MID", "FA_LH", "FA_RH", "RA_LH", "RA_RH", "PTO"];
+const [IP, OP, MID, FA_LH, FA_RH, RA_LH, RA_RH, PTO] = [0, 1, 2, 3, 4, 5, 6, 7];
+const RIGS = {
+  1: "Transmission", 2: "Back-to-back (two transmissions)",
+  3: "Transmission with axle and slave gearbox", 4: "Transaxle with slave gearbox",
+  5: "Transaxle without slave gearbox", 6: "Rear axle", 7: "Front axle",
+  8: "Transmission with front axle", 9: "Transmission with rear axle",
+  10: "Transmission with front and rear axle", 11: "Transmission with AGB 4x2",
+  12: "Transmission with AGB 4x4", 13: "Transmission with AGB and front axle",
+  14: "Transmission with AGB and rear axle", 15: "Transmission with AGB, front and rear axle",
+};
+const RESULT_FIELDS = ["power_in", "power_out", "power_loss", "efficiency", "efficiency_valid",
+  "efficiency_plausible", "flow_mode", "efficiency_1", "efficiency_2", "efficiency_estimated",
+  "ratio_valid", "ratio_overall", "detected_gear", "gear_ratio_error", "ratio_front",
+  "ratio_front_error", "ratio_rear", "ratio_rear_error", "ratio_pto", "ratio_pto_error",
+  "diff_speed_front", "diff_speed_rear", "split_left_front", "split_left_rear", "split_front",
+  "pto_power", "pto_share", "torque_ratio", "ratio_t1", "ratio_t2", "detected_gear_2",
+  "gear_ratio_error_2", "expected_split_front", "split_error",
+  "split_check", "configured"];
+const ERRORS = { 1: "INVALID_ID", 4: "INVALID_CONFIG", 6: "NULL_POINTER", 8: "ARRAY_SIZE", 9: "NOT_INITIALIZED" };
+const K = 2 * Math.PI / 60 / 1000; // kW per (Nm x rpm)
+const CONFIG_DBL = 40 + 8 * 29, RESULT_DBL = 36;
+
+// Same layouts as RigLayout::of in src/config.rs.
+function layout(rig) {
+  const L = { outputs: [], front: [], rear: [], trans: true, b2b: rig === 2, agbSplit: rig === 12 || rig === 15 };
+  if ([1, 2, 11].includes(rig)) L.outputs = [OP];
+  else if ([3, 4, 5, 9, 14].includes(rig)) { L.outputs = [RA_LH, RA_RH]; L.rear = L.outputs; }
+  else if (rig === 6) { L.outputs = [RA_LH, RA_RH]; L.rear = L.outputs; L.trans = false; }
+  else if (rig === 7) { L.outputs = [FA_LH, FA_RH]; L.front = L.outputs; L.trans = false; }
+  else if ([8, 13].includes(rig)) { L.outputs = [FA_LH, FA_RH]; L.front = L.outputs; }
+  else if ([10, 15].includes(rig)) { L.outputs = [FA_LH, FA_RH, RA_LH, RA_RH]; L.front = [FA_LH, FA_RH]; L.rear = [RA_LH, RA_RH]; }
+  else { L.outputs = [FA_LH, RA_LH]; L.front = [FA_LH]; L.rear = [RA_LH]; } // 12
+  return L;
+}
+const ptoAllowed = rig => rig >= 8 && rig <= 10;
+function usedShafts(st) {
+  const L = layout(st.rig), used = [IP, ...L.outputs];
+  if (st.pto && ptoAllowed(st.rig)) used.push(PTO);
+  if (L.b2b) used.push(MID);
+  return used.sort((a, b) => a - b);
+}
+
+// ---------------------------------------------------------------- real DLL in the test bench
+// Every calculation is done by the LVRigCalc DLL loaded in the test bench (ctypes), not in the page.
+const toJson = v => (Number.isFinite(v) ? v : String(v));          // NaN / Infinity as text
+const fromJson = v => (v === null ? NaN : v);
+async function api(name, body) {
+  const r = await fetch(`api/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+async function loadDll() {
+  const i = await (await fetch("api/info")).json();
+  if (!i.library) throw new Error("LVRigCalc DLL not found by the test bench");
+  const badge = document.getElementById("version");
+  badge.textContent = `${i.name} v${i.version} · ${i.platform} · real DLL`;
+  badge.title = i.library;
+}
+
+function writeConfig(st) {
+  const c = new Float64Array(CONFIG_DBL);
+  const head = [st.rig, st.pto && ptoAllowed(st.rig) ? 1 : 0, st.gears.length];
+  c.set(head, 0); c.set(st.gears.slice(0, 12), 3);
+  c.set([st.ds, st.expF, st.expR, st.expP, st.tol, st.minN, st.minP, st.avg, st.midMeas ? 1 : 0,
+         st.b2b1, st.agbRear, st.splitTol, st.gears2.length], 15);
+  c.set(st.gears2.slice(0, 12), 28);
+  st.shafts.forEach((s, i) => {
+    const o = 40 + i * 29;
+    c.set([s.src, s.tsign, s.ssign, s.sgb.length], o);
+    s.sgb.forEach((r, g) => { c[o + 4 + g] = r; c[o + 12 + g] = s.effM; c[o + 20 + g] = s.effU; });
+    for (let g = s.sgb.length; g < 8; g++) { c[o + 12 + g] = 1; c[o + 20 + g] = 1; }
+    c[o + 28] = s.fric;
+  });
+  return Array.from(c, toJson);
+}
+
+/** Configures (when needed) and executes one cycle in the DLL. Returns the DLL outputs. */
+async function calculate(st, configure = true, inputs = null) {
+  const values = inputs || st.shafts;
+  const out = await api("execute", {
+    configure, config: configure ? writeConfig(st) : null, diff_lock: st.diffLock ? 1 : 0,
+    speed: values.map(s => toJson(s.speed)), torque: values.map(s => toJson(s.torque)),
+    sgb: st.shafts.map(s => toJson(s.sgbGear)) });
+  if (out.code !== 0) return out;
+  const r = {};
+  RESULT_FIELDS.forEach((name, i) => { r[name] = fromJson(out.raw[i]); });
+  return { code: 0, r, tq: out.tq.map(fromJson), n: out.n.map(fromJson), p: out.p.map(fromJson), src: out.src, sgbUsed: out.sgbUsed };
+}
+
+// ---------------------------------------------------------------- state
+function defaultShaft() {
+  return { speed: 0, torque: 0, src: 1, tsign: 1, ssign: 1, fric: 0, sgb: [], effM: 0.97, effU: 0.96, sgbGear: 0 };
+}
+function defaultState(rig) {
+  const axle = [3, 4, 5, 6, 7, 8, 9, 10].includes(rig), agb = rig >= 11;
+  return {
+    rig, pto: false, diffLock: false, gears: [12, 8, 4, 2.8, 1.5, 1, -10], gears2: [12, 8, 4, 2.8, 1.5, 1, -10],
+    ds: axle ? 4 : agb ? (rig <= 12 ? 2 : 8) : 1, expF: 0, expR: 0, expP: 0, tol: 2, minN: 50,
+    minP: 0.5, avg: 1, midMeas: rig === 2, b2b1: 2, agbRear: 70, splitTol: 5,
+    shafts: SHAFTS.map(defaultShaft),
+  };
+}
+function defaultCondition(rig) {
+  return { mode: "drive", gear: 3, gear2: 3, nIn: 2000, tIn: 300, eff: 95, front: rig === 12 || rig === 15 ? 30 : 40,
+           left: 50, ptoShare: 10, fault: "none" };
+}
+let state = defaultState(1), cond = defaultCondition(1);
+
+// ---------------------------------------------------------------- condition generator
+/** Ratio IP -> output at the UUT for the condition (gear x downstream, or axle only). */
+function outputRatio(st, c) {
+  const L = layout(st.rig);
+  if (!L.trans) return st.ds || 1;
+  const gear = st.gears[c.gear - 1] ?? 1;
+  return gear * (st.ds || 1);
+}
+/** Measured (raw) speed and torque that make the shaft show `nUut` rpm and `power` kW at the UUT. */
+function invertShaft(s, index, nUut, power) {
+  const isgb = s.sgb.length ? (s.sgbGear > 0 ? s.sgb[s.sgbGear - 1] : s.sgb[s.sgb.length - 1]) : 1;
+  const raw = nUut * isgb * s.ssign;
+  const nRaw = raw / isgb;
+  const tUut = nRaw === 0 ? 0 : power / (nRaw * K);
+  let tsg = tUut;
+  if (s.src === 2 && s.sgb.length) {
+    let into = tUut * raw >= 0;
+    if (index !== IP) into = !into;
+    tsg = into ? tUut / (isgb * s.effU) : tUut * s.effM / isgb;
+  }
+  let torque = s.tsign * tsg;
+  if (s.src === 2) torque += s.fric * (raw < 0 ? -1 : 1);
+  s.speed = raw; s.torque = torque;
+}
+function generate(st, c) {
+  const L = layout(st.rig), eta = Math.max(c.eff, 0.1) / 100;
+  st.shafts.forEach(s => { s.speed = 0; s.torque = 0; });
+  const dir = c.mode === "coast" ? -1 : 1, torqueIn = c.mode === "idle" ? 0 : c.tIn;
+  const pIn = dir * torqueIn * c.nIn * K;
+  const pOut = c.mode === "coast" ? pIn / eta : pIn * eta;
+  const ratio = outputRatio(st, c), nOut = c.nIn / ratio;
+  invertShaft(st.shafts[IP], IP, c.nIn, pIn);
+  const pto = st.pto && ptoAllowed(st.rig);
+  const pPto = pto ? pOut * c.ptoShare / 100 : 0, rest = pOut - pPto;
+  if (pto) invertShaft(st.shafts[PTO], PTO, c.nIn / (st.expP || 2), pPto);
+  const side = (list, power) => {
+    if (list.length === 1) invertShaft(st.shafts[list[0]], list[0], nOut, power);
+    else { invertShaft(st.shafts[list[0]], list[0], nOut, power * c.left / 100);
+           invertShaft(st.shafts[list[1]], list[1], nOut, power * (100 - c.left) / 100); }
+  };
+  if (L.front.length && L.rear.length) { side(L.front, rest * c.front / 100); side(L.rear, rest * (100 - c.front) / 100); }
+  else if (L.front.length) side(L.front, rest);
+  else if (L.rear.length) side(L.rear, rest);
+  else invertShaft(st.shafts[OP], OP, nOut, rest);
+  if (L.b2b) {
+    // Coupled output to output at MID: T1 = IP / MID, T2 = OP / MID (driven from its output).
+    const ds = st.ds || 1, g1 = st.gears[c.gear - 1] ?? 1, g2 = st.gears2[c.gear2 - 1] ?? 1;
+    const nMid = st.midMeas ? c.nIn / (g1 * ds) : c.nIn / (st.b2b1 || 2), root = Math.sqrt(eta);
+    invertShaft(st.shafts[MID], MID, nMid, c.mode === "coast" ? pIn / root : pIn * root);
+    invertShaft(st.shafts[OP], OP, nMid * g2 * ds, rest);
+  }
+  const [shaft, what] = c.fault.split(":");
+  if (shaft && what) st.shafts[SHAFTS.indexOf(shaft)][what] = NaN;
+}
+
+// ---------------------------------------------------------------- formatting
+const isNum = v => typeof v === "number" && Number.isFinite(v);
+function fmt(v, digits = 2) {
+  if (!isNum(v)) return "NaN";
+  return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const FLOW = ["Idle", "Drive", "Coast"];
+
+// ---------------------------------------------------------------- setup panels
+function renderRigSelect() {
+  document.getElementById("rig").innerHTML = Object.entries(RIGS)
+    .map(([v, name]) => `<option value="${v}">${v} · ${esc(name)}</option>`).join("");
+}
+function field(label, key, value, attrs = "", cls = "") {
+  return `<label class="f ${cls}">${label}<input id="${key}" data-k="${key}" type="number" step="any" value="${value}" ${attrs}></label>`;
+}
+function renderRigFields() {
+  const st = state, L = layout(st.rig);
+  const html = [
+    `<label class="f wide">Gear table${st.rig === 2 ? " transmission 1" : ""} (ratios, reverse negative)<input id="gears" class="num" data-k="gears" value="${st.gears.join(", ")}"></label>`,
+    field("Downstream ratio (axle × AGB)", "ds", st.ds),
+    field("Ratio tolerance, %", "tol", st.tol),
+    field("Expected front ratio", "expF", st.expF),
+    field("Expected rear ratio", "expR", st.expR),
+    field("Expected PTO ratio", "expP", st.expP, ptoAllowed(st.rig) ? "" : "disabled"),
+    field("Minimum speed, rpm", "minN", st.minN),
+    field("Minimum power, kW", "minP", st.minP),
+    field("Averaging samples (1–100)", "avg", st.avg, 'min="1" max="100" step="1"'),
+    `<label class="chk"><input type="checkbox" data-k="pto" id="pto" ${st.pto ? "checked" : ""} ${ptoAllowed(st.rig) ? "" : "disabled"}> PTO present (rigs 8–10)</label>`,
+  ];
+  if (L.b2b) html.push(
+    `<label class="f wide">Gear table transmission 2<input id="gears2" class="num" data-k="gears2" value="${st.gears2.join(", ")}"></label>`,
+    `<label class="chk"><input type="checkbox" data-k="midMeas" id="midMeas" ${st.midMeas ? "checked" : ""}> MID speed measured</label>`,
+    field("Ratio of transmission 1", "b2b1", st.b2b1));
+  if (L.agbSplit) html.push(
+    `<label class="chk"><input type="checkbox" data-k="diffLock" id="diffLock" ${st.diffLock ? "checked" : ""}> Diff lock on (50 / 50)</label>`,
+    field("Rear share, diff lock off, %", "agbRear", st.agbRear),
+    field("Split tolerance, % points", "splitTol", st.splitTol));
+  document.getElementById("rigFields").innerHTML = html.join("");
+}
+function renderCondition() {
+  const st = state, c = cond, L = layout(st.rig);
+  document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.mode === c.mode));
+  const gearOptions = st.gears.map((g, i) => `<option value="${i + 1}" ${c.gear === i + 1 ? "selected" : ""}>${i + 1} · ${g}</option>`).join("");
+  const faults = ['<option value="none">None</option>'].concat(usedShafts(st).flatMap(i => [
+    `<option value="${SHAFTS[i]}:speed">${SHAFTS[i]} speed sensor NaN</option>`,
+    `<option value="${SHAFTS[i]}:torque">${SHAFTS[i]} torque sensor NaN</option>`]));
+  const html = [];
+  if (L.b2b) {
+    const opts2 = st.gears2.map((g, i) => `<option value="${i + 1}" ${c.gear2 === i + 1 ? "selected" : ""}>${i + 1} · ${g}</option>`).join("");
+    html.push(`<label class="f">Gear transmission 1<select id="c_gear" data-c="gear">${gearOptions}</select></label>`,
+              `<label class="f">Gear transmission 2<select id="c_gear2" data-c="gear2">${opts2}</select></label>`);
+  } else if (L.trans) html.push(`<label class="f">Gear<select id="c_gear" data-c="gear">${gearOptions}</select></label>`);
+  html.push(field("Input speed, rpm", "c_nIn", c.nIn, 'data-c="nIn"').replace('data-k="c_nIn"', ""),
+            field("Input torque, Nm", "c_tIn", c.tIn, 'data-c="tIn"').replace('data-k="c_tIn"', ""),
+            field("UUT efficiency, %", "c_eff", c.eff, 'data-c="eff"').replace('data-k="c_eff"', ""));
+  if (L.front.length && L.rear.length)
+    html.push(field("Front power share, %", "c_front", c.front, 'data-c="front"').replace('data-k="c_front"', ""));
+  if (L.front.length === 2 || L.rear.length === 2)
+    html.push(field("Left torque share, %", "c_left", c.left, 'data-c="left"').replace('data-k="c_left"', ""));
+  if (st.pto && ptoAllowed(st.rig))
+    html.push(field("PTO share of output, %", "c_pto", c.ptoShare, 'data-c="ptoShare"').replace('data-k="c_pto"', ""));
+  html.push(`<label class="f wide">Sensor fault<select id="c_fault" data-c="fault">${faults.join("").replace(`value="${c.fault}"`, `value="${c.fault}" selected`)}</select></label>`);
+  document.getElementById("condFields").innerHTML = html.join("");
+  const ratio = outputRatio(st, c);
+  document.getElementById("condHint").textContent = L.b2b
+    ? `Coupled output to output at MID. MID speed = input ÷ gear T1${st.midMeas ? "" : " (not measured: input ÷ ratio of transmission 1 setting)"}; OP speed = MID × gear T2. Each transmission gets √(efficiency).`
+    : L.trans
+    ? `Output speed = input speed ÷ (gear ${st.gears[c.gear - 1] ?? "?"} × downstream ${st.ds || 1}) = ${fmt(c.nIn / ratio, 1)} rpm. Power at the outputs = input power × efficiency (drive) or ÷ efficiency (coast).`
+    : `Axle rig: output speed = input speed ÷ axle ratio (downstream ${st.ds || 1}) = ${fmt(c.nIn / ratio, 1)} rpm.`;
+}
+function renderShafts() {
+  const st = state, used = usedShafts(st);
+  document.getElementById("motorCount").textContent = `${used.filter(i => i !== MID).length} motors`;
+  const head = `<thead><tr><th>Shaft</th><th class="n">Speed rpm</th><th class="n">Torque Nm</th><th>Source</th>
+    <th>Signs T / n</th><th class="n">Friction</th><th>SGB ratios</th><th>SGB gear</th><th class="n">η→motor</th><th class="n">η→UUT</th></tr></thead>`;
+  const rows = used.map(i => {
+    const s = st.shafts[i], d = `data-s="${i}"`;
+    const gearOpts = ['<option value="0">Auto</option>'].concat(s.sgb.map((r, g) =>
+      `<option value="${g + 1}" ${s.sgbGear === g + 1 ? "selected" : ""}>${g + 1} · ${r}</option>`)).join("");
+    const sign = f => `<select ${d} data-f="${f}" id="s${i}_${f}" aria-label="${SHAFTS[i]} ${f}">
+      <option value="1" ${s[f] === 1 ? "selected" : ""}>+</option><option value="-1" ${s[f] === -1 ? "selected" : ""}>−</option></select>`;
+    return `<tr><td class="shaft">${SHAFTS[i]}</td>
+      <td><input class="num" ${d} data-f="speed" id="s${i}_speed" value="${isNum(s.speed) ? +s.speed.toFixed(3) : "NaN"}" aria-label="${SHAFTS[i]} speed"></td>
+      <td><input class="num" ${d} data-f="torque" id="s${i}_torque" value="${isNum(s.torque) ? +s.torque.toFixed(3) : "NaN"}" aria-label="${SHAFTS[i]} torque"></td>
+      <td><select ${d} data-f="src" id="s${i}_src" aria-label="${SHAFTS[i]} torque source">
+        ${["None", "RTS", "Motor"].map((n, v) => `<option value="${v}" ${s.src === v ? "selected" : ""}>${n}</option>`).join("")}</select></td>
+      <td><span class="row" style="flex-wrap:nowrap;gap:4px">${sign("tsign")}${sign("ssign")}</span></td>
+      <td><input class="num eff" ${d} data-f="fric" id="s${i}_fric" value="${s.fric}" ${s.src === 2 ? "" : "disabled"} aria-label="${SHAFTS[i]} friction"></td>
+      <td><input class="sgb num" ${d} data-f="sgb" id="s${i}_sgb" value="${s.sgb.join(", ")}" placeholder="none" aria-label="${SHAFTS[i]} SGB ratios"></td>
+      <td><select ${d} data-f="sgbGear" id="s${i}_sgbGear" ${s.sgb.length ? "" : "disabled"} aria-label="${SHAFTS[i]} SGB gear">${gearOpts}</select></td>
+      <td><input class="num eff" ${d} data-f="effM" id="s${i}_effM" value="${s.effM}" ${s.sgb.length ? "" : "disabled"} aria-label="${SHAFTS[i]} SGB efficiency to motor"></td>
+      <td><input class="num eff" ${d} data-f="effU" id="s${i}_effU" value="${s.effU}" ${s.sgb.length ? "" : "disabled"} aria-label="${SHAFTS[i]} SGB efficiency to UUT"></td></tr>`;
+  });
+  document.getElementById("shaftTable").innerHTML = head + `<tbody>${rows.join("")}</tbody>`;
+}
+function renderSetup() {
+  document.getElementById("rig").value = String(state.rig);
+  renderRigFields(); renderCondition(); renderShafts();
+}
+
+// ---------------------------------------------------------------- results
+const PARAMS = {
+  gear: [["ratio_overall", "Overall ratio", 3], ["detected_gear", "Detected gear"], ["gear_ratio_error", "Gear ratio error, %", 2], ["torque_ratio", "Torque ratio", 3]],
+  b2b: [["ratio_t1", "Ratio T1 (IP / MID)", 3], ["detected_gear", "Gear T1"], ["gear_ratio_error", "Gear T1 error, %"],
+        ["ratio_t2", "Ratio T2 (OP / MID)", 3], ["detected_gear_2", "Gear T2"], ["gear_ratio_error_2", "Gear T2 error, %"],
+        ["efficiency_1", "Efficiency transmission 1, %"], ["efficiency_2", "Efficiency transmission 2, %"], ["efficiency_estimated", "Estimated (√η total)"]],
+  front: [["ratio_front", "Front ratio", 3], ["ratio_front_error", "Front ratio error, %"], ["diff_speed_front", "Front diff. speed LH−RH, rpm"], ["split_left_front", "Front left torque share, %"]],
+  rear: [["ratio_rear", "Rear ratio", 3], ["ratio_rear_error", "Rear ratio error, %"], ["diff_speed_rear", "Rear diff. speed LH−RH, rpm"], ["split_left_rear", "Rear left torque share, %"]],
+  split: [["split_front", "Front power share, %"]],
+  agb: [["expected_split_front", "Expected front share, %"], ["split_error", "Split error, % points"], ["split_check", "Split check"]],
+  pto: [["pto_power", "PTO power, kW"], ["pto_share", "PTO share of input, %"], ["ratio_pto", "PTO ratio", 3], ["ratio_pto_error", "PTO ratio error, %"]],
+};
+function paramGroups(st) {
+  const L = layout(st.rig), groups = [];
+  groups.push(["Ratios", L.trans && !L.b2b ? PARAMS.gear : PARAMS.gear.filter(p => p[0] === "torque_ratio" || (L.b2b && p[0] === "ratio_overall"))]);
+  if (L.b2b) groups.push(["Back-to-back", PARAMS.b2b]);
+  if (L.front.length) groups.push(["Front", L.front.length === 2 ? PARAMS.front : PARAMS.front.slice(0, 2)]);
+  if (L.rear.length) groups.push(["Rear", L.rear.length === 2 ? PARAMS.rear : PARAMS.rear.slice(0, 2)]);
+  if (L.front.length && L.rear.length) groups.push(["Front / rear split", L.agbSplit ? PARAMS.split.concat(PARAMS.agb) : PARAMS.split]);
+  if (st.pto && ptoAllowed(st.rig)) groups.push(["PTO", PARAMS.pto]);
+  return groups;
+}
+function paramValue(key, v, digits = 2) {
+  if (key === "detected_gear") return v ? `${v} (${state.gears[v - 1] ?? "?"})` : "none";
+  if (key === "detected_gear_2") return v ? `${v} (${state.gears2[v - 1] ?? "?"})` : "none";
+  if (key === "efficiency_estimated") return v ? "yes" : "no";
+  if (key === "split_check") return ['<span class="pill idle">not checked</span>', '<span class="pill good">OK</span>', '<span class="pill bad">outside</span>'][v] ?? v;
+  return fmt(v, digits);
+}
+function renderResults(out, cycle) {
+  document.getElementById("cycle").textContent = `cycle ${cycle}`;
+  const err = document.getElementById("error");
+  if (out.code !== 0) {
+    err.innerHTML = `<p class="msg bad">${out.where} returned ${out.code} (${ERRORS[out.code] ?? "error"}). Check the rig settings: tolerance must be above 0, SGB ratios above 0, PTO only on rigs 8–10.</p>`;
+    return;
+  }
+  err.innerHTML = "";
+  const r = out.r;
+  const effPill = !r.efficiency_valid ? '<span class="pill idle">not valid</span>'
+    : r.efficiency_plausible ? '<span class="pill good">valid</span>' : '<span class="pill warn">outside 0–100 %</span>';
+  const flowPill = `<span class="pill ${r.flow_mode ? "good" : "idle"}">${FLOW[r.flow_mode] ?? "?"}</span>`;
+  const L = layout(state.rig);
+  const gearKpi = L.b2b
+    ? `<div class="kpi"><span class="k">Gear T1 / T2</span><span class="v">${r.detected_gear || "–"} / ${r.detected_gear_2 || "–"}</span>
+       ${r.ratio_t1 ? `<span class="pill ${r.detected_gear && r.detected_gear_2 ? "good" : "warn"}">${fmt(r.ratio_t1, 2)} / ${fmt(r.ratio_t2, 2)}</span>` : '<span class="pill idle">MID speed not valid</span>'}</div>`
+    : L.trans
+    ? `<div class="kpi"><span class="k">Detected gear</span><span class="v">${r.detected_gear || "–"}</span>
+       ${r.ratio_valid ? `<span class="pill ${r.detected_gear ? "good" : "warn"}">ratio ${fmt(r.ratio_overall, 3)}</span>` : '<span class="pill idle">ratio not valid</span>'}</div>`
+    : `<div class="kpi"><span class="k">Axle ratio</span><span class="v">${r.ratio_valid ? fmt(L.front.length ? r.ratio_front : r.ratio_rear, 3) : "–"}</span>
+       <span class="pill ${r.ratio_valid ? "good" : "idle"}">${r.ratio_valid ? "valid" : "not valid"}</span></div>`;
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><span class="k">Input power</span><span class="v">${fmt(r.power_in)} <small>kW</small></span>${flowPill}</div>
+    <div class="kpi"><span class="k">Output power</span><span class="v">${fmt(r.power_out)} <small>kW</small></span></div>
+    <div class="kpi"><span class="k">Losses</span><span class="v">${fmt(r.power_loss)} <small>kW</small></span></div>
+    <div class="kpi"><span class="k">Efficiency</span><span class="v">${r.efficiency_valid ? fmt(r.efficiency) : "–"} <small>%</small></span>${effPill}</div>
+    ${gearKpi}`;
+
+  // Power distribution: where the larger side's power goes (outputs + losses).
+  const outs = usedShafts(state).filter(i => i !== IP && i !== MID);
+  const colors = ["--seg1", "--seg2", "--seg3", "--seg4", "--seg1"];
+  const parts = outs.map((i, k) => [SHAFTS[i], Math.abs(out.p[i]), colors[k % colors.length]]);
+  const loss = Math.abs(Math.abs(r.power_in) - parts.reduce((a, p) => a + p[1], 0));
+  if (r.flow_mode) parts.push(["Losses", loss, "--seg5"]);
+  const total = parts.reduce((a, p) => a + p[1], 0) || 1;
+  document.getElementById("flow").innerHTML = r.flow_mode ? `
+    <div class="bar" role="img" aria-label="Power distribution">${parts.map(p => `<span style="width:${p[1] / total * 100}%;background:var(${p[2]})" title="${p[0]} ${fmt(p[1])} kW"></span>`).join("")}</div>
+    <div class="legend">${parts.map(p => `<span><i style="background:var(${p[2]})"></i>${p[0]} ${fmt(p[1])} kW · ${fmt(p[1] / total * 100, 1)} %</span>`).join("")}</div>`
+    : `<p class="hint">Idle: input power below the minimum power, no power distribution.</p>`;
+
+  document.getElementById("params").innerHTML = paramGroups(state).map(([name, list]) =>
+    `<div class="group">${name}</div>` + list.map(([key, label, d]) =>
+      `<div class="kv"><span title="${key}">${label}</span><b>${paramValue(key, r[key], d)}</b></div>`).join("")).join("");
+
+  const rows = usedShafts(state).map(i => `<tr><td class="shaft">${SHAFTS[i]}</td>
+    <td class="n">${fmt(out.n[i], 1)}</td><td class="n">${fmt(out.tq[i], 1)}</td><td class="n">${fmt(out.p[i])}</td>
+    <td>${["—", "RTS", "Motor"][out.src[i]]}</td><td>${out.sgbUsed[i] ? `gear ${out.sgbUsed[i]} (${state.shafts[i].sgb[out.sgbUsed[i] - 1]})` : "—"}</td></tr>`);
+  document.getElementById("shaftOut").innerHTML = `<thead><tr><th>Shaft</th><th class="n">rpm</th><th class="n">Nm</th><th class="n">kW</th><th>Source</th><th>SGB used</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+}
+
+let cycle = 0;
+async function recalc() { cycle = 1; renderResults(await calculate(state, true), cycle); }
+
+// ---------------------------------------------------------------- input handling
+const num = v => (String(v).trim().toLowerCase() === "nan" ? NaN : parseFloat(v));
+const list = v => String(v).split(/[,;\s]+/).filter(Boolean).map(Number).filter(x => Number.isFinite(x) && x !== 0);
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "rig") {
+    state = defaultState(+t.value); cond = defaultCondition(state.rig);
+    generate(state, cond); renderSetup(); recalc(); return;
+  }
+  if (t.dataset.k) {
+    const k = t.dataset.k;
+    if (t.type === "checkbox") state[k] = t.checked;
+    else if (k === "gears") { state.gears = list(t.value).slice(0, 12); cond.gear = Math.min(cond.gear, state.gears.length || 1); }
+    else if (k === "gears2") { state.gears2 = list(t.value).slice(0, 12); cond.gear2 = Math.min(cond.gear2, state.gears2.length || 1); }
+    else state[k] = num(t.value) || 0;
+    renderRigFields(); renderCondition(); renderShafts(); recalc(); return;
+  }
+  if (t.dataset.c) {
+    const k = t.dataset.c;
+    cond[k] = k === "fault" ? t.value : num(t.value) || 0;
+    generate(state, cond); renderCondition(); renderShafts(); recalc(); return;
+  }
+  if (t.dataset.s) {
+    const s = state.shafts[+t.dataset.s], f = t.dataset.f;
+    if (f === "sgb") { s.sgb = list(t.value).filter(x => x > 0).slice(0, 8); s.sgbGear = Math.min(s.sgbGear, s.sgb.length); }
+    else if (["src", "tsign", "ssign", "sgbGear"].includes(f)) s[f] = +t.value;
+    else s[f] = num(t.value);
+    renderShafts(); recalc();
+  }
+});
+document.getElementById("mode").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  cond.mode = b.dataset.mode; generate(state, cond); renderCondition(); renderShafts(); recalc();
+});
+document.getElementById("generate").addEventListener("click", () => { generate(state, cond); renderShafts(); recalc(); });
+
+// Live run: noisy inputs every cycle, no reconfigure (averaging keeps its history).
+let timer = null;
+document.getElementById("live").addEventListener("click", async e => {
+  const b = e.currentTarget;
+  if (timer) { clearInterval(timer); timer = null; b.textContent = "Run live"; b.classList.remove("on"); return; }
+  const first = await calculate(state, true); cycle = 1; renderResults(first, cycle);
+  if (first.code !== 0) return;
+  b.textContent = "Stop"; b.classList.add("on");
+  const noise = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2 * (num(document.getElementById("noise").value) || 0) / 100;
+  let busy = false;
+  timer = setInterval(async () => {
+    if (busy) return; busy = true;
+    const inputs = state.shafts.map(s => ({ speed: s.speed * (1 + noise()), torque: s.torque * (1 + noise()) }));
+    cycle += 1; renderResults(await calculate(state, false, inputs), cycle); busy = false;
+  }, Math.max(20, num(document.getElementById("period").value) || 100));
+});
+
+// ---------------------------------------------------------------- test suite
+const near = (a, b, tol = 0.01) => isNum(a) && Math.abs(a - b) <= tol;
+const allFinite = o => o.code === 0 && RESULT_FIELDS.every(k => isNum(o.r[k])) && [...o.tq, ...o.n, ...o.p].every(isNum);
+const SUITE = [
+  { name: "Transmission, drive, gear 3, η 95 %", rig: 1, c: { gear: 3 },
+    checks: [["flow = drive", o => o.r.flow_mode === 1], ["efficiency 95 %", o => near(o.r.efficiency, 95)], ["gear 3 detected", o => o.r.detected_gear === 3], ["torque ratio 3.8", o => near(o.r.torque_ratio, 4 * 0.95, 0.001)]] },
+  { name: "Transmission, coast, gear 3, η 95 %", rig: 1, c: { gear: 3, mode: "coast" },
+    checks: [["flow = coast", o => o.r.flow_mode === 2], ["efficiency 95 %", o => near(o.r.efficiency, 95)], ["input power negative", o => o.r.power_in < 0]] },
+  { name: "Transmission, idle (no torque)", rig: 1, c: { mode: "idle" },
+    checks: [["flow = idle", o => o.r.flow_mode === 0], ["efficiency not valid", o => o.r.efficiency_valid === 0], ["gear still detected", o => o.r.detected_gear === 3]] },
+  { name: "Transmission, reverse gear (−10)", rig: 1, c: { gear: 7 },
+    checks: [["gear 7 detected", o => o.r.detected_gear === 7], ["overall ratio −10", o => near(o.r.ratio_overall, -10)]] },
+  { name: "Transmission, IP speed sensor fault", rig: 1, c: { fault: "IP:speed" },
+    checks: [["efficiency not valid", o => o.r.efficiency_valid === 0], ["ratio not valid", o => o.r.ratio_valid === 0], ["no NaN in outputs", allFinite]] },
+  { name: "Transmission, ratio 5 % off the gear table", rig: 1, c: { gear: 3 },
+    after: st => { st.shafts[OP].speed /= 1.05; },
+    checks: [["no gear detected (tolerance 2 %)", o => o.r.detected_gear === 0], ["ratio valid", o => o.r.ratio_valid === 1]] },
+  { name: "Transmission, input below minimum speed", rig: 1, c: { nIn: 30 },
+    checks: [["ratio not valid", o => o.r.ratio_valid === 0], ["no gear", o => o.r.detected_gear === 0]] },
+  { name: "Transmission, efficiency above 100 % (sensor error)", rig: 1, c: { eff: 104 },
+    checks: [["efficiency 104 %", o => near(o.r.efficiency, 104)], ["flagged not plausible", o => o.r.efficiency_plausible === 0]] },
+  { name: "Transmission, motor torque with friction and torque sign −", rig: 1, c: {},
+    set: st => { Object.assign(st.shafts[IP], { src: 2, fric: 4, tsign: -1 }); st.shafts[OP].src = 2; },
+    checks: [["efficiency 95 %", o => near(o.r.efficiency, 95)], ["IP source = motor", o => o.src[IP] === 2]] },
+  { name: "Back-to-back, T1 gear 3, T2 gear 5 (different gears)", rig: 2, c: { gear: 3, gear2: 5 },
+    checks: [["T1 ratio 4, gear 3", o => near(o.r.ratio_t1, 4) && o.r.detected_gear === 3], ["T2 ratio 1.5, gear 5", o => near(o.r.ratio_t2, 1.5) && o.r.detected_gear_2 === 5], ["overall IP / OP 2.67", o => near(o.r.ratio_overall, 4 / 1.5)]] },
+  { name: "Back-to-back, own gear table for T2", rig: 2, c: { gear: 2, gear2: 2 }, set: st => { st.gears2 = [5, 2.5, 1]; },
+    checks: [["T1 gear 2 (8.0)", o => o.r.detected_gear === 2], ["T2 gear 2 (2.5)", o => o.r.detected_gear_2 === 2 && near(o.r.ratio_t2, 2.5)]] },
+  { name: "Back-to-back, MID from ratio of transmission 1", rig: 2, c: { eff: 90.25 }, set: st => { st.midMeas = false; },
+    checks: [["total efficiency 90.25 %", o => near(o.r.efficiency, 90.25)], ["transmission 1 = 95 %", o => near(o.r.efficiency_1, 95)], ["transmission 2 = 95 %", o => near(o.r.efficiency_2, 95)], ["not estimated", o => o.r.efficiency_estimated === 0]] },
+  { name: "Back-to-back, no MID torque → estimated", rig: 2, c: { eff: 81 },
+    set: st => { st.shafts[MID].src = 0; },
+    checks: [["estimated √η = 90 %", o => near(o.r.efficiency_1, 90) && o.r.efficiency_estimated === 1]] },
+  { name: "Transmission + axle, single-ratio SGB on wheel motors", rig: 3, c: {},
+    set: st => { for (const i of [RA_LH, RA_RH]) Object.assign(st.shafts[i], { src: 2, sgb: [3] }); },
+    checks: [["efficiency 95 %", o => near(o.r.efficiency, 95)], ["gear 3 detected", o => o.r.detected_gear === 3], ["SGB gear 1 used", o => o.sgbUsed[RA_LH] === 1]] },
+  { name: "Transaxle, two-ratio SGB, gear auto-detected", rig: 4, c: {},
+    set: st => { for (const i of [RA_LH, RA_RH]) Object.assign(st.shafts[i], { src: 2, sgb: [1, 3], sgbGear: 0 }); },
+    checks: [["SGB gear 2 detected", o => o.sgbUsed[RA_LH] === 2 && o.sgbUsed[RA_RH] === 2], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "Transaxle without SGB, rear left share 60 %", rig: 5, c: { left: 60 },
+    checks: [["left share 60 %", o => near(o.r.split_left_rear, 60)], ["diff speed 0", o => near(o.r.diff_speed_rear, 0)]] },
+  { name: "Rear axle, ratio 4.0", rig: 6, c: {}, set: st => { st.expR = 4; },
+    checks: [["rear ratio 4", o => near(o.r.ratio_rear, 4, 1e-6)], ["error 0 %", o => near(o.r.ratio_rear_error, 0)], ["no gear detection", o => o.r.detected_gear === 0]] },
+  { name: "Front axle, expected 4.1 → error", rig: 7, c: {}, set: st => { st.expF = 4.1; },
+    checks: [["front ratio 4", o => near(o.r.ratio_front, 4, 1e-6)], ["error −2.44 %", o => near(o.r.ratio_front_error, -2.439)]] },
+  { name: "Transmission + front axle with PTO 10 %", rig: 8, c: { ptoShare: 10 }, set: st => { st.pto = true; st.expP = 2; },
+    checks: [["PTO ratio 2", o => near(o.r.ratio_pto, 2, 1e-6)], ["PTO share of input 9.5 %", o => near(o.r.pto_share, 9.5)], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "Transmission + rear axle, gear 5", rig: 9, c: { gear: 5 },
+    checks: [["gear 5 detected", o => o.r.detected_gear === 5], ["overall ratio 6", o => near(o.r.ratio_overall, 6)]] },
+  { name: "Transmission + front + rear axle, front 40 %", rig: 10, c: { front: 40 },
+    checks: [["front power share 40 %", o => near(o.r.split_front, 40)], ["efficiency 95 %", o => near(o.r.efficiency, 95)], ["no AGB split check", o => o.r.split_check === 0]] },
+  { name: "AGB 4x2 (2 motors), gear 2", rig: 11, c: { gear: 2 },
+    checks: [["gear 2 detected", o => o.r.detected_gear === 2], ["overall ratio 16", o => near(o.r.ratio_overall, 16)]] },
+  { name: "AGB 4x4, diff lock off, measured 30 / 70", rig: 12, c: { front: 30 },
+    checks: [["expected front 30 %", o => o.r.expected_split_front === 30], ["split check OK", o => o.r.split_check === 1]] },
+  { name: "AGB 4x4, diff lock on, measured 30 / 70", rig: 12, c: { front: 30 }, set: st => { st.diffLock = true; },
+    checks: [["expected front 50 %", o => o.r.expected_split_front === 50], ["split error −20", o => near(o.r.split_error, -20)], ["split check outside", o => o.r.split_check === 2]] },
+  { name: "AGB 4x4, diff lock on, measured 50 / 50", rig: 12, c: { front: 50 }, set: st => { st.diffLock = true; },
+    checks: [["split check OK", o => o.r.split_check === 1]] },
+  { name: "AGB 4x4, rear share setting 60 %", rig: 12, c: { front: 40 }, set: st => { st.agbRear = 60; },
+    checks: [["expected front 40 %", o => o.r.expected_split_front === 40], ["split check OK", o => o.r.split_check === 1]] },
+  { name: "AGB + front axle, gear 4", rig: 13, c: { gear: 4 },
+    checks: [["gear 4 detected", o => o.r.detected_gear === 4], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "AGB + rear axle, coast", rig: 14, c: { mode: "coast" },
+    checks: [["flow = coast", o => o.r.flow_mode === 2], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "AGB + front + rear axle, 30 / 70, rear wheel torque sensor fault", rig: 15, c: { front: 30, fault: "RA_RH:torque" },
+    checks: [["efficiency not valid", o => o.r.efficiency_valid === 0], ["split not checked", o => o.r.split_check === 0], ["no NaN in outputs", allFinite]] },
+  { name: "AGB + front + rear axle, diff lock off, 30 / 70", rig: 15, c: { front: 30 },
+    checks: [["split check OK", o => o.r.split_check === 1], ["gear 3 detected", o => o.r.detected_gear === 3]] },
+  { name: "PTO on AGB rig is rejected", rig: 12, c: {}, set: st => { st.pto = true; },
+    raw: true, checks: [["LRC_Configure returns INVALID_CONFIG", o => o.code === 4]] },
+];
+function scenarioState(sc) {
+  const st = defaultState(sc.rig), c = Object.assign(defaultCondition(sc.rig), sc.c);
+  if (sc.set) sc.set(st);
+  generate(st, c);
+  if (sc.after) sc.after(st);
+  return { st, c };
+}
+async function runScenario(sc) {
+  const { st } = scenarioState(sc);
+  if (sc.raw) { // configuration that must be rejected (PTO flag bypasses the page's own guard)
+    const config = writeConfig(st); config[1] = 1;
+    const { code } = await api("configure_raw", { config });
+    return sc.checks.map(([label, fn]) => [label, fn({ code })]);
+  }
+  const out = await calculate(st, true);
+  return sc.checks.map(([label, fn]) => { let ok = false; try { ok = out.code === 0 && !!fn(out); } catch (e) { ok = false; } return [label, ok]; });
+}
+function renderSuite(results) {
+  const rows = SUITE.map((sc, i) => {
+    const res = results?.[i];
+    const pass = res && res.every(c => c[1]);
+    const checks = (res || sc.checks.map(c => [c[0], null])).map(([label, ok]) =>
+      ok === false ? `<span class="x">✗ ${esc(label)}</span>` : `${ok ? "✓ " : ""}${esc(label)}`).join(" · ");
+    return `<tr><td class="n">${i + 1}</td><td class="shaft">${sc.rig}</td><td style="white-space:normal">${esc(sc.name)}</td>
+      <td class="checks">${checks}</td><td class="res ${res ? (pass ? "pass" : "fail") : ""}">${res ? (pass ? "Pass" : "Fail") : "–"}</td>
+      <td><button type="button" data-load="${i}">Load</button></td></tr>`;
+  });
+  document.getElementById("suite").innerHTML = `<thead><tr><th class="n">#</th><th>Rig</th><th>Condition</th><th>Checks</th><th>Result</th><th></th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  if (results) {
+    const passed = results.filter(r => r.every(c => c[1])).length;
+    document.getElementById("suiteSummary").innerHTML = `<span class="pill ${passed === SUITE.length ? "good" : "bad"}">${passed} / ${SUITE.length} pass</span>`;
+  }
+}
+async function runSuite() {
+  if (timer) document.getElementById("live").click();
+  const results = [];
+  for (const sc of SUITE) results.push(await runScenario(sc));
+  renderSuite(results);
+  await recalc(); // restore the simulator's own configuration in the DLL
+}
+document.getElementById("runSuite").addEventListener("click", runSuite);
+document.getElementById("suite").addEventListener("click", e => {
+  const b = e.target.closest("button[data-load]"); if (!b) return;
+  if (timer) document.getElementById("live").click();
+  const sc = SUITE[+b.dataset.load], { st, c } = scenarioState(sc);
+  if (sc.raw) st.pto = false;
+  state = st; cond = c; renderSetup(); recalc();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+// ---------------------------------------------------------------- start
+(async function start() {
+  renderRigSelect();
+  try { await loadDll(); }
+  catch (e) { document.getElementById("error").innerHTML = `<p class="msg bad">The DLL could not be reached: ${esc(e.message)}</p>`; return; }
+  generate(state, cond); renderSetup(); await recalc(); await runSuite();
+})();
+</script>

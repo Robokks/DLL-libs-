@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filter Simulator</title>
+<link rel="stylesheet" href="/static/sim.css">
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div><h1>Filter Simulator</h1>
+      <p class="sub">A signal generator feeds four channels of the real LVFilter_V2 DLL (one LVF_AutoFilter call, mode 3) every 10 ms at fs = 100 Hz. Change the signal and the filters while it runs.</p></div>
+    <div class="dll" id="dll">loading…</div>
+  </header>
+  <div id="error"></div>
+  <div class="cols">
+    <div style="display:grid;gap:14px">
+      <section class="panel"><h2>Signal generator</h2><div class="body">
+        <div class="grid2">
+          <label class="f">Offset<input id="offset" type="number" step="any"></label>
+          <label class="f">Step level<input id="step" type="number" step="any"></label>
+          <label class="f">Sine 1 amplitude<input id="amp1" type="number" step="any"></label>
+          <label class="f">Sine 1 frequency, Hz<input id="freq1" type="number" step="any"></label>
+          <label class="f">Sine 2 amplitude<input id="amp2" type="number" step="any"></label>
+          <label class="f">Sine 2 frequency, Hz<input id="freq2" type="number" step="any"></label>
+          <label class="f">Noise (std. dev.)<input id="noise" type="number" step="any"></label>
+        </div>
+        <div class="row"><button id="stepToggle">Step +20 / 0</button><button id="spike">Spike +50</button>
+          <button id="reset">Reset pulse</button><button id="release" class="danger">Release (mode 2)</button></div>
+      </div></section>
+      <section class="panel"><h2>Filter channels</h2><div class="body" id="channels"></div></section>
+    </div>
+    <div style="display:grid;gap:14px">
+      <section class="panel"><h2>Live <span class="pill idle" id="code">–</span></h2><div class="body">
+        <canvas id="chart" width="1000" height="460"></canvas>
+        <div class="legend" id="legend"></div>
+        <p class="hint">Return code of LVF_AutoFilter shown above: 0 = OK; negative = error (invalid configuration keeps the previous filter).</p>
+      </div></section>
+    </div>
+  </div>
+</div>
+<script src="/static/sim.js"></script>
+<script>
+const SIG = ["offset", "step", "amp1", "freq1", "amp2", "freq2", "noise"], COLORS = ["--c1", "--c2", "--c3", "--c4"];
+let samples = [], lastN = 0, types = [], loaded = false;
+function channelForm(ch) {
+  return ch.map((c, i) => `<div style="border-left:4px solid var(${COLORS[i]});padding-left:8px;display:grid;gap:6px">
+    <label class="f">Channel ${i + 1} type<select data-ch="${i}" data-k="type">${types.map((t, k) => `<option value="${k}" ${k === c.type ? "selected" : ""}>${k} ${t}</option>`).join("")}</select></label>
+    <div class="grid2"><label class="f">f1, Hz<input data-ch="${i}" data-k="f1" type="number" step="any" value="${c.f1}"></label>
+    <label class="f">f2, Hz<input data-ch="${i}" data-k="f2" type="number" step="any" value="${c.f2}"></label>
+    <label class="f">Window<input data-ch="${i}" data-k="window" type="number" step="1" value="${c.window}"></label>
+    <label class="f">Alpha<input data-ch="${i}" data-k="alpha" type="number" step="any" value="${c.alpha}"></label></div></div>`).join("");
+}
+async function refresh() {
+  const s = await get("state", `since=${lastN}`);
+  if (s.error && !s.history) { $("error").innerHTML = `<div class="msg">${esc(s.error)}</div>`; return; }
+  if (!loaded) {
+    types = s.types; for (const k of SIG) $(k).value = s.signal[k];
+    $("channels").innerHTML = channelForm(s.channels); loaded = true;
+  }
+  $("legend").innerHTML = `<span><i style="background:var(--muted)"></i>Input signal</span>` + s.channels.map((c, i) => `<span><i style="background:var(${COLORS[i]})"></i>Ch ${i + 1}: ${esc(types[c.type])}</span>`).join("");
+  samples.push(...s.history); if (s.history.length) lastN = s.history[s.history.length - 1].n;
+  samples = samples.slice(-1200);
+  $("code").textContent = `code ${s.code}`; $("code").className = "pill " + (s.code === 0 ? "good" : "bad");
+  drawChart($("chart"), samples, [{ key: "x", color: "--muted", width: 1 }, ...[0, 1, 2, 3].map(i => ({ key: `y${i}`, color: COLORS[i], width: 2.2 }))], 8);
+}
+SIG.forEach(id => $(id).addEventListener("change", () => post("signal", Object.fromEntries(SIG.map(k => [k, +$(k).value])))));
+$("stepToggle").addEventListener("click", () => { $("step").value = +$("step").value ? 0 : 20; post("signal", { step: +$("step").value }); });
+$("spike").addEventListener("click", () => post("spike", { value: 50 }));
+$("reset").addEventListener("click", () => post("reset", {}));
+$("release").addEventListener("click", () => post("release", {}));
+$("channels").addEventListener("change", e => { const t = e.target; if (t.dataset.ch) post("channel", { index: +t.dataset.ch, [t.dataset.k]: +t.value }); });
+showDllInfo(); setInterval(refresh, 100); refresh();
+</script>
+</body>
+</html>

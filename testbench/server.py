@@ -23,9 +23,13 @@ from urllib.parse import parse_qs
 
 import libraries as libs
 from sims import drive as sim_drive
+from sims import actuator as sim_actuator
+from sims import filter as sim_filter
+from sims import rigcalc as sim_rigcalc
 
 # Interactive simulators: key -> module (each calls the real DLL, see sims/__init__.py).
-SIMULATORS = {"drive": sim_drive}
+SIMULATORS = {"actuator": sim_actuator, "drive": sim_drive, "filter": sim_filter,
+              "rigcalc": sim_rigcalc}
 sim_instances = {}
 sim_lock = threading.Lock()
 
@@ -212,8 +216,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", f"/sim/{key}/")
             self.end_headers()
             return None
+        page_dir = getattr(SIMULATORS[key], "PAGE_DIR", WEB)
         if rest == "/":
-            return self.file(os.path.join(WEB, SIMULATORS[key].PAGE), "text/html; charset=utf-8")
+            return self.file(os.path.join(page_dir, SIMULATORS[key].PAGE), "text/html; charset=utf-8")
+        asset = re.fullmatch(r"/([\w-]+\.(css|js))", rest)
+        if asset:  # style sheet / script next to a hosted page
+            kind = "text/css" if asset.group(2) == "css" else "text/javascript"
+            return self.file(os.path.join(page_dir, asset.group(1)), kind + "; charset=utf-8")
         m = re.fullmatch(r"/api/(\w+)(?:\?(.*))?", rest)
         if not m:
             return self.send(404, {"error": "not found"})

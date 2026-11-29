@@ -137,3 +137,7 @@ table.checks td { padding: 4px 6px; border-top: 1px solid var(--line); }
   main { padding: 12px 16px; }
   .grid-cards { grid-template-columns: 1fr; }
 }
+
+/* Probe line (DLL 2.0): location, reason, interlock source */
+.probe { margin-top: 6px; font: 12px ui-monospace, Consolas, monospace; color: var(--muted, #5a6875); line-height: 1.5; }
+.probe.blocked { color: #b7791f; }

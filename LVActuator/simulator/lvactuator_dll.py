@@ -167,6 +167,7 @@ class LVActuatorDll:
             "LVA_ResetAll": [],
             "LVA_SetCycleCount": [C.c_int32, C.c_uint32],
             "LVA_SetSimulation": [C.c_uint8],
+            "LVA_GetProbe": [C.c_int32, u32p, u32p, u32p, u16p],
         }
         for name, argument_types in signatures.items():
             function = getattr(self.lib, name)
@@ -201,6 +202,11 @@ class LVActuatorDll:
         self.actual_position = (C.c_float * n)()
         self.speed = (C.c_float * n)()
         self.sensor_fault = (C.c_uint8 * n)()
+        # Probe (DLL 2.0): location, reason, time in location, interlock source
+        self.probe_location = (C.c_uint32 * n)()
+        self.probe_reason = (C.c_uint32 * n)()
+        self.probe_time_ms = (C.c_uint32 * n)()
+        self.interlock_source = (C.c_uint16 * n)()
 
     @staticmethod
     def _check(function, code):
@@ -228,6 +234,15 @@ class LVActuatorDll:
             self.retry_attempt, self.retry_total, self.retry_warning,
             self.actual_position, self.speed, self.sensor_fault,
             C.byref(self.first_out_fault_id)))
+        self._check("LVA_GetProbe", self.lib.LVA_GetProbe(
+            self.count, self.probe_location, self.probe_reason, self.probe_time_ms,
+            self.interlock_source))
+
+    def text(self, function, ident):
+        """LVA_GetLocationText / LVA_GetInterlockText / LVA_GetEventText."""
+        buffer = C.create_string_buffer(120)
+        getattr(self.lib, function)(int(ident), buffer, 120)
+        return buffer.value.decode()
 
     def reset(self, actuator_id):
         self._check("LVA_Reset", self.lib.LVA_Reset(actuator_id))
