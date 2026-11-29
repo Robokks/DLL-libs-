@@ -78,7 +78,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q qemu-user libc6-armel-cross
           cargo zigbuild --release --tests --target ${{ matrix.target }}.2.17
-          for test in $(find target/${{ matrix.target }}/release/deps -maxdepth 1 -type f -executable \( -name 'rigs-*' -o -name 'lvrigcalc-*' \) ! -name '*.so'); do
+          for test in $(find target/${{ matrix.target }}/release/deps -maxdepth 1 -type f -executable \( -name 'rigs-*' -o -name 'stress-*' -o -name 'lvrigcalc-*' \) ! -name '*.so'); do
             qemu-arm -L /usr/arm-linux-gnueabi "$test"
           done
       - name: Format and lint check

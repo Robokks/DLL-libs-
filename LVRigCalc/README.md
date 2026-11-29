@@ -43,6 +43,15 @@ cargo build --release
 python tools/rig_report.py     # rig_report.html: every rig type, example point, its output parameters
 ```
 
+## Stress test
+
+`cargo test --release --test stress -- --nocapture` runs 100 000 cycles over 16 stations with
+every rig type: random and abusive inputs (NaN, ±inf, 1e300), reconfiguration, rejected
+configurations, resets and diff lock changes during the run, with every output checked each
+cycle. It also checks that `LRC_Execute` never allocates, that results are deterministic,
+that averaging converges, the C interface from 6 threads at once, and the execute time
+(about 10 µs for 16 stations with averaging 100).
+
 ## Tests
 
 ```
