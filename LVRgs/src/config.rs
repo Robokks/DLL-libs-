@@ -285,9 +285,17 @@ impl Config {
     /// Point from shift / select coordinates and Z.
     pub fn from_shift_select(&self, shift: f64, select: f64, z: f64) -> Point {
         if self.shift_is_y {
-            Point { x: select, y: shift, z }
+            Point {
+                x: select,
+                y: shift,
+                z,
+            }
         } else {
-            Point { x: shift, y: select, z }
+            Point {
+                x: shift,
+                y: select,
+                z,
+            }
         }
     }
 
@@ -312,13 +320,18 @@ impl Config {
     /// Table row of a gear ID and range: 1..=12 → gear, -1 / -2 → reverse,
     /// 0 → neutral of the range. `None` for an invalid ID.
     pub fn row_of(gear_id: f64, high: bool) -> Option<usize> {
-        match gear_id {
-            id if id.fract() != 0.0 => None,
-            id if (1.0..=12.0).contains(&id) => Some(id as usize - 1),
-            id if id == -1.0 => Some(ROW_R1),
-            id if id == -2.0 => Some(ROW_R2),
-            id if id == 0.0 => Some(Config::neutral_row(high)),
-            _ => None,
+        if gear_id.fract() != 0.0 {
+            None
+        } else if (1.0..=12.0).contains(&gear_id) {
+            Some(gear_id as usize - 1)
+        } else if gear_id == -1.0 {
+            Some(ROW_R1)
+        } else if gear_id == -2.0 {
+            Some(ROW_R2)
+        } else if gear_id == 0.0 {
+            Some(Config::neutral_row(high))
+        } else {
+            None
         }
     }
 
