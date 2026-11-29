@@ -32,7 +32,7 @@ extern "C" {
 #define LRC_SHAFT_RA_RH  6
 #define LRC_SHAFT_PTO    7
 
-/* Rig types 1..12: see SPEC.md section 3. Torque source: 0 none, 1 RTS, 2 motor. */
+/* Rig types 1..15: see SPEC.md section 3. Torque source: 0 none, 1 RTS, 2 motor. */
 
 /* One shaft: 29 DBL. */
 typedef struct {
@@ -48,7 +48,7 @@ typedef struct {
 
 /* One station: 40 DBL + 8 x LrcShaftConfig = 272 DBL (2176 bytes). */
 typedef struct {
-    double rig_type;             /* 1..12                                             */
+    double rig_type;             /* 1..15                                             */
     double pto_present;          /* 1 = PTO used (rig types 8..12)                    */
     double gear_count;           /* 0..12                                             */
     double gear_ratios[12];      /* transmission ratio per gear, reverse negative     */
