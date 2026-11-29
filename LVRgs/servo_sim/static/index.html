@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RGS Servo Console</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div>
+      <h1>RGS Servo Console</h1>
+      <p class="sub">The RGS DLL runs in the LabVIEW host loop; this page drives it over DataSocket and shows the simulated 3-axis servo drives answering it.</p>
+    </div>
+    <div class="row" id="conn">
+      <span class="badge" id="cDs">DataSocket</span>
+      <span class="badge" id="cHmi">HMI writer</span>
+      <span class="badge" id="cLv">LabVIEW</span>
+      <span class="badge" id="cSim">Simulator</span>
+    </div>
+  </header>
+
+  <div class="cols">
+    <div class="stack">
+      <section class="panel"><h2>Command</h2>
+        <div class="body">
+          <div class="row"><div class="seg" id="mode"><button type="button" data-m="0" class="on">Auto</button><button type="button" data-m="1">Manual</button></div></div>
+          <div id="autoBox" class="body flat">
+            <div class="gears" id="gears"></div>
+            <p class="hint">Pick a gear, then Start. Green = low range, orange = high, violet = neutral.</p>
+            <div class="kv"><span>Target</span><b id="target">–</b></div>
+          </div>
+          <div id="manBox" class="body flat" hidden>
+            <div class="grid3">
+              <label class="f">Set X<input id="setX" type="number" step="any" value="0"></label>
+              <label class="f">Set Y<input id="setY" type="number" step="any" value="0"></label>
+              <label class="f">Set Z<input id="setZ" type="number" step="any" value="0"></label>
+            </div>
+            <p class="hint">Start moves to the set position (sent on Start).</p>
+          </div>
+          <div class="row">
+            <button type="button" class="primary" data-press="start" id="bStart">Start</button>
+            <button type="button" class="danger" data-press="stop">Stop</button>
+            <button type="button" data-press="home">Home</button>
+            <button type="button" data-press="operator_ack">Operator ack</button>
+            <button type="button" data-press="fault_reset">Fault reset</button>
+          </div>
+          <label class="f">Last range (before power down)<select id="lastRange"><option value="0">Low</option><option value="1">High</option></select></label>
+          <p class="hint" id="pulseHint">Buttons hold 1 for 300 ms, then 0.</p>
+        </div>
+      </section>
+
+      <section class="panel"><h2>Servo simulator</h2>
+        <div class="body">
+          <label class="f">Drive speed, % of command: <b id="speedVal">100 %</b><input id="speed" type="range" min="0" max="150" step="5" value="100"></label>
+          <div class="row">
+            <label class="f grow">Block engage, cycles<input id="blockN" type="number" min="0" step="1" value="300"></label>
+            <button type="button" id="bBlock">Inject</button>
+            <button type="button" id="bUnblock">Clear</button>
+          </div>
+          <div class="kv"><span>Blocked cycles left</span><b id="blocked">0</b></div>
+          <div class="grid3">
+            <label class="f">Start X<input id="stX" type="number" step="any"></label>
+            <label class="f">Start Y<input id="stY" type="number" step="any"></label>
+            <label class="f">Start Z<input id="stZ" type="number" step="any"></label>
+          </div>
+          <div class="row"><button type="button" id="bReset">Reset robot to start</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="panel"><h2><span>3D view</span>
+        <span class="row tight"><span class="seg" id="views"><button type="button" data-v="iso" class="on">Iso</button><button type="button" data-v="top">Top</button><button type="button" data-v="front">Front</button><button type="button" data-v="side">Side</button></span><button type="button" id="clearTrail" class="small">Clear trail</button></span></h2>
+        <div class="body"><canvas id="c3d" height="460"></canvas>
+          <div class="legend"><span><i style="background:var(--low)"></i>low range</span><span><i style="background:var(--high)"></i>high range</span><span><i style="background:var(--neutral)"></i>neutral</span><span><i class="ring" style="border-color:var(--target)"></i>commanded</span><span><i style="background:var(--actual)"></i>actual</span><span>drag to rotate, wheel to zoom; display height = −Z (Z 0 = lifted)</span></div>
+        </div>
+      </section>
+      <div class="two">
+        <section class="panel"><h2>X–Y (top)</h2><div class="body"><canvas id="cxy" height="300"></canvas></div></section>
+        <section class="panel"><h2>Y–Z (side)</h2><div class="body"><canvas id="cyz" height="300"></canvas></div></section>
+      </div>
+    </div>
+
+    <div class="stack">
+      <section class="panel"><h2>RGS status <span class="pill idle" id="statePill">–</span></h2>
+        <div class="body">
+          <div class="state"><div class="big" id="gearBig">–</div><div class="loc" id="locText">–</div></div>
+          <div class="row" id="flags"></div>
+          <div id="kvStatus"></div>
+        </div>
+      </section>
+      <section class="panel"><h2>Axes</h2>
+        <div class="body scroll">
+          <table><thead><tr><th></th><th>Cmd</th><th>Actual</th><th>Vel</th><th>Torque</th><th>Limit</th></tr></thead><tbody id="axes"></tbody></table>
+          <div id="kvSim"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

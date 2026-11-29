@@ -1,0 +1,6 @@
+# Runtime: only nwstreams (pure Python, stdlib only). The web server is the standard library.
+# Offline / local alternative used on this PC:
+#   pip install "D:\Karthikeyan\New Development\NT Stream\nwstreams"   (version 0.4.1)
+nwstreams @ https://github.com/Robokks/labview-native-network-protocols-/releases/download/v0.4.1/nwstreams-0.4.1-py3-none-any.whl
+# Tests
+pytest==9.2.0
