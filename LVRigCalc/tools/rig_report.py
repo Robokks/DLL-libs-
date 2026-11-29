@@ -132,25 +132,29 @@ def main():
         cards.append(f"""<section class="card">
 <header><span class="num">{rig}</span><div><h2>{html.escape(RIG_TYPES[rig])}</h2>
 <p>{motors} motors</p></div></header>
-<table><thead><tr><th>Shaft</th><th>rpm</th><th>Nm</th><th>kW</th><th>Source</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table>
+<div class="wrap"><table><thead><tr><th>Shaft</th><th>rpm</th><th>Nm</th><th>kW</th><th>Source</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div>
 <div class="outputs">{outputs}</div></section>""")
 
-    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Test Rig Parameters</title>
+    page = f"""<title>Test Rig Parameters</title>
+<meta name="claude:viewport-fit-sides" content="cover">
 <style>
-:root {{ --bg:#f4f6f8; --panel:#fff; --line:#dde2e8; --text:#1b2129; --muted:#5f6a78; --accent:#2f6fae; color-scheme: light; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#11141a; --panel:#191d24; --line:#2c333e; --text:#e4e8ee;
-  --muted:#9aa5b4; --accent:#6aa3e8; color-scheme: dark; }} }}
-body {{ margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,sans-serif; }}
-.top {{ max-width:1200px; margin:0 auto; padding:20px max(16px, env(safe-area-inset-left)) 4px; }}
-h1 {{ margin:0; font-size:21px; }} .top p {{ margin:4px 0 0; color:var(--muted); }}
-main {{ max-width:1200px; margin:0 auto; padding:16px max(16px, env(safe-area-inset-left)); display:grid;
+:root {{ --bg:#f3f5f7; --panel:#fff; --line:#dbe1e8; --text:#18202a; --muted:#5b6778; --accent:#2d6aa8; }}
+@media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{ --bg:#10141a; --panel:#181d25;
+  --line:#2b333f; --text:#e3e8ee; --muted:#98a4b4; --accent:#6aa3e8; color-scheme: dark; }} }}
+:root[data-theme="dark"] {{ --bg:#10141a; --panel:#181d25; --line:#2b333f; --text:#e3e8ee; --muted:#98a4b4;
+  --accent:#6aa3e8; color-scheme: dark; }}
+body {{ margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,sans-serif;
+  padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }}
+.top {{ max-width:1200px; margin:0 auto; padding-block:20px 4px; }}
+h1 {{ margin:0; font-size:21px; text-wrap:balance; }} .top p {{ margin:4px 0 0; color:var(--muted); max-width:75ch; }}
+main {{ max-width:1200px; margin:0 auto; padding-block:16px; display:grid;
   grid-template-columns:repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap:14px; }}
 .card {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }}
 .card header {{ display:flex; gap:12px; align-items:center; margin-bottom:10px; }}
-.num {{ width:30px; height:30px; border-radius:8px; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:700; flex:none; }}
+.num {{ width:30px; height:30px; border-radius:8px; background:var(--accent); color:var(--panel); display:grid; place-items:center; font-weight:700; flex:none; }}
 h2 {{ margin:0; font-size:15px; }} .card header p {{ margin:0; color:var(--muted); font-size:12px; }}
+.wrap {{ overflow-x:auto; }}
 table {{ width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; margin-bottom:10px; }}
 th, td {{ text-align:right; padding:3px 6px; border-bottom:1px solid var(--line); }}
 th:first-child, td:first-child, th:last-child, td:last-child {{ text-align:left; }}
@@ -159,11 +163,11 @@ th {{ color:var(--muted); font-weight:600; }}
 .kv {{ display:flex; justify-content:space-between; gap:8px; border-bottom:1px dotted var(--line); padding:2px 0; }}
 .kv span {{ color:var(--muted); }} .kv b {{ font-variant-numeric:tabular-nums; white-space:nowrap; }}
 @media (max-width:420px) {{ .outputs {{ grid-template-columns:1fr; }} }}
-</style></head><body>
+</style>
 <div class="top"><h1>Test rig output parameters</h1>
 <p>Each card: an example operating point calculated with the real LVRigCalc DLL, and the parameters that rig type outputs (SPEC.md section 7).
 Shaft values are at the unit under test (after SGB correction).</p></div>
-<main>{''.join(cards)}</main></body></html>"""
+<main>{''.join(cards)}</main>"""
     with open(args.report, "w", encoding="utf-8") as file:
         file.write(page)
     print(f"Report written to {os.path.abspath(args.report)}")

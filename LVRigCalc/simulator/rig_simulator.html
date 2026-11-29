@@ -1,0 +1,720 @@
+<title>LVRigCalc Rig Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: test-bench console. Setup column (rig, condition, shafts) beside a results column;
+   test suite full width below. Numbers in mono, like an instrument readout. */
+:root {
+  --bg: #eef1f3; --panel: #ffffff; --sunk: #f5f7f8; --line: #d5dce1; --text: #172026;
+  --muted: #5a6872; --accent: #0d7468; --accent-soft: #d8eeea; --on-accent: #ffffff;
+  --good: #1d7a3a; --good-soft: #dcf0e2; --warn: #9a6300; --warn-soft: #f8ecd2;
+  --bad: #b3261e; --bad-soft: #f8dedb;
+  --seg1: #0d7468; --seg2: #3f8fbf; --seg3: #7a6fc0; --seg4: #c0782f; --seg5: #8a9aa5;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1417; --panel: #172025; --sunk: #12191d; --line: #2a363d; --text: #e2e9ec;
+  --muted: #93a3ac; --accent: #4fc2b2; --accent-soft: #173a36; --on-accent: #0c1513;
+  --good: #6fd08f; --good-soft: #17301f; --warn: #e6b45a; --warn-soft: #352a14;
+  --bad: #f28b82; --bad-soft: #3a1c1a;
+  --seg1: #4fc2b2; --seg2: #6cb1de; --seg3: #a69be6; --seg4: #e3a062; --seg5: #6c7c86;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f1417; --panel: #172025; --sunk: #12191d; --line: #2a363d; --text: #e2e9ec;
+  --muted: #93a3ac; --accent: #4fc2b2; --accent-soft: #173a36; --on-accent: #0c1513;
+  --good: #6fd08f; --good-soft: #17301f; --warn: #e6b45a; --warn-soft: #352a14;
+  --bad: #f28b82; --bad-soft: #3a1c1a;
+  --seg1: #4fc2b2; --seg2: #6cb1de; --seg3: #a69be6; --seg4: #e3a062; --seg5: #6c7c86;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.shell { max-width: 1320px; margin: 0 auto; padding-block: 18px 40px; display: grid; gap: 16px; }
+header.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
+.badge { font: 500 12px var(--font-num); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; background: var(--panel); }
+.rigpick { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.rigpick select { font-size: 15px; font-weight: 600; min-width: min(100%, 340px); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: grid; gap: 16px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.panel > h2, .panel > summary { margin: 0; padding: 12px 14px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel > summary { cursor: pointer; list-style: none; }
+.panel > summary::-webkit-details-marker { display: none; }
+.panel > summary::after { content: "▾"; font-size: 12px; }
+details.panel:not([open]) > summary::after { content: "▸"; }
+.body { padding: 0 14px 14px; display: grid; gap: 12px; }
+
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 12px; }
+label.f { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+label.f.wide { grid-column: 1 / -1; }
+label.chk { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); }
+input, select { font: 13px var(--font-ui); color: var(--text); background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; width: 100%; }
+input[type="number"], input.num { font-family: var(--font-num); }
+input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:disabled, select:disabled { opacity: 0.45; }
+.hint { font-size: 12px; color: var(--muted); margin: 0; }
+
+button { font: 600 13px var(--font-ui); border-radius: 6px; padding: 7px 12px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--sunk); font-weight: 500; }
+.seg button.on { background: var(--accent); color: var(--on-accent); }
+
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+td.n, th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+table.edit input, table.edit select { padding: 4px 6px; font-size: 12.5px; }
+table.edit select { width: auto; min-width: 48px; }
+table.edit select[data-f="src"] { min-width: 82px; }
+table.edit input.num { width: 84px; text-align: right; }
+table.edit input.sgb { width: 74px; }
+table.edit input.eff { width: 58px; text-align: right; }
+.shaft { font: 600 12px var(--font-num); }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 0 14px 14px; }
+.kpi { background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
+.kpi .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.kpi .v { font: 500 22px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v small { font-size: 13px; color: var(--muted); }
+.pill { display: inline-block; font: 600 11px var(--font-ui); padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; justify-self: start; }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.idle { background: var(--sunk); color: var(--muted); border: 1px solid var(--line); }
+
+.flowbar { padding: 0 14px 14px; display: grid; gap: 6px; }
+.bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; background: var(--sunk); border: 1px solid var(--line); }
+.bar span { display: block; height: 100%; min-width: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+.params { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 18px; padding: 0 14px 14px; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dotted var(--line); font-size: 13px; min-width: 0; }
+.kv span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kv b { font: 500 13px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.group { grid-column: 1 / -1; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding-top: 8px; }
+
+.msg { margin: 0 14px 14px; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+.msg.bad { background: var(--bad-soft); color: var(--bad); }
+.msg.info { background: var(--accent-soft); color: var(--text); }
+
+.suite td.res { font-weight: 600; }
+.suite td.res.pass { color: var(--good); }
+.suite td.res.fail { color: var(--bad); }
+.suite td.checks { white-space: normal; min-width: 260px; color: var(--muted); font-size: 12px; }
+.suite td.checks .x { color: var(--bad); font-weight: 600; }
+.summary { font: 500 13px var(--font-num); }
+@media (prefers-reduced-motion: no-preference) { .bar span { transition: width 0.25s ease; } }
+</style>
+
+<div class="shell">
+  <header class="top">
+    <div>
+      <h1>LVRigCalc Rig Simulator</h1>
+      <p class="sub">Set up a test rig, build an operating condition and see every output the DLL gives. The page runs the real LVRigCalc code, compiled to WebAssembly from the same Rust source as the DLL.</p>
+    </div>
+    <div class="rigpick">
+      <select id="rig" aria-label="Rig type"></select>
+      <span class="badge" id="version">loading…</span>
+    </div>
+  </header>
+
+  <div class="cols">
+    <div class="stack">
+      <details class="panel" open>
+        <summary>Condition</summary>
+        <div class="body">
+          <div class="row">
+            <div class="seg" id="mode">
+              <button type="button" data-mode="drive" class="on">Drive</button>
+              <button type="button" data-mode="coast">Coast</button>
+              <button type="button" data-mode="idle">Idle</button>
+            </div>
+            <button type="button" class="primary" id="generate">Generate shaft values</button>
+          </div>
+          <div class="fields" id="condFields"></div>
+          <p class="hint" id="condHint"></p>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary>Shafts <span class="badge" id="motorCount"></span></summary>
+        <div class="body">
+          <p class="hint">Speed and torque as measured (motor side when an SGB is fitted). SGB ratios: empty = no SGB, "3" = single ratio, "1, 3" = two gears.</p>
+          <div class="scroll"><table class="edit" id="shaftTable"></table></div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Rig settings</summary>
+        <div class="body"><div class="fields" id="rigFields"></div></div>
+      </details>
+    </div>
+
+    <div class="stack">
+      <section class="panel" aria-live="polite">
+        <h2>Results <span class="row"><span class="badge" id="cycle">cycle 0</span>
+          <button type="button" id="live">Run live</button></span></h2>
+        <div id="error"></div>
+        <div class="kpis" id="kpis"></div>
+        <div class="flowbar" id="flow"></div>
+        <div class="params" id="params"></div>
+      </section>
+      <section class="panel">
+        <h2>Shaft values at the unit under test</h2>
+        <div class="body"><div class="scroll"><table id="shaftOut"></table></div></div>
+      </section>
+      <details class="panel">
+        <summary>Live run settings</summary>
+        <div class="body">
+          <div class="fields">
+            <label class="f">Noise on speed and torque, % <input id="noise" type="number" step="0.1" min="0" value="1"></label>
+            <label class="f">Cycle time, ms <input id="period" type="number" step="10" min="20" value="100"></label>
+          </div>
+          <p class="hint">Live run calls the DLL every cycle with noisy inputs, like a LabVIEW loop. Set "Averaging samples" in the rig settings to see the moving average settle the values.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>Test suite <span class="row"><span class="summary" id="suiteSummary"></span>
+      <button type="button" class="primary" id="runSuite">Run all conditions</button></span></h2>
+    <div class="body">
+      <p class="hint">Each condition sets up a rig, generates the shaft values and checks the DLL outputs against the expected result. Select "Load" to open a condition in the simulator above.</p>
+      <div class="scroll"><table class="suite" id="suite"></table></div>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- constants (SPEC.md)
+const SHAFTS = ["IP", "OP", "MID", "FA_LH", "FA_RH", "RA_LH", "RA_RH", "PTO"];
+const [IP, OP, MID, FA_LH, FA_RH, RA_LH, RA_RH, PTO] = [0, 1, 2, 3, 4, 5, 6, 7];
+const RIGS = {
+  1: "Transmission", 2: "Back-to-back (two transmissions)",
+  3: "Transmission with axle and slave gearbox", 4: "Transaxle with slave gearbox",
+  5: "Transaxle without slave gearbox", 6: "Rear axle", 7: "Front axle",
+  8: "Transmission with front axle", 9: "Transmission with rear axle",
+  10: "Transmission with front and rear axle", 11: "Transmission with AGB 4x2",
+  12: "Transmission with AGB 4x4", 13: "Transmission with AGB and front axle",
+  14: "Transmission with AGB and rear axle", 15: "Transmission with AGB, front and rear axle",
+};
+const RESULT_FIELDS = ["power_in", "power_out", "power_loss", "efficiency", "efficiency_valid",
+  "efficiency_plausible", "flow_mode", "efficiency_1", "efficiency_2", "efficiency_estimated",
+  "ratio_valid", "ratio_overall", "detected_gear", "gear_ratio_error", "ratio_front",
+  "ratio_front_error", "ratio_rear", "ratio_rear_error", "ratio_pto", "ratio_pto_error",
+  "diff_speed_front", "diff_speed_rear", "split_left_front", "split_left_rear", "split_front",
+  "pto_power", "pto_share", "torque_ratio", "expected_split_front", "split_error",
+  "split_check", "configured"];
+const ERRORS = { 1: "INVALID_ID", 4: "INVALID_CONFIG", 6: "NULL_POINTER", 8: "ARRAY_SIZE", 9: "NOT_INITIALIZED" };
+const K = 2 * Math.PI / 60 / 1000; // kW per (Nm x rpm)
+const CONFIG_DBL = 27 + 8 * 29, RESULT_DBL = 32;
+
+// Same layouts as RigLayout::of in src/config.rs.
+function layout(rig) {
+  const L = { outputs: [], front: [], rear: [], trans: true, b2b: rig === 2, agbSplit: rig === 12 || rig === 15 };
+  if ([1, 2, 11].includes(rig)) L.outputs = [OP];
+  else if ([3, 4, 5, 9, 14].includes(rig)) { L.outputs = [RA_LH, RA_RH]; L.rear = L.outputs; }
+  else if (rig === 6) { L.outputs = [RA_LH, RA_RH]; L.rear = L.outputs; L.trans = false; }
+  else if (rig === 7) { L.outputs = [FA_LH, FA_RH]; L.front = L.outputs; L.trans = false; }
+  else if ([8, 13].includes(rig)) { L.outputs = [FA_LH, FA_RH]; L.front = L.outputs; }
+  else if ([10, 15].includes(rig)) { L.outputs = [FA_LH, FA_RH, RA_LH, RA_RH]; L.front = [FA_LH, FA_RH]; L.rear = [RA_LH, RA_RH]; }
+  else { L.outputs = [FA_LH, RA_LH]; L.front = [FA_LH]; L.rear = [RA_LH]; } // 12
+  return L;
+}
+const ptoAllowed = rig => rig >= 8 && rig <= 10;
+function usedShafts(st) {
+  const L = layout(st.rig), used = [IP, ...L.outputs];
+  if (st.pto && ptoAllowed(st.rig)) used.push(PTO);
+  if (L.b2b) used.push(MID);
+  return used.sort((a, b) => a - b);
+}
+
+// ---------------------------------------------------------------- WebAssembly DLL
+const WASM_BASE64 = "AGFzbQEAAAABgAERYAJ/fwBgA39/fwF/YAJ/fwF/YAABf2ALf39/f39/f39/f38Bf2ABfwF/YAN/f38AYAd/f39/f39/AGAEf39/fwF/YAAAYAZ/f39/f38AYAV/f39/fwBgAX8AYAh/f39/f39/fwBgBH9/f38AYAZ/f39/f38Bf2AFf39/f38BfwNSUQMCAAQBAQUABQIGBwIGCAIJAgoLAAwMDAwMDAoLAAACAgUJBgwIAAAMAgAAAAUAAAIAAAACAgIBAAAAAQYAAAkNBgYCCA4GDwIQAQECBgICAgQFAXABFhYFAwEAEQYJAX8BQYCAwAALB24IBm1lbW9yeQIACUxSQ19DbG9zZQAADUxSQ19Db25maWd1cmUAAQtMUkNfRXhlY3V0ZQADDkxSQ19HZXRWZXJzaW9uAAUITFJDX0luaXQABglMUkNfUmVzZXQACA9MUkNfU2V0RGlmZkxvY2sACQkbAQBBAQsVHTQVNzY7NTMxMhYwOTg6Ly5OT0NMCuyYAlGGAgEGfyOAgICAAEEQayIAJICAgIAAQQAtANiOwIAAIQFBAEEBOgDYjsCAACAAIAE6AA8CQCABQQFGDQACQEEAKALcjsCAACICQX9GDQBBACgC4I7AgAAhAwJAQQAoAuSOwIAAIgRFDQAgA0HED2ohAQNAAkAgAUF8aigCACIFRQ0AIAEoAgAgBUHAAWxBCBCNgICAAAsgAUHYD2ohASAEQX9qIgQNAAsLIAJFDQAgAyACQdgPbEEIEI2AgIAAC0EAQX82AtyOwIAAQQBBADoA2I7AgAAgAEEQaiSAgICAAEEADwtBACAAQQ9qQZ+FwIAAQYSIwIAAQcEAQaSIwIAAEJKAgIAAAAuNAwEEfyOAgICAAEGAH2siAiSAgICAAEEALQDYjsCAACEDQQBBAToA2I7AgAAgAiADOgAAAkACQAJAIANBAUYNAAJAQQAoAtyOwIAAQX9HDQBBCSEDDAILAkAgAQ0AQQYhAwwCCwJAIABBAE4NAEEBIQMMAgtBACgC5I7AgAAhBEEAKALgjsCAACEFIAIgARCCgICAACACLQAAIQMCQAJAIAItALsPQQJGDQAgAkHGD2ogAkEBckG6D/wKAAACQCAAIARJDQBBAEEAOgDYjsCAAEEBIQMMBQsgAigCvA8hBCAFIABB2A9saiIBIAM6AAAgAS0A1A8hAyABQQFqIAJBxg9qQboP/AoAACABQgA3AswPIAEgBDYCvA8gASADOgC7D0EAQQA6ANiOwIAADAELQQBBADoA2I7AgAAgA0H/AXFB/wFHDQMLQQAhAwwCC0EAIAJBn4XAgABBhIjAgABBwQBBpIjAgAAQkoCAgAAAC0EAQQA6ANiOwIAACyACQYAfaiSAgICAACADQf8BcQvaEgcBfwR8CH8Bfgd8CH8BfCOAgICAAEHgHGsiAiSAgICAACAAQQI6ALsPIABBBDoAAAJAIAErAwAiA71C////////////AINC//////////f/AFUNACADIAOdYg0AIANEAAAAAAAA8D9mRQ0AIANEAAAAAAAALkBlRQ0AIAErAxAiBL1C////////////AINC//////////f/AFUNACAEIASdYg0AIAREAAAAAAAAAABmRQ0AIAREAAAAAAAAKEBlRQ0AIAErA7ABIgW9Qv///////////wCDQv/////////3/wBVDQAgBSAFnWINACAFRAAAAAAAAPA/ZkUNACAFRAAAAAAAAFlAZUUNACABKwMIIga9Qv///////////wCDQv/////////3/wBVDQAgBiAGnWINACAGRAAAAAAAAAAAZkUNACAGRAAAAAAAAPA/ZUUNACAG/AZCAVEhBwJAIAP8BqciCEF1akH/AXFB/AFLDQAgBw0BCwJAAkACQCAE/AanIglBDU8NACAF/AanIQogCUEDdCELIAFBGGoiDCENAkADQCALIg5FDQEgDSkDACEPIA5BeGohCyANQQhqIQ0gD0L///////////8AgyIPQn98Qv////////8HVCAPQoCAgICAgIB4fEKAgICAgICA8P8AVHINAAsLQQAhDQJAIAErA8gBIgREAAAAAAAAAABmRQ0AIAREAAAAAAAAWUBjRQ0AIAErA9ABIgNEAAAAAAAAAABmRQ0AIANEAAAAAAAASUBlIQ0LIAErA5gBIgVEAAAAAAAAAABkRQ0DIAVEAAAAAAAASUBlRQ0DIAErA6ABIhBEAAAAAAAAAABmRQ0DIBC9Qv///////////wCDQv/////////3/wBVDQMgASsDqAEiEUQAAAAAAAAAAGZFDQMgDg0DIAErA3giEr1C////////////AINCgICAgICAgPj/AFMgASsDgAEiE71C////////////AINCgICAgICAgPj/AFNxIAErA4gBIhS9Qv///////////wCDQoCAgICAgID4/wBTcSABKwOQASIVvUL///////////8Ag0KAgICAgICA+P8AU3EgASsDwAEiFr1C////////////AINCgICAgICAgPj/AFNxIA0gEb1C////////////AINCgICAgICAgPj/AFNxcUUNAyACQcCFwIAAQeAB/AoAACACQeABakHAhcCAAEHgAfwKAAAgAkHAA2pBwIXAgABB4AH8CgAAIAJBoAVqQcCFwIAAQeAB/AoAACACQYAHakHAhcCAAEHgAfwKAAAgAkHgCGpBwIXAgABB4AH8CgAAIAJBwApqQcCFwIAAQeAB/AoAACACQaAMakHAhcCAAEHgAfwKAAAgAUHYAWohF0EAIQ0DQCAXIA1B6AFsaiIYKwMAIgO9Qv///////////wCDQv/////////3/wBVDQMgAyADnWINAyADRAAAAAAAAAAAZkUNAyADRAAAAAAAAABAZUUNAyAYKwMYIga9Qv///////////wCDQv/////////3/wBVDQMgBiAGnWINAyAGRAAAAAAAAAAAZkUNAyAGRAAAAAAAACBAZUUNAyAG/AanIhlBCU8NAiANQQFqIRogAiANQeABbGohDkEAQQFBAiAD/AYiD0IBURsgD1AbIRsgGUEDdCIcIQ0gGEEgaiIdIQsCQAJAA0AgDUUNASALKQMAIQ8gDUF4aiENIAtBCGohCyAPQn98Qv////////8HVCAPQv///////////wCDQoCAgICAgIB4fEKAgICAgICA8P8AVCAPQn9VcXINAAtBACEeDAELIBhB4ABqIQsgHCENAkADQCANRQ0BQQAhHiALKwMAIgNEAAAAAAAA4D9mRQ0CIA1BeGohDSALQQhqIQsgA0QAAAAAAADwP2UNAAwCCwsgGEGgAWohDQNAIBxFIR4gHEUNASANKwMAIgNEAAAAAAAA4D9mRQ0BIBxBeGohHCANQQhqIQ0gA0QAAAAAAADwP2UNAAsLAkAgGCsDCCIDRAAAAAAAAPA/YQ0AIANEAAAAAAAA8L9iDQQLAkACQCAYKwMQIgZEAAAAAAAA8D9hDQAgHiAGRAAAAAAAAPC/YXENAQwFCyAeRQ0ECyAYKwPgASIfvUL///////////8Ag0L/////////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ADYCGCASQgA3AxAgEkIANwMIIBJCADcDACARQQA2AhggEUIANwMQIBFCADcDCCARQgA3AwAgEEEANgIYIBBCADcDECAQQgA3AwggEEIANwMAIBpBAEGAAvwLAEQAAAAAAAAAACEgRAAAAAAAAAAAISFEAAAAAAAAAAAhIkEAISNBACEkRAAAAAAAAAAAISVEAAAAAAAAAAAhJkQAAAAAAAAAACEnQQAhKEEAISlEAAAAAAAAAAAhKkQAAAAAAAAAACErRAAAAAAAAAAAISxBACEtQQAhLkQAAAAAAAAAACEvRAAAAAAAAAAAITBEAAAAAAAAAAAhMQwBCyAKIAFBA3QiAWorAwAhMiAJIAFqKwMAITMgCCABaisDACE0IAMgByABaisDADkDuAQgAyA0OQOwBCADIDM5A6gEIAMgMjkDoAQCQCAAQQJyIgEgBkkNACABIQAMBgsgCiABQQN0IgFqKwMAITUgCSABaisDACE2IAggAWorAwAhNyADIAcgAWorAwA5A9gEIAMgNzkD0AQgAyA2OQPIBCADIDU5A8AEAkAgAEEDciIBIAZJDQAgASEADAYLIAogAUEDdCIBaisDACE4IAkgAWorAwAhOSAIIAFqKwMAITogAyAHIAFqKwMAOQP4BCADIDo5A/AEIAMgOTkD6AQgAyA4OQPgBAJAIABBBHIiASAGSQ0AIAEhAAwGCyAKIAFBA3QiAWorAwAhLyAJIAFqKwMAITAgCCABaisDACExIAMgByABaisDADkDmAUgAyAxOQOQBSADIDA5A4gFIAMgLzkDgAUCQCAAQQVyIgEgBkkNACABIQAMBgsgCiABQQN0IgFqKwMAISogCSABaisDACErIAggAWorAwAhLCADIAcgAWorAwA5A7gFIAMgLDkDsAUgAyArOQOoBSADICo5A6AFAkAgAEEGciIBIAZJDQAgASEADAYLIAogAUEDdCIBaisDACElIAkgAWorAwAhJiAIIAFqKwMAIScgAyAHIAFqKwMAOQPYBSADICc5A9AFIAMgJjkDyAUgAyAlOQPABQJAIABBB3IiASAGSQ0AIAEhAAwGCyAKIAFBA3QiAWorAwAhICAJIAFqKwMAISEgCCABaisDACEiIAMgByABaisDADkD+AUgAyAiOQPwBSADICE5A+gFIAMgIDkD4AUCQCAOKAK0DyI7QQJJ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MjkDACAZIAFqID06AAAgGCABaiA8OgAAAkAgAEECciIBIAZJDQAgASEADAQLIA0gAUEDdCICaiA3OQMAIAwgAmogNjkDACALIAJqIDU5AwAgGSABaiA/OgAAIBggAWogPjoAAAJAIABBA3IiASAGSQ0AIAEhAAwECyANIAFBA3QiAmogOjkDACAMIAJqIDk5AwAgCyACaiA4OQMAIBkgAWogQjoAACAYIAFqIEA6AAACQCAAQQRyIgEgBkkNACABIQAMBAsgDSABQQN0IgJqIDE5AwAgDCACaiAwOQMAIAsgAmogLzkDACAZIAFqIC46AAAgGCABaiAtOgAAAkAgAEEFciIBIAZJDQAgASEADAQLIA0gAUEDdCICaiAsOQMAIAwgAmogKzkDACALIAJqICo5AwAgGSABaiApOgAAIBggAWogKDoAAAJAIABBBnIiASAGSQ0AIAEhAAwECyANIAFBA3QiAmogJzkDACAMIAJqICY5AwAgCyACaiAlOQMAIBkgAWogJDoAACAYIAFqICM6AAAgAEEHciIAIAZPDQMgDSAAQQN0IgFqICI5AwAgDCABaiAhOQMAIAsgAWogIDkDACAZIABqIB86AAAgGCAAaiBBOgAAIBsgBUYNAiAXIBtBCHRqIANBgARqQYAC/AoAACAbQQFqIRsgDkHYD2oiDiAPRw0ACwsgA0GABmokgICAgAAgBA8LIAUgBUHkiMCAABDGgICAAAALIAAgBkHUiMCAABDGgICAAAALIAAgBkHEiMCAABDGgICAAAALNQEBf0EGIQMCQCAARQ0AIAFFDQAgAkUNAEEAIQMgAEEANgIAIAFBAjYCACACQQA2AgALIAMLkAMBB38jgICAgABBIGsiASSAgICAAAJAAkACQCAAQQBODQBBCCECDAELIAFBFGogABCHgICAACABLQAYIQICQAJAIAEoAhQiA0F/Rg0AQQAtANiOwIAAIQBBAEEBOgDYjsCAACABIAEoABw2AA8gASABKAAZNgIMIAEgADoAFCAAQQFGDQMCQEEAKALcjsCAACIEQX9GDQBBACgC4I7AgAAhBQJAQQAoAuSOwIAAIgZFDQAgBUHED2ohAANAAkAgAEF8aigCACIHRQ0AIAAoAgAgB0HAAWxBCBCNgICAAAsgAEHYD2ohACAGQX9qIgYNAAsLIARFDQAgBSAEQdgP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AgwBCyAHQQ9BhInAgAAQxoCAgAAACwJAAkACQAJAAkAgASsD8A4iGb1C////////////AIMiGFAgGEKAgICAgICA+P8AUXIgGEKAgICAgICA+P8AVXINACAHQQ5LDQEgA0HAAWogB0EDdGogGTkDACADIAMoArgCQQFqIgc2ArgCCwJAIAErA/gOIhq9Qv///////////wCDIhhQIBhCgICAgICAgPj/AFFyIBhCgICAgICAgPj/AFVyDQAgB0EOSw0CIANBwAFqIAdBA3RqIBo5AwAgAyADKAK4AkEBajYCuAILIANBIGogA0HAAWpBgAH8CgAAIANBoAFqIAFBACACQQBBCEEAEIuAgIAAIANBADYCmAIgA0IANwOQAiADQgA3A4gCIANCADcDgAIgA0IANwOgAiADQgA3A6gCIANCADcDsAIgA0EANgK4AiADQgA3A8ACIANCADcDyAIgA0IANwPQAiADQQA2AtgCIANCADcD4AIgA0IANwPoAiADQgA3A/ACIANBADYC+AIgA0EANgKYAyADQgA3A5ADIANCADcDiAMgA0IANwOAAyADQQA2ArgDIANCADcDsAMgA0IANwOoAyADQgA3A6ADIANCADcD4AEgA0IANwPoASADQgA3A/ABIANBADYC+AEgAyADKQOgATcDwAEgAyADKQOoATcDyAEgAyADKQOwATcD0AEgAyADKQO4ATcD2AECQAJAIAMoApgBIhtBD0sNAEG4icCAAEG0icCAAEEEIBNBAkYiFBsgAS0AuQ8iHBsiByAUIBxyQQJ0aiEdIAQgD0ECdGohHiAEIRQDQAJAAkAgFEUNACAUIB5GDQAgFEEEaiEVDAELIAdFDQMgByAdRg0DQQAhFSAHIRQgB0EEaiEHCyADQcADaiABIBQoAgAiFCACIBRBBXQiFGogA0GgAWogA0EgaiAbEIuAgIAAIANBwAFqIBRqIhQgAykD2AM3AxggFCADKQPQAzcDECAUIAMpA8gDNwMIIBQgAykDwAM3AwAgFSEUDAALC0EAIBtBD0GwhcCAABDFgICAAAALIANBwAFqIAQoAgBBBXRqKwMQIRcCQCAMDQAgFyADQcABaiAEKAIEQQV0aisDEKAhFyANDQAgFyADQcABaiAEKAIIQQV0aisDEKAgA0HAAWogBCgCDEEFdGorAxCgIRcLIBcgAysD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QCAXIANBwAFqIBQoAgBBBXRqKwMIoCEXIBRBBGohFCAHQX9qIgcNAAsLRAAAAAAAAAAAIS0gKSAXIBK4o6MiF0QAAAAAAAAAACAXvUL///////////8Ag0KAgICAgICA+P8AUxshLiAWRAAAAAAAAAAAYQ0AIC4gFqEgFqNEAAAAAAAAWUCiIhe9Qv///////////wCDQoCAgICAgID4/wBZDQAgFyEtCyAYQv///////////wCDIRhEAAAAAAAAAAAhK0QAAAAAAAAAACEsAkAgCA0ARAAAAAAAAACAIRdBACEHAkACQCAKQX9qQQNJDQAgCyEUA0AgFyADQcABaiAUKAIAQQV0aisDCKAgA0HAAWogFEEEaigCAEEFdGorAwigIANBwAFqIBRBCGooAgBBBXRqKwMIoCADQcABaiAUQQxqKAIAQQV0aisDCKAhFyAUQRBqIRQgB0EEaiIHDQALIAgNAQsgCyAHQQJ0aiEUIAohBwNAIBcgA0HAAWogFCgCAEEFdGorAwigIRcgFEEEaiEUIAdBf2oiBw0ACwtEAAAAAAAAAAAhKyApIBcgCrijoyIXRAAAAAAAAAAAIBe9Qv///////////wCDQoCAgICAgID4/wBTGyEsIBlEAAAAAAAAAABhDQAgLCAZoSAZo0QAAAAAAABZQKIiF71C////////////AINCgICAgICAgPj/AFkNACAXISsLIBhCgICAgICAgPj/AFMhFEQAAAAAAAAAACEvRAAAAAAAAAAAIShEAAAAAAAAAAAhKgJAIBxFDQBEAAAAAAAAAAAhKEQAAAAAAAAAACEqIAMtALsDQQFxRQ0ARAAAAAAAAAAAIShEAAAAAAAAAAAhKiADKwOoAyIXmSAnZkUNAEQAAAAAAAAAACEoICkgF6MiF0QAAAAAAAAAACAXvUL///////////8Ag0KAgICAgICA+P8AUxshKiAaRAAAAAAAAAAAYQ0AICogGqEgGqNEAAAAAAAAWUCiIhe9Qv///////////wCDQoCAgICAgID4/wBZDQAgFyEoCyAxRAAAAAAAAAAAIBQbITAgBUUNAgJAIAEoArAPIhRBDU8NACAURQ0DIBRBA3QhHiABKwOADyEaIAErA+AOIRZBACEHQQAhFAJAA0ACQCAwIBYgASAUaiICQYAOaisDAKIiF6EgF6MiF71C////////////AINC//////////f/AFUNACAXmSAaZQ0CCyAHQX9qIQcgHiAUQQhqIhRHDQAMBQsLQQAhG0EAIAdrIR0CQCAeQXhqIBRGDQAgAkGIDmohAkEAIAdrIQ8gHiAUa0F4akEDdiEUA0ACQCAwIBYgAisDAKIiGaEgGaMiGb1C////////////AINC//////////f/AFUNACAZmSInIBplRQ0AIBkgFyAXvUL///////////8AgyAnvVYiBxshFyAPIBtqQQFqIB0gBxshHQsgAkEIaiECIBQgG0EBaiIbRw0ACwsgF0QAAAAAAABZQKIiF0QAAAAAAAAAACAXvUL///////////8Ag0KAgICAgICA+P8AUxshFyAduEQAAAAAAADwP6AhLyADIRQMAgtBACAUQQxBpInAgAAQxYCAgAAAC0QAAAAAAAAAACEqRAAAAAAAAAAAIStEAAAAAAAAAAAhLEQAAAAAAAAAACEtRAAAAAAAAAAAIS5EAAAAAAAAAAAhL0QAAAAAAAAAACEwRAAAAAAAAAAAIRcLIBQgFzkDAAsgIL0hGEQAAAAAAAAAACEnRAAAAAAAAAAAISlEAAAAAAAAAAAhMQJAIBFFDQBEAAAAAAAAAAAhKSADQcABaiAGKAIAQQV0aiIUKwMIIANBwAFqIAYoAgRBBXRqIgcrAwihIhdEAAAAAAAAAAAgF71C////////////AINCgICAgICAgPj/AFMbITEgFC0AGkEBRw0AIBQrAwAiFyAHKwMAoCIWmUQAAAAAAACwPGRFDQAgBy0AGkEBcUUNACAXIBajRAAAAAAAAFlAoiIXvUL///////////8Ag0KAgICAgICA+P8AWQ0AIBchKQsgGEL///////////8AgyEYRAAAAAAAAAAAITICQCAJRQ0ARAAAAAAAAAAAIScgA0HAAWogCygCAEEFdGoiFCsDCCADQcABaiALKAIEQQV0aiIHKwMIoSIXRAAAAAAAAAAAIBe9Qv///////////wCDQoCAgICAgID4/wBTGyEyIBQtABpBAUcNACAUKwMAIhcgBysDAKAiFplEAAAAAAAAsDxkRQ0AIActABpBAXFFDQAgFyAWo0QAAAAAAABZQKIiF71C////////////AINCgICAgICAgPj/AFkNACAXIScLIBhCgICAgICAgPj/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ICQ5A5gCIAAgJTkDiAIgACA0OQOAAiAAIAMpAwA3A+gCIAAgAykDCDcD0AIgACADKQMQNwPIAiAAIAMpAxg3A8ACIAAgICAfoSIXRAAAAAAAAAAAIBe9Qv///////////wCDQoCAgICAgID4/wBTGzkDkAIgA0HgA2okgICAgAAL8xALAn8CfAF/AXwCfwJ8AX8BfAJ/AX4EfwJAAkACQAJAAkACQAJAIAEgAkHgAWxqIgcoAtgBIggNAEQAAAAAAADwPyEJDAELAkACQAJAAkACQAJAIAMrAxgiCiAIuGVFDQAgCkQAAAAAAADwP2ZFDQAgCr1C////////////AINCgICAgICAgPj/AFMNAQtBACELIAhBAUYNBAJAAkAgBA0ARAAAAAAAAAAAIQwMAQsgBCsDCCEMCyAHQRBqIQ0gBSAGQQN0IgRqIQ4gDCAHKwMIIAMrAwCiIg8gBysDEKOjIRAgBSERAkACQANAAkAgBA0AIAZBA3QhBCAMIA8gBysDGKOjIRAgBSERAkADQCAERQ0BIARBeGohBCARKwMAIQogEUEIaiIBIREgECAKoSAKoyIKvUL///////////8Ag0L/////////9/8AVQ0ACyAKmSESQQIhE0EBIRQMAwsgCEECRg0IIAZBA3QhBCAMIA8gBysDIKOjIRAgBSERAkADQCAERQ0BIARBeGohBCARKwMAIQogEUEIaiIBIREgECAKoSAKoyIKvUL///////////8Ag0L/////////9/8AVQ0ACyAKmSESQQMhE0ECIRQMAwsgCEEDRg0IIAZBA3QhBCAMIA8gBysDKKOjIRAgBSERAkADQCAERQ0BIARBeGohBCAQIBErAwAiCqEgCqMiCpkhEkEEIRNBAyEUIBFBCGoiASERIAq9Qv///////////wCDQv/////////3/wBVDQAMBAsLIAhBBEYNCCAGQQN0IQQgDCAPIAcrAzCjoyEQIAUhEQJAA0AgBEUNASAEQXhqIQQgECARKwMAIgqhIAqjIgqZIRJBBSETQQQhFCARQQhqIgEhESAKvUL///////////8Ag0L/////////9/8AVQ0ADAQLCyAIQQVGDQggBkEDdCEEIAwgDyAHKwM4o6MhECAFIRECQANAIARFDQEgBEF4aiEEIBAgESsDACIKoSAKoyIKmSESQQYhE0EFIRQgEUEIaiIBIREgCr1C////////////AINC//////////f/AFUNAAwECwsgCEEGRg0IIAZBA3QhBCAMIA8gBysDQKOjIRAgBSERAkADQCAERQ0BIARBeGohBCAQIBErAwAiCqEgCqMiCpkhEkEHIRNBBiEUIBFBCGoiASERIAq9Qv///////////wCDQv/////////3/wBVDQAMBAsLIAhBB0YNCCAGQQN0IQQgDCAPIAcrA0ijoyEQIAUhEQNAIARFDQQgBEF4aiEEQQghEyAQIBErAwAiCqEgCqMiCpkhEkEHIRQgEUEIaiIBIREgCr1C////////////AINC//////////f/AFUNAAwDCwsgBEF4aiEEIBErAwAhCiARQQhqIgEhESAQIAqhIAqjIgq9Qv///////////wCDQv/////////3/wBVDQALIAqZIRJBASETQQAhFAsCQCABIA5GDQAgDiABa0EDdiEEA0ACQCAQIAErAwAiCqEgCqMiCr1C////////////AINC//////////f/AFUNACAKmSIKIBIgEr0iFUI/h0IBiCAVhSAKvVUbIRILIAFBCGohASAEQX9qIgQNAAsLAkAgEyAISQ0AIBQhCwwGC0EIIBNrIAggFGtBfmpNDQMgBUEIaiEWIAZBA3RBeGohFwNAIBMiGEEBaiETIAwgDyANIBhBA3RqKwMAo6MhECAWIREgFyELIAUhAQJAA0AgCyEGIBEhBCABIA5GDQEgBEEIaiERIAZBeGohCyABKwMAIQogAUEIaiIZIQEgECAKoSAKoyIKvUL///////////8Ag0L/////////9/8AVQ0ACyAKmSEJAkAgGSAORg0AIAZBA3YhAQNAAkAgECAEKwMAIgqhIAqjIgq9Qv///////////wCDQv/////////3/wBVDQAgCpkiCiAJIAm9IhVCP4dCAYggFYUgCr1VGyEJCyAEQQhqIQQgAUF/aiIBDQALCyAJIBIgEr0iFUI/h0IBiCAVhSAJvSIVQj+HQgGIIBWFVSIBGyESIBggFCABGyEUCyATIAhHDQAMBQsLIAhBCEcNAQwECyAK/ANBf2ohFAwCC0EIQQhBoIXAgAAQxoCAgAAAC0EIQQhBoIXAgAAQxoCAgAAACyAUQQhPDQIgFCELCyAHIAtBA3RqKwMQIQkLIAMrAwAiCkQAAAAAAAAAACAKvSIVQv///////////wCDQoCAgICAgID4/wBTIhEbIgwgCaMhEEEBIQEgBy0A3AEiBA4DBAIBBAsgFEEIQfSIwIAAEMaAgIAAAAsgAysDCEQAAAAAAADwPyAMpiAHKwPQAaKhIQoMAQsgAysDECEKCyAVQv///////////wCDQv/////////3/wBVIAq9Qv///////////wCDQv/////////3/wBVciEBCyAAQQA6ABogACAEOgAYIABCADcDECAAQgA3AwAgACALQQFqQQAgCBs6ABkgACAROgAbIAAgECAHKwMIoiISRAAAAAAAAAAAIBK9Qv///////////wCDQoCAgICAgID4/wBTGzkDCAJAIAENACAKIAcrAwCiIQoCQCAIRQ0AIARBAkcNACAJIAqiIQkCQCACQQBHIAwgCqJEAAAAAAAAAABmcw0AIAkgByALQQN0aisDUKMhCgwBCyAJIAcgC0EDdGorA5ABoiEKCyAAQQE6ABogACAKRAAAAAAAAAAAIAq9Qv///////////wCDQoCAgICAgID4/wBTGzkDACAAIBAgCqJErc6lsZ9zGz+iIgpEAAAAAAAAAAAgCr1C////////////AINCgICAgICAgPj/AFMbOQMQCwsNACAAIAEQn4CAgAAPCw8AIAAgASACEKOAgIAADwsRACAAIAEgAiADEKWAgIAADwsNACAAIAEQqYCAgAAPCwMADwsJABCigICAAAALSAEBfyOAgICAAEEQayIGJICAgIAAIAYgAjYCDCAGIAE2AgggACAGQQhqQbyJwIAAIAZBDGpBvInAgAAgAyAEIAUQwICAgAAAC60BAQF/I4CAgIAAQRBrIgUkgICAgAACQCACIAFqIgEgAk8NAEEAQQAQvYCAgAAACyAFQQRqIAAoAgAiAiAAKAIEIAEgAkEBdCICIAEgAksbIgJBCEEEIARBAUYbIgEgAiABSxsiAiADIAQQm4CAgAACQCAFKAIEQQFHDQAgBSgCCCAFKAIMEL2AgIAAAAsgBSgCCCEEIAAgAjYCACAAIAQ2AgQgBUEQaiSAgICAAAsbAAJAIABBf2pBfk8NACABIABBARCNgICAAAsLIAEBfwJAIAAoAgAiAUUNACAAKAIEIAFBARCNgICAAAsLIgEBfwJAIAAoAgAiAUEBSA0AIAAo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gABBACAAQQAoAriSwIAAIgIgACACSxs2AriSwIAAAkACQAJAQQAoArCSwIAAIgJFDQBBhJDAgAAhAANAIAYgACgCACIIIAAoAgQiB2pGDQIgACgCCCIADQAMAwsLAkACQEEAKALAksCAACIARQ0AIAYgAE8NAQtBACAGNgLAksCAAAtBAEH/HzYCxJLAgABBACAFNgKQkMCAAEEAIAk2AoiQwIAAQQAgBjYChJDAgABBAEGUkMCAADYCoJDAgABBAEGckMCAADYCqJDAgABBAEGUkMCAADYCnJDAgABBAEGkkMCAADYCsJDAgABBAEGckMCAADYCpJDAgABBAEGskMCAADYCuJDAgABBAEGkkMCAADYCrJDAgABBAEG0kMCAADYCwJDAgABBAEGskMCAADYCtJDAgABBAEG8kMCAADYCyJDAgABBAEG0kMCAADYCvJDAgABBAEHEkMCAADYC0JDAgABBAEG8kMCAADYCxJDAgABBAEHMkMCAADYC2JDAgABBAEHEkMCAADYCzJDAgABBAEHUkMCAADYC4JDAgABBAEHMkMCAADYC1JDAgABBAEHUkMCAADYC3JDAgABBAEHckMCAADYC6JDAgABBAEHckMCAADYC5JDAgABBAEHkkMCAADYC8JDAgABBAEHkkMCAADYC7JDAgABBAEHskMCAADYC+JDAgABBAEHskMCAADYC9JDAgABBAEH0kMCAADYCgJHAgABBAEH0kMCAADYC/JDAgABBAEH8kMCAADYCiJHAgABBAEH8kMCAADYChJHAgABBAEGEkcCAADYCkJHAgABBAEGEkcCAADYCjJHAgABBAEGMkcCAADYCmJHAgABBAEGMkcCAADYClJHAgABBAEGUkcCAADYCoJHAgABBAEGckcCAADYCqJHAgABBAEGUkcCAADYCnJHAgABBAEGkkcCAADYCsJHAgABBAEGckcCAADYCpJHAgABBAEGskcCAADYCuJHAgABBAEGkkcCAADYCrJHAgABBAEG0kcCAADYCwJHAgABBAEGskcCAADYCtJHAgABBAEG8kcCAADYCyJHAgABBAEG0kcCAADYCvJHAgABBAEHEkcCAADYC0JHAgABBAEG8kcCAADYCxJHAgABBAEHMkcCAADYC2JHAgABBAEHEkcCAADYCzJHAgABBAEHUkcCAADYC4JHAgABBAEHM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YWQAAGkCEAAqAAAAtwQAAA0AAAByd2xvY2sgb3ZlcmZsb3dlZCByZWFkIGxvY2tzngEQAF0AAAAVAAAALAAAAAAAAAAIAAAABAAAABAAAAADAAAADAAAAAQAAAARAAAAcndsb2NrIGhhcyBub3QgYmVlbiBsb2NrZWQgZm9yIHJlYWRpbmcAAJ4BEABdAAAAPgAAAAkAAABjYXBhY2l0eSBvdmVyZmxvdwAAABgCEABQAAAAHAAAAAUAAAA9PSE9bWF0Y2hlczAwMDEwMjAzMDQwNTA2MDcwODA5MTAxMTEyMTMxNDE1MTYxNzE4MTkyMDIxMjIyMzI0MjUyNjI3MjgyOTMwMzEzMjMzMzQzNTM2MzczODM5NDA0MTQyNDM0NDQ1NDY0NzQ4NDk1MDUxNTI1MzU0NTU1NjU3NTg1OTYwNjE2MjYzNjQ2NTY2Njc2ODY5NzA3MTcyNzM3NDc1NzY3Nzc4Nzk4MDgxODI4Mzg0ODU4Njg3ODg4OTkwOTE5MjkzOTQ5NTk2OTc5ODk5ZmFsc2V0cnVlZAYQAGYGEABoBhAAAgAAAAIAAAAHAAAAAEHYjsAACxAAAAAA/////wAAAAAAAAAAALUsBG5hbWUADw5sdnJpZ2NhbGMud2FzbQH1K1EACUxSQ19DbG9zZQENTFJDX0NvbmZpZ3VyZQJDX1JOdk1OdENzZHpvcEJLQmVrSXNfOWx2cmlnY2FsYzZjb25maWdOdEIyXzEzU3RhdGlvbkNvbmZpZzhmcm9tX3JhdwMLTFJDX0V4ZWN1dGUEPF9STnZNc19OdENzZHpvcEJLQmVrSXNfOWx2cmlnY2FsYzZlbmdpbmVOdEI0XzZFbmdpbmU3ZXhlY3V0ZQUOTFJDX0dldFZlcnNpb24GCExSQ19Jbml0BzhfUk52TXNfTnRDc2R6b3BCS0Jla0lzXzlsdnJpZ2NhbGM2ZW5naW5lTnRCNF82RW5naW5lM25ldwgJTFJDX1Jlc2V0CQ9MUkNfU2V0RGlmZkxvY2sKLV9STnZOdENzZHpvcEJLQmVrSXNfOWx2cmlnY2FsYzRjYWxjOWNhbGN1bGF0ZQsxX1JOdk50Q3Nkem9wQktCZWtJc185bHZyaWdjYWxjNGNhbGMxMnNoYWZ0X3Jlc3VsdAwqX1JOdkNzOWhKMDNzNURpcVBfN19fX3J1c3RjMTJfX19ydXN0X2FsbG9jDSxfUk52Q3M5aEowM3M1RGlxUF83X19fcnVzdGMxNF9fX3J1c3RfZGVhbGxvYw4sX1JOdkNzOWhKMDNzNURpcVBfN19fX3J1c3RjMTRfX19ydXN0X3JlYWxsb2MPMV9STnZDczloSjAzczVEaXFQXzdfX19ydXN0YzE5X19fcnVzdF9hbGxvY196ZXJvZWQQQV9STnZDczloSjAzczVEaXFQXzdfX19ydXN0YzM1X19fcnVzdF9ub19hbGxvY19zaGltX2lzX3Vuc3RhYmxlX3YyETBfUk52Q3M5aEowM3M1RGlxUF83X19fcnVzdGMxOF9fX3J1c3Rfc3RhcnRfcGFuaWMSSF9SSU52TnRDc2FMbEF4R0FweHhUXzRjb3JlOXBhbmlja2luZzEzYXNzZXJ0X2ZhaWxlZGJiRUNzN1hXWVV4QXV1Vm9fM3N0ZBOEAV9SSU52TnZNczJfTnRDczY1N1ZaUTMyZ25wXzVhbGxvYzdyYXdfdmVjSU50QjhfMTFSYXdWZWNJbm5lcnBFN3Jlc2VydmUyMWRvX3Jlc2VydmVfYW5kX2hhbmRsZU50TnRCYV81YWxsb2M2R2xvYmFsRUNzN1hXWVV4QXV1Vm9fM3N0ZBR1X1JJTnZOdENzYUxsQXhHQXB4eFRfNGNvcmUzcHRyOWRyb3BfZ2x1ZUlOdE50QjRfNm9wdGlvbjZPcHRpb25JTnROdENzNjU3VlpRMzJnbnBfNWFsbG9jM3ZlYzNWZWNoRUVFQ3M3WFdZVXhBdXVWb18zc3RkFWFfUklOdk50Q3NhTGxBeEdBcHh4VF80Y29yZTNwdHI5ZHJvcF9nbHVlTnROdENzNjU3VlpRMzJnbnBfNWFsbG9jNnN0cmluZzZTdHJpbmdFQ3M3WFdZVXhBdXVWb18zc3RkFnJfUklOdk50Q3NhTGxBeEdBcHh4VF80Y29yZTNwdHI5ZHJvcF9nbHVlTnROdk50Q3M3WFdZVXhBdXVWb18zc3RkOXBhbmlja2luZzEzcGFuaWNfaGFuZGxlcjE5Rm9ybWF0U3RyaW5nUGF5bG9hZEVCSF8XZF9SSU52TnROdENzN1hXWVV4QXV1Vm9fM3N0ZDNzeXM5YmFja3RyYWNlMjZfX19ydXN0X2VuZF9zaG9ydF9iYWNrdHJhY2VOQ052TnRCNl81YWxsb2M4cnVzdF9vb20wekVCNl8YLV9STkNOdk50Q3M3WFdZVXhBdXVWb18zc3RkNWFsbG9jOHJ1c3Rfb29tMEI1XxluX1JJTnZOdE50Q3M3WFdZVXhBdXVWb18zc3RkM3N5czliYWNrdHJhY2UyNl9fX3J1c3RfZW5kX3Nob3J0X2JhY2t0cmFjZU5DTnZOdEI2XzlwYW5pY2tpbmcxM3BhbmljX2hhbmRsZXIwekVCNl8aN19STkNOdk50Q3M3WFdZVXhBdXVWb18zc3RkOXBhbmlja2luZzEzcGFuaWNfaGFuZGxlcjBCNV8bV19STnZNczRfTnRDczY1N1ZaUTMyZ25wXzVhbGxvYzdyYXdfdmVjTnRCNV8xMVJhd1ZlY0lubmVyMTFmaW5pc2hfZ3Jvd0NzN1hXWVV4QXV1Vm9fM3N0ZBwzX1JOdk50Q3M3WFdZVXhBdXVWb18zc3RkOXBhbmlja2luZzE1cGFuaWNfd2l0aF9ob29rHThfUk52TnRDczdYV1lVeEF1dVZvXzNzdGQ1YWxsb2MyNGRlZmF1bHRfYWxsb2NfZXJyb3JfaG9vax4nX1JOdkNzOWhKMDNzNURpcVBfN19fX3J1c3RjMTBydXN0X3BhbmljHylfUk52Q3M5aEowM3M1RGlxUF83X19fcnVzdGMxMV9fX3JkbF9hbGxvYyBnX1JOdk1zMF9OdENzNHhrOVBiMm1acnJfOGRsbWFsbG9jOGRsbWFsbG9jSU50QjVfOERsbWFsbG9jTnROdEI3XzNzeXM2U3lzdGVtRThtZW1hbGlnbkNzN1hXWVV4QXV1Vm9fM3N0ZCFlX1JOdk1zMF9OdENzNHhrOVBiMm1acnJfOGRsbWFsbG9jOGRsbWFsbG9jSU50QjVfOERsbWFsbG9jTnROdEI3XzNzeXM2U3lzdGVtRTZtYWxsb2NDczdYV1lVeEF1dVZvXzNzdGQiKl9STnZDczloSjAzczVEaXFQXzdfX19ydXN0YzEyX19fcnVzdF9hYm9ydCMrX1JOdkNzOWhKMDNzNURpcVBfN19fX3J1c3RjMTNfX19yZGxfZGVhbGxvYyRjX1JOdk1zMF9OdENzNHhrOVBiMm1acnJfOGRsbWFsbG9jOGRsbWFsbG9jSU50QjVfOERsbWFsbG9jTnROdEI3XzNzeXM2U3lzdGVtRTRmcmVlQ3M3WFdZVXhBdXVWb18zc3RkJStfUk52Q3M5aEowM3M1RGlxUF83X19fcnVzdGMxM19fX3JkbF9yZWFsbG9jJmxfUk52TXMwX050Q3M0eGs5UGIybVpycl84ZGxtYWxsb2M4ZGxtYWxsb2NJTnRCNV84RGxtYWxsb2NOdE50QjdfM3N5czZTeXN0ZW1FMTJ1bmxpbmtfY2h1bmtDczdYV1lVeEF1dVZvXzNzdGQnbV9STnZNczBfTnRDczR4azlQYjJtWnJyXzhkbG1hbGxvYzhkbG1hbGxvY0lOdEI1XzhEbG1hbGxvY050TnRCN18zc3lzNlN5c3RlbUUxM2Rpc3Bvc2VfY2h1bmtDczdYV1lVeEF1dVZvXzNzdGQoLl9STnZDczloSjAzczVEaXFQXzdfX19ydXN0YzE3cnVzdF9iZWdpbl91bndpbmQpMF9STnZDczloSjAzczVEaXFQXzdfX19ydXN0YzE4X19fcmRsX2FsbG9jX3plcm9lZCo4X1JOdkNzOWhKMDNzNURpcVBfN19fX3J1c3RjMjZfX19ydXN0X2FsbG9jX2Vycm9yX2hhbmRsZXIrJ19STnZOdENzN1hXWVV4QXV1Vm9fM3N0ZDVhbGxvYzhydXN0X29vbSxyX1JOdk1zMF9OdENzNHhrOVBiMm1acnJfOGRsbWFsbG9jOGRsbWFsbG9jSU50QjVfOERsbWFsbG9jTnROdEI3XzNzeXM2U3lzdGVtRTE4aW5zZXJ0X2xhcmdlX2NodW5rQ3M3WFdZVXhBdXVWb18zc3RkLTpfUk52TnROdENzN1hXWVV4QXV1Vm9fM3N0ZDlwYW5pY2tpbmcxMXBhbmljX2NvdW50OGluY3JlYXNlLmdfUk52WE50Q3NhTGxBeEdBcHh4VF80Y29yZTNhbnlOdE50Q3M2NTdWWlEzMmducF81YWxsb2M2c3RyaW5nNlN0cmluZ050QjJfM0FueTd0eXBlX2lkQ3M3WFdZVXhBdXVWb18zc3RkL0NfUk52WE50Q3NhTGxBeEdBcHh4VF80Y29yZTNhbnlSZU50QjJfM0FueTd0eXBlX2lkQ3M3WFdZVXhBdXVWb18zc3RkMHhfUk52WHMwX052TnRDczdYV1lVeEF1dVZvXzNzdGQ5cGFuaWNraW5nMTNwYW5pY19oYW5kbGVyTnRCNV8xOUZvcm1hdFN0cmluZ1BheWxvYWROdE50Q3NhTGxBeEdBcHh4VF80Y29yZTNmbXQ3RGlzcGxheTNmbXQxfV9STnZYczFfTnZOdENzN1hXWVV4QXV1Vm9fM3N0ZDlwYW5pY2tpbmcxM3BhbmljX2hhbmRsZXJOdEI1XzE2U3RhdGljU3RyUGF5bG9hZE50TnRDc2FMbEF4R0FweHhUXzRjb3JlNXBhbmljMTJQYW5pY1BheWxvYWQzZ2V0MoABX1JOdlhzMV9Odk50Q3M3WFdZVXhBdXVWb18zc3RkOXBhbmlja2luZzEzcGFuaWNfaGFuZGxlck50QjVfMTZTdGF0aWNTdHJQYXlsb2FkTnROdENzYUxsQXhHQXB4eFRfNGNvcmU1cGFuaWMxMlBhbmljUGF5bG9hZDZhc19zdHIzggFfUk52WHMxX052TnRDczdYV1lVeEF1dVZvXzNzdGQ5cGFuaWNraW5nMTNwYW5pY19oYW5kbGVyTnRCNV8xNlN0YXRpY1N0clBheWxvYWROdE50Q3NhTGxBeEdBcHh4VF80Y29yZTVwYW5pYzEyUGFuaWNQYXlsb2FkOHRha2VfYm94NEVfUk52WHMxZ19OdENzYUxsQXhHQXB4eFRfNGNvcmUzZm10UmJOdEI2XzVEZWJ1ZzNmbXRDczdYV1lVeEF1dVZvXzNzdGQ1dV9STnZYczJfTnZOdENzN1hXWVV4QXV1Vm9fM3N0ZDlwYW5pY2tpbmcxM3BhbmljX2hhbmRsZXJOdEI1XzE2U3RhdGljU3RyUGF5bG9hZE50TnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdDdEaXNwbGF5M2ZtdDZeX1JOdlhzWl9OdENzNjU3VlpRMzJnbnBfNWFsbG9jNnN0cmluZ050QjVfNlN0cmluZ050TnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdDVXcml0ZTEwd3JpdGVfY2hhcjdcX1JOdlhzWl9OdENzNjU3VlpRMzJnbnBfNWFsbG9jNnN0cmluZ050QjVfNlN0cmluZ050TnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdDVXcml0ZTl3cml0ZV9zdHI4f19STnZYc19Odk50Q3M3WFdZVXhBdXVWb18zc3RkOXBhbmlja2luZzEzcGFuaWNfaGFuZGxlck50QjRfMTlGb3JtYXRTdHJpbmdQYXlsb2FkTnROdENzYUxsQXhHQXB4eFRfNGNvcmU1cGFuaWMxMlBhbmljUGF5bG9hZDNnZXQ5hAFfUk52WHNfTnZOdENzN1hXWVV4QXV1Vm9fM3N0ZDlwYW5pY2tpbmcxM3BhbmljX2hhbmRsZXJOdEI0XzE5Rm9ybWF0U3RyaW5nUGF5bG9hZE50TnRDc2FMbEF4R0FweHhUXzRjb3JlNXBhbmljMTJQYW5pY1BheWxvYWQ4dGFrZV9ib3g6dV9STnZZSU50TnZOdENzN1hXWVV4QXV1Vm9fM3N0ZDlwYW5pY2tpbmcxMWJlZ2luX3BhbmljN1BheWxvYWRSZUVOdE50Q3NhTGxBeEdBcHh4VF80Y29yZTVwYW5pYzEyUGFuaWNQYXlsb2FkNmFzX3N0ckI5XztoX1JOdllOdE50Q3M2NTdWWlEzMmducF81YWxsb2M2c3RyaW5nNlN0cmluZ050TnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdDVXcml0ZTl3cml0ZV9mbXRDczdYV1lVeEF1dVZvXzNzdGQ8RV9STnZYc19OdENzNHhrOVBiMm1acnJfOGRsbWFsbG9jM3N5c050QjRfNlN5c3RlbU50QjZfOUFsbG9jYXRvcjVhbGxvYz0wX1JOdk50Q3M2NTdWWlEzMmducF81YWxsb2M3cmF3X3ZlYzEyaGFuZGxlX2Vycm9yPjRfUk52TnRDczY1N1ZaUTMyZ25wXzVhbGxvYzVhbGxvYzE4aGFuZGxlX2FsbG9jX2Vycm9yPzVfUk52TnRDczY1N1ZaUTMyZ25wXzVhbGxvYzdyYXdfdmVjMTdjYXBhY2l0eV9vdmVyZmxvd0A4X1JOdk50Q3NhTGxBeEdBcHh4VF80Y29yZTlwYW5pY2tpbmcxOWFzc2VydF9mYWlsZWRfaW5uZXJBKV9STnZOdENzYUxsQXhHQXB4eFRfNGNvcmU5cGFuaWNraW5nNXBhbmljQi1fUk52TnRDc2FMbEF4R0FweHhUXzRjb3JlOXBhbmlja2luZzlwYW5pY19mbXRDOF9STnZYczFpX050Q3NhTGxBeEdBcHh4VF80Y29yZTNmbXRSZU50QjZfN0Rpc3BsYXkzZm10QjhfRCNfUk52TnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdDV3cml0ZUU5X1JOdk50TnRDc2FMbEF4R0FweHhUXzRjb3JlNXNsaWNlNWluZGV4MTZzbGljZV9pbmRleF9mYWlsRjdfUk52TnRDc2FMbEF4R0FweHhUXzRjb3JlOXBhbmlja2luZzE4cGFuaWNfYm91bmRzX2NoZWNrRz5fUk52TXNhX050Q3NhTGxBeEdBcHh4VF80Y29yZTNmbXROdEI1XzlGb3JtYXR0ZXIxMnBhZF9pbnRlZ3JhbEg1X1JOdk50TnRDc2FMbEF4R0FweHhUXzRjb3JlM3N0cjVjb3VudDE0ZG9fY291bnRfY2hhcnNJTl9STnZOdk1zYV9OdENzYUxsQXhHQXB4eFRfNGNvcmUzZm10TnRCN185Rm9ybWF0dGVyMTJwYWRfaW50ZWdyYWwxMndyaXRlX3ByZWZpeEo0X1JOdk1zYV9OdENzYUxsQXhHQXB4eFRfNGNvcmUzZm10TnRCNV85Rm9ybWF0dGVyM3BhZEs6X1JOdk1zYV9OdENzYUxsQXhHQXB4eFRfNGNvcmUzZm10TnRCNV85Rm9ybWF0dGVyOXdyaXRlX3N0ckw/X1JOdlhzOF9OdE50TnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdDNudW0zaW1wbU50QjlfN0Rpc3BsYXkzZm10TS9fUk52TnRDc2FMbEF4R0FweHhUXzRjb3JlNm9wdGlvbjEzZXhwZWN0X2ZhaWxlZE48X1JOdlhzMWdfTnRDc2FMbEF4R0FweHhUXzRjb3JlM2ZtdFJETnRCNl81RGVidWdFTF9CeF8zZm10QjhfT0FfUk52WHM4X050Q3NhTGxBeEdBcHh4VF80Y29yZTNmbXROdEI1XzlBcmd1bWVudHNOdEI1XzdEaXNwbGF5M2ZtdFAzX1JOdlhzZ19OdENzYUxsQXhHQXB4eFRfNGNvcmUzZm10Yk50QjVfN0Rpc3BsYXkzZm10BxIBAA9fX3N0YWNrX3BvaW50ZXIJEQIABy5yb2RhdGEBBS5kYXRhAE0JcHJvZHVjZXJzAghsYW5ndWFnZQEEUnVzdAAMcHJvY2Vzc2VkLWJ5AQVydXN0Yx0xLjk3LjAgKDJkODE0NGI3OCAyMDI2LTA3LTA3KQCUAQ90YXJnZXRfZmVhdHVyZXMIKwtidWxrLW1lbW9yeSsPYnVsay1tZW1vcnktb3B0KxZjYWxsLWluZGlyZWN0LW92ZXJsb25nKwptdWx0aXZhbHVlKw9tdXRhYmxlLWdsb2JhbHMrE25vbnRyYXBwaW5nLWZwdG9pbnQrD3JlZmVyZW5jZS10eXBlcysIc2lnbi1leHQ=";
+let dll = null, base = 0;
+const P = {}; // byte offsets of the buffers in wasm memory
+async function loadDll() {
+  const bytes = Uint8Array.from(atob(WASM_BASE64), c => c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  dll = instance.exports;
+  base = dll.memory.grow(2) * 65536; // own pages; the Rust allocator never hands these out
+  let at = base;
+  const take = bytes => { const p = at; at += Math.ceil(bytes / 8) * 8; return p; };
+  P.config = take(CONFIG_DBL * 8);
+  for (const name of ["speed", "mtq", "rtq", "sgb", "shTq", "shN", "shP"]) P[name] = take(64);
+  P.src = take(8); P.sgbUsed = take(8); P.result = take(RESULT_DBL * 8); P.ver = take(12);
+  dll.LRC_Init(1);
+  dll.LRC_GetVersion(P.ver, P.ver + 4, P.ver + 8);
+  const v = new Uint32Array(dll.memory.buffer, P.ver, 3);
+  document.getElementById("version").textContent = `DLL v${v[0]}.${v[1]}.${v[2]} · WebAssembly`;
+}
+const f64 = (ptr, n) => new Float64Array(dll.memory.buffer, ptr, n);
+const u8 = (ptr, n) => new Uint8Array(dll.memory.buffer, ptr, n);
+
+function writeConfig(st) {
+  const c = f64(P.config, CONFIG_DBL); c.fill(0);
+  const head = [st.rig, st.pto && ptoAllowed(st.rig) ? 1 : 0, st.gears.length];
+  c.set(head, 0); c.set(st.gears.slice(0, 12), 3);
+  c.set([st.ds, st.expF, st.expR, st.expP, st.tol, st.minN, st.minP, st.avg, st.midMeas ? 1 : 0,
+         st.b2b1, st.agbRear, st.splitTol], 15);
+  st.shafts.forEach((s, i) => {
+    const o = 27 + i * 29;
+    c.set([s.src, s.tsign, s.ssign, s.sgb.length], o);
+    s.sgb.forEach((r, g) => { c[o + 4 + g] = r; c[o + 12 + g] = s.effM; c[o + 20 + g] = s.effU; });
+    for (let g = s.sgb.length; g < 8; g++) { c[o + 12 + g] = 1; c[o + 20 + g] = 1; }
+    c[o + 28] = s.fric;
+  });
+}
+
+/** Configures (when needed) and executes one cycle. Returns the DLL outputs. */
+function calculate(st, configure = true, inputs = null) {
+  if (configure) {
+    writeConfig(st);
+    const code = dll.LRC_Configure(0, P.config);
+    if (code !== 0) return { code, where: "LRC_Configure" };
+    dll.LRC_SetDiffLock(0, st.diffLock ? 1 : 0);
+  }
+  const values = inputs || st.shafts;
+  f64(P.speed, 8).set(values.map(s => s.speed));
+  f64(P.mtq, 8).set(values.map(s => s.torque));
+  f64(P.rtq, 8).set(values.map(s => s.torque));
+  f64(P.sgb, 8).set(st.shafts.map(s => s.sgbGear));
+  const code = dll.LRC_Execute(1, P.speed, P.mtq, P.rtq, P.sgb, P.shTq, P.shN, P.shP, P.src, P.sgbUsed, P.result);
+  if (code !== 0) return { code, where: "LRC_Execute" };
+  const r = {}, raw = f64(P.result, RESULT_DBL);
+  RESULT_FIELDS.forEach((name, i) => { r[name] = raw[i]; });
+  return { code: 0, r, tq: [...f64(P.shTq, 8)], n: [...f64(P.shN, 8)], p: [...f64(P.shP, 8)],
+           src: [...u8(P.src, 8)], sgbUsed: [...u8(P.sgbUsed, 8)] };
+}
+
+// ---------------------------------------------------------------- state
+function defaultShaft() {
+  return { speed: 0, torque: 0, src: 1, tsign: 1, ssign: 1, fric: 0, sgb: [], effM: 0.97, effU: 0.96, sgbGear: 0 };
+}
+function defaultState(rig) {
+  const axle = [3, 4, 5, 6, 7, 8, 9, 10].includes(rig), agb = rig >= 11;
+  return {
+    rig, pto: false, diffLock: false, gears: [12, 8, 4, 2.8, 1.5, 1, -10],
+    ds: axle ? 4 : agb ? (rig <= 12 ? 2 : 8) : 1, expF: 0, expR: 0, expP: 0, tol: 2, minN: 50,
+    minP: 0.5, avg: 1, midMeas: false, b2b1: 2, agbRear: 70, splitTol: 5,
+    shafts: SHAFTS.map(defaultShaft),
+  };
+}
+function defaultCondition(rig) {
+  return { mode: "drive", gear: 3, nIn: 2000, tIn: 300, eff: 95, front: rig === 12 || rig === 15 ? 30 : 40,
+           left: 50, ptoShare: 10, fault: "none" };
+}
+let state = defaultState(1), cond = defaultCondition(1);
+
+// ---------------------------------------------------------------- condition generator
+/** Ratio IP -> output at the UUT for the condition (gear x downstream, or axle only). */
+function outputRatio(st, c) {
+  const L = layout(st.rig);
+  if (!L.trans) return st.ds || 1;
+  const gear = st.gears[c.gear - 1] ?? 1;
+  return gear * (st.ds || 1);
+}
+/** Measured (raw) speed and torque that make the shaft show `nUut` rpm and `power` kW at the UUT. */
+function invertShaft(s, index, nUut, power) {
+  const isgb = s.sgb.length ? (s.sgbGear > 0 ? s.sgb[s.sgbGear - 1] : s.sgb[s.sgb.length - 1]) : 1;
+  const raw = nUut * isgb * s.ssign;
+  const nRaw = raw / isgb;
+  const tUut = nRaw === 0 ? 0 : power / (nRaw * K);
+  let tsg = tUut;
+  if (s.src === 2 && s.sgb.length) {
+    let into = tUut * raw >= 0;
+    if (index !== IP) into = !into;
+    tsg = into ? tUut / (isgb * s.effU) : tUut * s.effM / isgb;
+  }
+  let torque = s.tsign * tsg;
+  if (s.src === 2) torque += s.fric * (raw < 0 ? -1 : 1);
+  s.speed = raw; s.torque = torque;
+}
+function generate(st, c) {
+  const L = layout(st.rig), eta = Math.max(c.eff, 0.1) / 100;
+  st.shafts.forEach(s => { s.speed = 0; s.torque = 0; });
+  const dir = c.mode === "coast" ? -1 : 1, torqueIn = c.mode === "idle" ? 0 : c.tIn;
+  const pIn = dir * torqueIn * c.nIn * K;
+  const pOut = c.mode === "coast" ? pIn / eta : pIn * eta;
+  const ratio = outputRatio(st, c), nOut = c.nIn / ratio;
+  invertShaft(st.shafts[IP], IP, c.nIn, pIn);
+  const pto = st.pto && ptoAllowed(st.rig);
+  const pPto = pto ? pOut * c.ptoShare / 100 : 0, rest = pOut - pPto;
+  if (pto) invertShaft(st.shafts[PTO], PTO, c.nIn / (st.expP || 2), pPto);
+  const side = (list, power) => {
+    if (list.length === 1) invertShaft(st.shafts[list[0]], list[0], nOut, power);
+    else { invertShaft(st.shafts[list[0]], list[0], nOut, power * c.left / 100);
+           invertShaft(st.shafts[list[1]], list[1], nOut, power * (100 - c.left) / 100); }
+  };
+  if (L.front.length && L.rear.length) { side(L.front, rest * c.front / 100); side(L.rear, rest * (100 - c.front) / 100); }
+  else if (L.front.length) side(L.front, rest);
+  else if (L.rear.length) side(L.rear, rest);
+  else invertShaft(st.shafts[OP], OP, nOut, rest);
+  if (L.b2b) {
+    const r1 = st.b2b1 || 2, root = Math.sqrt(eta);
+    invertShaft(st.shafts[MID], MID, c.nIn / r1, c.mode === "coast" ? pIn / root : pIn * root);
+  }
+  const [shaft, what] = c.fault.split(":");
+  if (shaft && what) st.shafts[SHAFTS.indexOf(shaft)][what] = NaN;
+}
+
+// ---------------------------------------------------------------- formatting
+const isNum = v => typeof v === "number" && Number.isFinite(v);
+function fmt(v, digits = 2) {
+  if (!isNum(v)) return "NaN";
+  return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const FLOW = ["Idle", "Drive", "Coast"];
+
+// ---------------------------------------------------------------- setup panels
+function renderRigSelect() {
+  document.getElementById("rig").innerHTML = Object.entries(RIGS)
+    .map(([v, name]) => `<option value="${v}">${v} · ${esc(name)}</option>`).join("");
+}
+function field(label, key, value, attrs = "", cls = "") {
+  return `<label class="f ${cls}">${label}<input id="${key}" data-k="${key}" type="number" step="any" value="${value}" ${attrs}></label>`;
+}
+function renderRigFields() {
+  const st = state, L = layout(st.rig);
+  const html = [
+    `<label class="f wide">Gear table (transmission ratios, reverse negative)<input id="gears" class="num" data-k="gears" value="${st.gears.join(", ")}"></label>`,
+    field("Downstream ratio (axle × AGB)", "ds", st.ds),
+    field("Ratio tolerance, %", "tol", st.tol),
+    field("Expected front ratio", "expF", st.expF),
+    field("Expected rear ratio", "expR", st.expR),
+    field("Expected PTO ratio", "expP", st.expP, ptoAllowed(st.rig) ? "" : "disabled"),
+    field("Minimum speed, rpm", "minN", st.minN),
+    field("Minimum power, kW", "minP", st.minP),
+    field("Averaging samples (1–100)", "avg", st.avg, 'min="1" max="100" step="1"'),
+    `<label class="chk"><input type="checkbox" data-k="pto" id="pto" ${st.pto ? "checked" : ""} ${ptoAllowed(st.rig) ? "" : "disabled"}> PTO present (rigs 8–10)</label>`,
+  ];
+  if (L.b2b) html.push(
+    `<label class="chk"><input type="checkbox" data-k="midMeas" id="midMeas" ${st.midMeas ? "checked" : ""}> MID speed measured</label>`,
+    field("Ratio of transmission 1", "b2b1", st.b2b1));
+  if (L.agbSplit) html.push(
+    `<label class="chk"><input type="checkbox" data-k="diffLock" id="diffLock" ${st.diffLock ? "checked" : ""}> Diff lock on (50 / 50)</label>`,
+    field("Rear share, diff lock off, %", "agbRear", st.agbRear),
+    field("Split tolerance, % points", "splitTol", st.splitTol));
+  document.getElementById("rigFields").innerHTML = html.join("");
+}
+function renderCondition() {
+  const st = state, c = cond, L = layout(st.rig);
+  document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.mode === c.mode));
+  const gearOptions = st.gears.map((g, i) => `<option value="${i + 1}" ${c.gear === i + 1 ? "selected" : ""}>${i + 1} · ${g}</option>`).join("");
+  const faults = ['<option value="none">None</option>'].concat(usedShafts(st).flatMap(i => [
+    `<option value="${SHAFTS[i]}:speed">${SHAFTS[i]} speed sensor NaN</option>`,
+    `<option value="${SHAFTS[i]}:torque">${SHAFTS[i]} torque sensor NaN</option>`]));
+  const html = [];
+  if (L.trans) html.push(`<label class="f">Gear<select id="c_gear" data-c="gear">${gearOptions}</select></label>`);
+  html.push(field("Input speed, rpm", "c_nIn", c.nIn, 'data-c="nIn"').replace('data-k="c_nIn"', ""),
+            field("Input torque, Nm", "c_tIn", c.tIn, 'data-c="tIn"').replace('data-k="c_tIn"', ""),
+            field("UUT efficiency, %", "c_eff", c.eff, 'data-c="eff"').replace('data-k="c_eff"', ""));
+  if (L.front.length && L.rear.length)
+    html.push(field("Front power share, %", "c_front", c.front, 'data-c="front"').replace('data-k="c_front"', ""));
+  if (L.front.length === 2 || L.rear.length === 2)
+    html.push(field("Left torque share, %", "c_left", c.left, 'data-c="left"').replace('data-k="c_left"', ""));
+  if (st.pto && ptoAllowed(st.rig))
+    html.push(field("PTO share of output, %", "c_pto", c.ptoShare, 'data-c="ptoShare"').replace('data-k="c_pto"', ""));
+  html.push(`<label class="f wide">Sensor fault<select id="c_fault" data-c="fault">${faults.join("").replace(`value="${c.fault}"`, `value="${c.fault}" selected`)}</select></label>`);
+  document.getElementById("condFields").innerHTML = html.join("");
+  const ratio = outputRatio(st, c);
+  document.getElementById("condHint").textContent = L.trans
+    ? `Output speed = input speed ÷ (gear ${st.gears[c.gear - 1] ?? "?"} × downstream ${st.ds || 1}) = ${fmt(c.nIn / ratio, 1)} rpm. Power at the outputs = input power × efficiency (drive) or ÷ efficiency (coast).`
+    : `Axle rig: output speed = input speed ÷ axle ratio (downstream ${st.ds || 1}) = ${fmt(c.nIn / ratio, 1)} rpm.`;
+}
+function renderShafts() {
+  const st = state, used = usedShafts(st);
+  document.getElementById("motorCount").textContent = `${used.filter(i => i !== MID).length} motors`;
+  const head = `<thead><tr><th>Shaft</th><th class="n">Speed rpm</th><th class="n">Torque Nm</th><th>Source</th>
+    <th>Signs T / n</th><th class="n">Friction</th><th>SGB ratios</th><th>SGB gear</th><th class="n">η→motor</th><th class="n">η→UUT</th></tr></thead>`;
+  const rows = used.map(i => {
+    const s = st.shafts[i], d = `data-s="${i}"`;
+    const gearOpts = ['<option value="0">Auto</option>'].concat(s.sgb.map((r, g) =>
+      `<option value="${g + 1}" ${s.sgbGear === g + 1 ? "selected" : ""}>${g + 1} · ${r}</option>`)).join("");
+    const sign = f => `<select ${d} data-f="${f}" id="s${i}_${f}" aria-label="${SHAFTS[i]} ${f}">
+      <option value="1" ${s[f] === 1 ? "selected" : ""}>+</option><option value="-1" ${s[f] === -1 ? "selected" : ""}>−</option></select>`;
+    return `<tr><td class="shaft">${SHAFTS[i]}</td>
+      <td><input class="num" ${d} data-f="speed" id="s${i}_speed" value="${isNum(s.speed) ? +s.speed.toFixed(3) : "NaN"}" aria-label="${SHAFTS[i]} speed"></td>
+      <td><input class="num" ${d} data-f="torque" id="s${i}_torque" value="${isNum(s.torque) ? +s.torque.toFixed(3) : "NaN"}" aria-label="${SHAFTS[i]} torque"></td>
+      <td><select ${d} data-f="src" id="s${i}_src" aria-label="${SHAFTS[i]} torque source">
+        ${["None", "RTS", "Motor"].map((n, v) => `<option value="${v}" ${s.src === v ? "selected" : ""}>${n}</option>`).join("")}</select></td>
+      <td><span class="row" style="flex-wrap:nowrap;gap:4px">${sign("tsign")}${sign("ssign")}</span></td>
+      <td><input class="num eff" ${d} data-f="fric" id="s${i}_fric" value="${s.fric}" ${s.src === 2 ? "" : "disabled"} aria-label="${SHAFTS[i]} friction"></td>
+      <td><input class="sgb num" ${d} data-f="sgb" id="s${i}_sgb" value="${s.sgb.join(", ")}" placeholder="none" aria-label="${SHAFTS[i]} SGB ratios"></td>
+      <td><select ${d} data-f="sgbGear" id="s${i}_sgbGear" ${s.sgb.length ? "" : "disabled"} aria-label="${SHAFTS[i]} SGB gear">${gearOpts}</select></td>
+      <td><input class="num eff" ${d} data-f="effM" id="s${i}_effM" value="${s.effM}" ${s.sgb.length ? "" : "disabled"} aria-label="${SHAFTS[i]} SGB efficiency to motor"></td>
+      <td><input class="num eff" ${d} data-f="effU" id="s${i}_effU" value="${s.effU}" ${s.sgb.length ? "" : "disabled"} aria-label="${SHAFTS[i]} SGB efficiency to UUT"></td></tr>`;
+  });
+  document.getElementById("shaftTable").innerHTML = head + `<tbody>${rows.join("")}</tbody>`;
+}
+function renderSetup() {
+  document.getElementById("rig").value = String(state.rig);
+  renderRigFields(); renderCondition(); renderShafts();
+}
+
+// ---------------------------------------------------------------- results
+const PARAMS = {
+  gear: [["ratio_overall", "Overall ratio", 3], ["detected_gear", "Detected gear"], ["gear_ratio_error", "Gear ratio error, %", 2], ["torque_ratio", "Torque ratio", 3]],
+  b2b: [["efficiency_1", "Efficiency transmission 1, %"], ["efficiency_2", "Efficiency transmission 2, %"], ["efficiency_estimated", "Estimated (√η total)"]],
+  front: [["ratio_front", "Front ratio", 3], ["ratio_front_error", "Front ratio error, %"], ["diff_speed_front", "Front diff. speed LH−RH, rpm"], ["split_left_front", "Front left torque share, %"]],
+  rear: [["ratio_rear", "Rear ratio", 3], ["ratio_rear_error", "Rear ratio error, %"], ["diff_speed_rear", "Rear diff. speed LH−RH, rpm"], ["split_left_rear", "Rear left torque share, %"]],
+  split: [["split_front", "Front power share, %"]],
+  agb: [["expected_split_front", "Expected front share, %"], ["split_error", "Split error, % points"], ["split_check", "Split check"]],
+  pto: [["pto_power", "PTO power, kW"], ["pto_share", "PTO share of input, %"], ["ratio_pto", "PTO ratio", 3], ["ratio_pto_error", "PTO ratio error, %"]],
+};
+function paramGroups(st) {
+  const L = layout(st.rig), groups = [];
+  groups.push(["Ratios", L.trans ? PARAMS.gear : PARAMS.gear.filter(p => p[0] === "torque_ratio")]);
+  if (L.b2b) groups.push(["Back-to-back", PARAMS.b2b]);
+  if (L.front.length) groups.push(["Front", L.front.length === 2 ? PARAMS.front : PARAMS.front.slice(0, 2)]);
+  if (L.rear.length) groups.push(["Rear", L.rear.length === 2 ? PARAMS.rear : PARAMS.rear.slice(0, 2)]);
+  if (L.front.length && L.rear.length) groups.push(["Front / rear split", L.agbSplit ? PARAMS.split.concat(PARAMS.agb) : PARAMS.split]);
+  if (st.pto && ptoAllowed(st.rig)) groups.push(["PTO", PARAMS.pto]);
+  return groups;
+}
+function paramValue(key, v, digits = 2) {
+  if (key === "detected_gear") return v ? `${v} (${state.gears[v - 1] ?? "?"})` : "none";
+  if (key === "efficiency_estimated") return v ? "yes" : "no";
+  if (key === "split_check") return ['<span class="pill idle">not checked</span>', '<span class="pill good">OK</span>', '<span class="pill bad">outside</span>'][v] ?? v;
+  return fmt(v, digits);
+}
+function renderResults(out, cycle) {
+  document.getElementById("cycle").textContent = `cycle ${cycle}`;
+  const err = document.getElementById("error");
+  if (out.code !== 0) {
+    err.innerHTML = `<p class="msg bad">${out.where} returned ${out.code} (${ERRORS[out.code] ?? "error"}). Check the rig settings: tolerance must be above 0, SGB ratios above 0, PTO only on rigs 8–10.</p>`;
+    return;
+  }
+  err.innerHTML = "";
+  const r = out.r;
+  const effPill = !r.efficiency_valid ? '<span class="pill idle">not valid</span>'
+    : r.efficiency_plausible ? '<span class="pill good">valid</span>' : '<span class="pill warn">outside 0–100 %</span>';
+  const flowPill = `<span class="pill ${r.flow_mode ? "good" : "idle"}">${FLOW[r.flow_mode] ?? "?"}</span>`;
+  const L = layout(state.rig);
+  const gearKpi = L.trans
+    ? `<div class="kpi"><span class="k">Detected gear</span><span class="v">${r.detected_gear || "–"}</span>
+       ${r.ratio_valid ? `<span class="pill ${r.detected_gear ? "good" : "warn"}">ratio ${fmt(r.ratio_overall, 3)}</span>` : '<span class="pill idle">ratio not valid</span>'}</div>`
+    : `<div class="kpi"><span class="k">Axle ratio</span><span class="v">${r.ratio_valid ? fmt(L.front.length ? r.ratio_front : r.ratio_rear, 3) : "–"}</span>
+       <span class="pill ${r.ratio_valid ? "good" : "idle"}">${r.ratio_valid ? "valid" : "not valid"}</span></div>`;
+  document.getElementById("kpis").innerHTML = `
+    <div class="kpi"><span class="k">Input power</span><span class="v">${fmt(r.power_in)} <small>kW</small></span>${flowPill}</div>
+    <div class="kpi"><span class="k">Output power</span><span class="v">${fmt(r.power_out)} <small>kW</small></span></div>
+    <div class="kpi"><span class="k">Losses</span><span class="v">${fmt(r.power_loss)} <small>kW</small></span></div>
+    <div class="kpi"><span class="k">Efficiency</span><span class="v">${r.efficiency_valid ? fmt(r.efficiency) : "–"} <small>%</small></span>${effPill}</div>
+    ${gearKpi}`;
+
+  // Power distribution: where the larger side's power goes (outputs + losses).
+  const outs = usedShafts(state).filter(i => i !== IP && i !== MID);
+  const colors = ["--seg1", "--seg2", "--seg3", "--seg4", "--seg1"];
+  const parts = outs.map((i, k) => [SHAFTS[i], Math.abs(out.p[i]), colors[k % colors.length]]);
+  const loss = Math.abs(Math.abs(r.power_in) - parts.reduce((a, p) => a + p[1], 0));
+  if (r.flow_mode) parts.push(["Losses", loss, "--seg5"]);
+  const total = parts.reduce((a, p) => a + p[1], 0) || 1;
+  document.getElementById("flow").innerHTML = r.flow_mode ? `
+    <div class="bar" role="img" aria-label="Power distribution">${parts.map(p => `<span style="width:${p[1] / total * 100}%;background:var(${p[2]})" title="${p[0]} ${fmt(p[1])} kW"></span>`).join("")}</div>
+    <div class="legend">${parts.map(p => `<span><i style="background:var(${p[2]})"></i>${p[0]} ${fmt(p[1])} kW · ${fmt(p[1] / total * 100, 1)} %</span>`).join("")}</div>`
+    : `<p class="hint">Idle: input power below the minimum power, no power distribution.</p>`;
+
+  document.getElementById("params").innerHTML = paramGroups(state).map(([name, list]) =>
+    `<div class="group">${name}</div>` + list.map(([key, label, d]) =>
+      `<div class="kv"><span title="${key}">${label}</span><b>${paramValue(key, r[key], d)}</b></div>`).join("")).join("");
+
+  const rows = usedShafts(state).map(i => `<tr><td class="shaft">${SHAFTS[i]}</td>
+    <td class="n">${fmt(out.n[i], 1)}</td><td class="n">${fmt(out.tq[i], 1)}</td><td class="n">${fmt(out.p[i])}</td>
+    <td>${["—", "RTS", "Motor"][out.src[i]]}</td><td>${out.sgbUsed[i] ? `gear ${out.sgbUsed[i]} (${state.shafts[i].sgb[out.sgbUsed[i] - 1]})` : "—"}</td></tr>`);
+  document.getElementById("shaftOut").innerHTML = `<thead><tr><th>Shaft</th><th class="n">rpm</th><th class="n">Nm</th><th class="n">kW</th><th>Source</th><th>SGB used</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+}
+
+let cycle = 0;
+function recalc() { cycle = 1; renderResults(calculate(state, true), cycle); }
+
+// ---------------------------------------------------------------- input handling
+const num = v => (String(v).trim().toLowerCase() === "nan" ? NaN : parseFloat(v));
+const list = v => String(v).split(/[,;\s]+/).filter(Boolean).map(Number).filter(x => Number.isFinite(x) && x !== 0);
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "rig") {
+    state = defaultState(+t.value); cond = defaultCondition(state.rig);
+    generate(state, cond); renderSetup(); recalc(); return;
+  }
+  if (t.dataset.k) {
+    const k = t.dataset.k;
+    if (t.type === "checkbox") state[k] = t.checked;
+    else if (k === "gears") { state.gears = list(t.value).slice(0, 12); cond.gear = Math.min(cond.gear, state.gears.length || 1); }
+    else state[k] = num(t.value) || 0;
+    renderRigFields(); renderCondition(); renderShafts(); recalc(); return;
+  }
+  if (t.dataset.c) {
+    const k = t.dataset.c;
+    cond[k] = k === "fault" ? t.value : num(t.value) || 0;
+    generate(state, cond); renderCondition(); renderShafts(); recalc(); return;
+  }
+  if (t.dataset.s) {
+    const s = state.shafts[+t.dataset.s], f = t.dataset.f;
+    if (f === "sgb") { s.sgb = list(t.value).filter(x => x > 0).slice(0, 8); s.sgbGear = Math.min(s.sgbGear, s.sgb.length); }
+    else if (["src", "tsign", "ssign", "sgbGear"].includes(f)) s[f] = +t.value;
+    else s[f] = num(t.value);
+    renderShafts(); recalc();
+  }
+});
+document.getElementById("mode").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  cond.mode = b.dataset.mode; generate(state, cond); renderCondition(); renderShafts(); recalc();
+});
+document.getElementById("generate").addEventListener("click", () => { generate(state, cond); renderShafts(); recalc(); });
+
+// Live run: noisy inputs every cycle, no reconfigure (averaging keeps its history).
+let timer = null;
+document.getElementById("live").addEventListener("click", e => {
+  const b = e.currentTarget;
+  if (timer) { clearInterval(timer); timer = null; b.textContent = "Run live"; b.classList.remove("on"); return; }
+  const first = calculate(state, true); cycle = 1; renderResults(first, cycle);
+  if (first.code !== 0) return;
+  b.textContent = "Stop"; b.classList.add("on");
+  const noise = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2 * (num(document.getElementById("noise").value) || 0) / 100;
+  timer = setInterval(() => {
+    const inputs = state.shafts.map(s => ({ speed: s.speed * (1 + noise()), torque: s.torque * (1 + noise()) }));
+    cycle += 1; renderResults(calculate(state, false, inputs), cycle);
+  }, Math.max(20, num(document.getElementById("period").value) || 100));
+});
+
+// ---------------------------------------------------------------- test suite
+const near = (a, b, tol = 0.01) => isNum(a) && Math.abs(a - b) <= tol;
+const allFinite = o => o.code === 0 && RESULT_FIELDS.every(k => isNum(o.r[k])) && [...o.tq, ...o.n, ...o.p].every(isNum);
+const SUITE = [
+  { name: "Transmission, drive, gear 3, η 95 %", rig: 1, c: { gear: 3 },
+    checks: [["flow = drive", o => o.r.flow_mode === 1], ["efficiency 95 %", o => near(o.r.efficiency, 95)], ["gear 3 detected", o => o.r.detected_gear === 3], ["torque ratio 3.8", o => near(o.r.torque_ratio, 4 * 0.95, 0.001)]] },
+  { name: "Transmission, coast, gear 3, η 95 %", rig: 1, c: { gear: 3, mode: "coast" },
+    checks: [["flow = coast", o => o.r.flow_mode === 2], ["efficiency 95 %", o => near(o.r.efficiency, 95)], ["input power negative", o => o.r.power_in < 0]] },
+  { name: "Transmission, idle (no torque)", rig: 1, c: { mode: "idle" },
+    checks: [["flow = idle", o => o.r.flow_mode === 0], ["efficiency not valid", o => o.r.efficiency_valid === 0], ["gear still detected", o => o.r.detected_gear === 3]] },
+  { name: "Transmission, reverse gear (−10)", rig: 1, c: { gear: 7 },
+    checks: [["gear 7 detected", o => o.r.detected_gear === 7], ["overall ratio −10", o => near(o.r.ratio_overall, -10)]] },
+  { name: "Transmission, IP speed sensor fault", rig: 1, c: { fault: "IP:speed" },
+    checks: [["efficiency not valid", o => o.r.efficiency_valid === 0], ["ratio not valid", o => o.r.ratio_valid === 0], ["no NaN in outputs", allFinite]] },
+  { name: "Transmission, ratio 5 % off the gear table", rig: 1, c: { gear: 3 },
+    after: st => { st.shafts[OP].speed /= 1.05; },
+    checks: [["no gear detected (tolerance 2 %)", o => o.r.detected_gear === 0], ["ratio valid", o => o.r.ratio_valid === 1]] },
+  { name: "Transmission, input below minimum speed", rig: 1, c: { nIn: 30 },
+    checks: [["ratio not valid", o => o.r.ratio_valid === 0], ["no gear", o => o.r.detected_gear === 0]] },
+  { name: "Transmission, efficiency above 100 % (sensor error)", rig: 1, c: { eff: 104 },
+    checks: [["efficiency 104 %", o => near(o.r.efficiency, 104)], ["flagged not plausible", o => o.r.efficiency_plausible === 0]] },
+  { name: "Transmission, motor torque with friction and torque sign −", rig: 1, c: {},
+    set: st => { Object.assign(st.shafts[IP], { src: 2, fric: 4, tsign: -1 }); st.shafts[OP].src = 2; },
+    checks: [["efficiency 95 %", o => near(o.r.efficiency, 95)], ["IP source = motor", o => o.src[IP] === 2]] },
+  { name: "Back-to-back, MID from ratio of transmission 1", rig: 2, c: { eff: 90.25 },
+    checks: [["total efficiency 90.25 %", o => near(o.r.efficiency, 90.25)], ["transmission 1 = 95 %", o => near(o.r.efficiency_1, 95)], ["transmission 2 = 95 %", o => near(o.r.efficiency_2, 95)], ["not estimated", o => o.r.efficiency_estimated === 0]] },
+  { name: "Back-to-back, no MID torque → estimated", rig: 2, c: { eff: 81 },
+    set: st => { st.shafts[MID].src = 0; },
+    checks: [["estimated √η = 90 %", o => near(o.r.efficiency_1, 90) && o.r.efficiency_estimated === 1]] },
+  { name: "Transmission + axle, single-ratio SGB on wheel motors", rig: 3, c: {},
+    set: st => { for (const i of [RA_LH, RA_RH]) Object.assign(st.shafts[i], { src: 2, sgb: [3] }); },
+    checks: [["efficiency 95 %", o => near(o.r.efficiency, 95)], ["gear 3 detected", o => o.r.detected_gear === 3], ["SGB gear 1 used", o => o.sgbUsed[RA_LH] === 1]] },
+  { name: "Transaxle, two-ratio SGB, gear auto-detected", rig: 4, c: {},
+    set: st => { for (const i of [RA_LH, RA_RH]) Object.assign(st.shafts[i], { src: 2, sgb: [1, 3], sgbGear: 0 }); },
+    checks: [["SGB gear 2 detected", o => o.sgbUsed[RA_LH] === 2 && o.sgbUsed[RA_RH] === 2], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "Transaxle without SGB, rear left share 60 %", rig: 5, c: { left: 60 },
+    checks: [["left share 60 %", o => near(o.r.split_left_rear, 60)], ["diff speed 0", o => near(o.r.diff_speed_rear, 0)]] },
+  { name: "Rear axle, ratio 4.0", rig: 6, c: {}, set: st => { st.expR = 4; },
+    checks: [["rear ratio 4", o => near(o.r.ratio_rear, 4, 1e-6)], ["error 0 %", o => near(o.r.ratio_rear_error, 0)], ["no gear detection", o => o.r.detected_gear === 0]] },
+  { name: "Front axle, expected 4.1 → error", rig: 7, c: {}, set: st => { st.expF = 4.1; },
+    checks: [["front ratio 4", o => near(o.r.ratio_front, 4, 1e-6)], ["error −2.44 %", o => near(o.r.ratio_front_error, -2.439)]] },
+  { name: "Transmission + front axle with PTO 10 %", rig: 8, c: { ptoShare: 10 }, set: st => { st.pto = true; st.expP = 2; },
+    checks: [["PTO ratio 2", o => near(o.r.ratio_pto, 2, 1e-6)], ["PTO share of input 9.5 %", o => near(o.r.pto_share, 9.5)], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "Transmission + rear axle, gear 5", rig: 9, c: { gear: 5 },
+    checks: [["gear 5 detected", o => o.r.detected_gear === 5], ["overall ratio 6", o => near(o.r.ratio_overall, 6)]] },
+  { name: "Transmission + front + rear axle, front 40 %", rig: 10, c: { front: 40 },
+    checks: [["front power share 40 %", o => near(o.r.split_front, 40)], ["efficiency 95 %", o => near(o.r.efficiency, 95)], ["no AGB split check", o => o.r.split_check === 0]] },
+  { name: "AGB 4x2 (2 motors), gear 2", rig: 11, c: { gear: 2 },
+    checks: [["gear 2 detected", o => o.r.detected_gear === 2], ["overall ratio 16", o => near(o.r.ratio_overall, 16)]] },
+  { name: "AGB 4x4, diff lock off, measured 30 / 70", rig: 12, c: { front: 30 },
+    checks: [["expected front 30 %", o => o.r.expected_split_front === 30], ["split check OK", o => o.r.split_check === 1]] },
+  { name: "AGB 4x4, diff lock on, measured 30 / 70", rig: 12, c: { front: 30 }, set: st => { st.diffLock = true; },
+    checks: [["expected front 50 %", o => o.r.expected_split_front === 50], ["split error −20", o => near(o.r.split_error, -20)], ["split check outside", o => o.r.split_check === 2]] },
+  { name: "AGB 4x4, diff lock on, measured 50 / 50", rig: 12, c: { front: 50 }, set: st => { st.diffLock = true; },
+    checks: [["split check OK", o => o.r.split_check === 1]] },
+  { name: "AGB 4x4, rear share setting 60 %", rig: 12, c: { front: 40 }, set: st => { st.agbRear = 60; },
+    checks: [["expected front 40 %", o => o.r.expected_split_front === 40], ["split check OK", o => o.r.split_check === 1]] },
+  { name: "AGB + front axle, gear 4", rig: 13, c: { gear: 4 },
+    checks: [["gear 4 detected", o => o.r.detected_gear === 4], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "AGB + rear axle, coast", rig: 14, c: { mode: "coast" },
+    checks: [["flow = coast", o => o.r.flow_mode === 2], ["efficiency 95 %", o => near(o.r.efficiency, 95)]] },
+  { name: "AGB + front + rear axle, 30 / 70, rear wheel torque sensor fault", rig: 15, c: { front: 30, fault: "RA_RH:torque" },
+    checks: [["efficiency not valid", o => o.r.efficiency_valid === 0], ["split not checked", o => o.r.split_check === 0], ["no NaN in outputs", allFinite]] },
+  { name: "AGB + front + rear axle, diff lock off, 30 / 70", rig: 15, c: { front: 30 },
+    checks: [["split check OK", o => o.r.split_check === 1], ["gear 3 detected", o => o.r.detected_gear === 3]] },
+  { name: "PTO on AGB rig is rejected", rig: 12, c: {}, set: st => { st.pto = true; },
+    raw: true, checks: [["LRC_Configure returns INVALID_CONFIG", o => o.code === 4]] },
+];
+function scenarioState(sc) {
+  const st = defaultState(sc.rig), c = Object.assign(defaultCondition(sc.rig), sc.c);
+  if (sc.set) sc.set(st);
+  generate(st, c);
+  if (sc.after) sc.after(st);
+  return { st, c };
+}
+function runScenario(sc) {
+  const { st } = scenarioState(sc);
+  if (sc.raw) { // configuration that must be rejected (PTO flag bypasses the page's own guard)
+    writeConfig(st); f64(P.config, 2)[1] = 1;
+    const code = dll.LRC_Configure(0, P.config);
+    return sc.checks.map(([label, fn]) => [label, fn({ code })]);
+  }
+  const out = calculate(st, true);
+  return sc.checks.map(([label, fn]) => { let ok = false; try { ok = out.code === 0 && !!fn(out); } catch (e) { ok = false; } return [label, ok]; });
+}
+function renderSuite(results) {
+  const rows = SUITE.map((sc, i) => {
+    const res = results?.[i];
+    const pass = res && res.every(c => c[1]);
+    const checks = (res || sc.checks.map(c => [c[0], null])).map(([label, ok]) =>
+      ok === false ? `<span class="x">✗ ${esc(label)}</span>` : `${ok ? "✓ " : ""}${esc(label)}`).join(" · ");
+    return `<tr><td class="n">${i + 1}</td><td class="shaft">${sc.rig}</td><td style="white-space:normal">${esc(sc.name)}</td>
+      <td class="checks">${checks}</td><td class="res ${res ? (pass ? "pass" : "fail") : ""}">${res ? (pass ? "Pass" : "Fail") : "–"}</td>
+      <td><button type="button" data-load="${i}">Load</button></td></tr>`;
+  });
+  document.getElementById("suite").innerHTML = `<thead><tr><th class="n">#</th><th>Rig</th><th>Condition</th><th>Checks</th><th>Result</th><th></th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  if (results) {
+    const passed = results.filter(r => r.every(c => c[1])).length;
+    document.getElementById("suiteSummary").innerHTML = `<span class="pill ${passed === SUITE.length ? "good" : "bad"}">${passed} / ${SUITE.length} pass</span>`;
+  }
+}
+function runSuite() {
+  if (timer) document.getElementById("live").click();
+  const results = SUITE.map(runScenario);
+  renderSuite(results);
+  recalc(); // restore the simulator's own configuration in the DLL
+}
+document.getElementById("runSuite").addEventListener("click", runSuite);
+document.getElementById("suite").addEventListener("click", e => {
+  const b = e.target.closest("button[data-load]"); if (!b) return;
+  if (timer) document.getElementById("live").click();
+  const sc = SUITE[+b.dataset.load], { st, c } = scenarioState(sc);
+  if (sc.raw) st.pto = false;
+  state = st; cond = c; renderSetup(); recalc();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+// ---------------------------------------------------------------- start
+(async function start() {
+  renderRigSelect();
+  try { await loadDll(); }
+  catch (e) { document.getElementById("error").innerHTML = `<p class="msg bad">The WebAssembly module did not load: ${esc(e.message)}</p>`; return; }
+  generate(state, cond); renderSetup(); recalc(); runSuite();
+})();
+</script>
