@@ -12,7 +12,7 @@ Target: Windows. NI Linux RT comes later.
 |---|---|---|
 | 1 | `../lvrgs.h` | done: compiles as C11/C++ (x64, x86), 289 / 21 / 28 DBL |
 | 2 | `RGS Get Version.vi` | done: reads 0.1.0 from the DLL in LabVIEW 2026 x64 |
-| 3 | `RGS Error Converter.vi`, Get Text VIs | done: texts read from the DLL; polymorphic `RGS Get Text.vi` still to make |
+| 3 | `RGS Error Converter.vi`, Get Text VIs + polymorphic `RGS Get Text.vi` | done: texts read from the DLL; tested by the user in LabVIEW 2026 |
 | 4-10 | typedefs, Init/Configure/Close, Execute, Trace/Path, examples, unit test | not started |
 
 ## Library `LVRgs.lvlib`
@@ -20,6 +20,7 @@ Target: Windows. NI Linux RT comes later.
 | Folder | VI | DLL function | Notes |
 |---|---|---|---|
 | Public | `RGS Get Version.vi` | `RGS_GetVersion` | works without RGS Init; proves the DLL loads with the right bitness |
+| Public | `RGS Get Text.vi` | (polymorphic) | instances Location, Interlock, Event, Fault, Error |
 | Public | `RGS Get Location Text.vi` | `RGS_GetLocationText` | ID from output Location ID (SPEC.md 11.1) |
 | Public | `RGS Get Interlock Text.vi` | `RGS_GetInterlockText` | ID from output Interlock ID (SPEC.md 11.2) |
 | Public | `RGS Get Event Text.vi` | `RGS_GetEventText` | ID from output Last Event ID (SPEC.md 11.3) |

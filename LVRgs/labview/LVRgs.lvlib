@@ -16,6 +16,7 @@
 		<Item Name="RGS Get Fault Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Fault Text.vi"/>
 		<Item Name="RGS Get Interlock Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Interlock Text.vi"/>
 		<Item Name="RGS Get Location Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Location Text.vi"/>
+		<Item Name="RGS Get Text.vi" Type="VI" URL="../Public/RGS Get Text.vi"/>
 		<Item Name="RGS Get Version.vi" Type="VI" URL="../Public/RGS Get Version.vi"/>
 	</Item>
 </Library>
