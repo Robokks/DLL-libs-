@@ -124,8 +124,9 @@ maximum speed); velocity per axis = that axis' distance ÷ T. All axes arrive to
 
 ### 5.5 Step done
 
-A step is done when |actual − target| ≤ tolerance on all three axes. Not reached within
-the step timeout → fault, outputs hold the last position, velocity 0.
+A step is done when |actual − target| ≤ tolerance on all three axes. Allowed time per step
+= **expected move time** (distance ÷ velocity) **+ step timeout** (margin), so long slow
+moves do not time out. Not reached in time → retry (Auto) or fault.
 
 ### 5.6 Homing (after power down or manual movement)
 

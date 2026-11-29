@@ -144,6 +144,8 @@ struct Motion {
     path_start: Point,
     index: usize,
     started: u32,
+    /// Expected time of the current step, ms (distance ÷ velocity).
+    expected_ms: u32,
     velocity: [f64; 3],
     factor: f64,
     retry: Retry,
@@ -158,6 +160,7 @@ impl Motion {
             path_start: start,
             index: 0,
             started: now,
+            expected_ms: 0,
             velocity: [0.0; 3],
             factor: 1.0,
             retry: Retry::Off,
@@ -312,6 +315,10 @@ impl Machine {
 
         if self.motion.is_some() {
             self.run_motion(now, input, actual, tolerance, &mut interlock);
+        }
+        // A fault latched during this cycle shows its interlock at once.
+        if self.state == State::Fault && interlock != diag::IL_STOP {
+            interlock = diag::IL_FAULT;
         }
         self.outputs(now, input, actual, tolerance, interlock)
     }
@@ -537,6 +544,7 @@ impl Machine {
             return;
         }
         motion.velocity = self.velocity(&motion, start);
+        motion.expected_ms = move_time_ms(start, motion.target(), motion.velocity);
         self.motion = Some(motion);
         self.state = state;
         self.hold = None;
@@ -578,6 +586,7 @@ impl Machine {
                 motion.started = now;
                 motion.torque_since = None;
                 motion.velocity = self.velocity(&motion, point);
+                motion.expected_ms = move_time_ms(point, motion.target(), motion.velocity);
                 self.motion = Some(motion);
                 self.event(now, Event::RetryResumed, self.retries as f64);
             } else {
@@ -608,7 +617,11 @@ impl Machine {
             self.step_reached(now);
             return;
         }
-        let timed_out = now.wrapping_sub(motion.started) > self.config.step_timeout_ms;
+        // Allowed time = expected move time + step timeout as margin (SPEC 5.5).
+        let allowed = motion
+            .expected_ms
+            .saturating_add(self.config.step_timeout_ms);
+        let timed_out = now.wrapping_sub(motion.started) > allowed;
         if blocked || timed_out {
             self.motion = Some(motion);
             if blocked {
@@ -672,6 +685,7 @@ impl Machine {
         motion.started = now;
         motion.torque_since = None;
         motion.velocity = self.velocity(&motion, reached);
+        motion.expected_ms = move_time_ms(reached, motion.target(), motion.velocity);
         self.motion = Some(motion);
     }
 
@@ -730,6 +744,7 @@ impl Machine {
         motion.torque_since = None;
         let speed = motion.path.steps()[phase_start].speed * self.config.retry_factor;
         motion.velocity = axis_velocity(actual, point, speed, self.config.max_speed);
+        motion.expected_ms = move_time_ms(actual, point, motion.velocity);
         self.motion = Some(motion);
     }
 
@@ -859,6 +874,15 @@ impl Machine {
             last_event: self.last_event as f64,
         }
     }
+}
+
+/// Time to move from `from` to `to` at `velocity` per axis, ms.
+fn move_time_ms(from: Point, to: Point, velocity: [f64; 3]) -> u32 {
+    let seconds = (0..3)
+        .filter(|&axis| velocity[axis] > 0.0)
+        .map(|axis| (to.to_array()[axis] - from.to_array()[axis]).abs() / velocity[axis])
+        .fold(0.0, f64::max);
+    (seconds * 1000.0).min(u32::MAX as f64) as u32
 }
 
 fn step(target: Point, phase: Phase, speed: f64) -> Step {
