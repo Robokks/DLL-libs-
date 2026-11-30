@@ -1,0 +1,10 @@
+[package]
+name = "lvprofile_executor"
+version = "0.1.0"
+edition = "2021"
+[lib]
+name = "LVProfileExecutor"
+crate-type = ["cdylib", "rlib"]
+[profile.release]
+lto = true
+codegen-units = 1
