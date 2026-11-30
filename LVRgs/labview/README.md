@@ -16,7 +16,8 @@ Target: Windows. NI Linux RT comes later.
 | 4 | typedefs + `RGS Pack Config.vi`, `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi`, `RGS Default Config.vi` | done: Pack Config equals the machine preset and `h_pattern_config()` in all 289 elements; IO test passes |
 | 5 | `RGS Init.vi`, `RGS Configure.vi`, `RGS Close.vi` | done: test against the DLL passes (5009 before Init, 0 with the default config, 5004 with select speed 0, Close runs on an incoming error) |
 | 6 | `RGS Execute Arrays.vi`, `RGS Execute.vi` | built: test against the DLL passes (5009 before Init, 5008 for 20/27 elements with no DLL call, Not Homed / gear -99 at start, 97 cycles equal to Python within 1e-9); waiting for the user test |
-| 7-9 | Trace/Path, Host Example, Unit Test | not started |
+| 7 | `RGS Get Trace.vi`, `RGS Get Path.vi` | built: test against the DLL passes (5009 before Init, path in the middle of the gear-1 shift (3 rows) and full trace (11 rows) equal to Python with max difference 0, Count 0 when idle, Max Rows 3 returns the 3 oldest events); waiting for the user test |
+| 8-9 | Host Example, Unit Test | not started |
 
 ## Library `LVRgs.lvlib`
 
@@ -36,11 +37,14 @@ Target: Windows. NI Linux RT comes later.
 | Public | `RGS Close.vi` | `RGS_Close` | runs even on an incoming error; merges errors |
 | Public | `RGS Execute Arrays.vi` | `RGS_Execute` | time-critical core: 21 / 28 DBL, the caller's 28-DBL buffer is written in place (5008 if a size is wrong, no DLL call); preallocated clone |
 | Public | `RGS Execute.vi` | `RGS_Execute` | typed version (RGS Inputs / RGS Outputs) for host and HMI loops; packs and unpacks each cycle; preallocated clone with its own buffer |
+| Public | `RGS Get Trace.vi` | `RGS_GetTrace` | event trace, oldest first: Count x 4 DBL (Time (ms), Location ID, Event ID, Value); Max Rows default 256 = the DLL ring buffer; a smaller Max Rows returns the OLDEST events; HMI loop only (allocates) |
+| Public | `RGS Get Path.vi` | `RGS_GetPath` | planned path of the running motion: Count x 5 DBL (X, Y, Z mm, Phase 0 start / 1 disengage / 2 select / 3 engage / 4 homing / 5 manual, Table Row 1..16 or 0); row 0 = start point; Count 0 when idle; Max Rows default 19 = start + 18 steps (MAX_STEPS); HMI loop only |
 | Public | `RGS Default Config.vi` | - | the "Machine (actual positions)" preset of the web simulator |
 | Private | `RGS Pack Config.vi`, `RGS Pack Gear Row.vi` | - | `RGS Config.ctl` to 289 DBL (lvrgs.h order) |
 | Private | `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi` | - | 21 / 28 DBL; wrong length gives error 5008 |
 | Tests | `RGS Pack Config Test.vi`, `RGS Pack IO Test.vi` | - | compare with `Tests/reference_configs.json` and fixed arrays |
 | Tests | `RGS Execute Test.vi`, `RGS Execute Replay.vi` | - | replays `Tests/execute_reference.json` (made by `Tests/make_execute_reference.py` with `tools/lvrgs_dll.py`) and compares all 28 outputs per cycle |
+| Tests | `RGS Trace Path Test.vi`, `RGS Trace Path Replay.vi`, `RGS Test Max Difference.vi` | - | replays `Tests/trace_path_reference.json` (made by `Tests/make_trace_path_reference.py`) and compares Get Path at the mid-shift cycle and Get Trace at the end element by element; idle path and Max Rows 3 cases |
 | Controls | `RGS Config.ctl`, `RGS Gear Row.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` and 9 enums | - | every element's description gives its C offset |
 
 The Get Text VIs are for the HMI loop only (string work), not for time-critical loops.
@@ -56,6 +60,7 @@ Enum values equal the DLL values, except `RGS Target Gear` (items 1..12, R1, R2,
 | Return type | Numeric I32 (DLL error code, 0 = OK) |
 | Text buffers | String, C String Pointer, minimum size 512; size = 512 |
 | Version numbers | Numeric U32, Pointer to Value |
+| Trace / path buffer | Array, 8-byte Double, 1 dimension, Array Data Pointer (Max Rows x 4 / x 5, made with Initialize Array); rows = U32 value; count = U32, Pointer to Value |
 
 ## Installing the DLL (Windows)
 

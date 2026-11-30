@@ -1,0 +1,28 @@
+{
+  "library": "lvrgs.*",
+  "function": "RGS_GetTrace",
+  "calling convention": "C",
+  "any thread": true,
+  "parameters": [
+    {
+      "name": "return type",
+      "type": "I32",
+      "minimum size": ""
+    },
+    {
+      "name": "buffer",
+      "type": "DBL[]",
+      "minimum size": ""
+    },
+    {
+      "name": "rows",
+      "type": "U32",
+      "minimum size": ""
+    },
+    {
+      "name": "count",
+      "type": "U32*",
+      "minimum size": ""
+    }
+  ]
+}

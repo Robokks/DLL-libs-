@@ -48,7 +48,9 @@
 		<Item Name="RGS Get Fault Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Fault Text.vi"/>
 		<Item Name="RGS Get Interlock Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Interlock Text.vi"/>
 		<Item Name="RGS Get Location Text.vi" Type="VI" URL="../Public/Get Text/RGS Get Location Text.vi"/>
+		<Item Name="RGS Get Path.vi" Type="VI" URL="../Public/RGS Get Path.vi"/>
 		<Item Name="RGS Get Text.vi" Type="VI" URL="../Public/RGS Get Text.vi"/>
+		<Item Name="RGS Get Trace.vi" Type="VI" URL="../Public/RGS Get Trace.vi"/>
 		<Item Name="RGS Get Version.vi" Type="VI" URL="../Public/RGS Get Version.vi"/>
 		<Item Name="RGS Init.vi" Type="VI" URL="../Public/RGS Init.vi"/>
 	</Item>
@@ -59,5 +61,8 @@
 		<Item Name="RGS Pack Config Test.vi" Type="VI" URL="../Tests/RGS Pack Config Test.vi"/>
 		<Item Name="RGS Pack IO Test.vi" Type="VI" URL="../Tests/RGS Pack IO Test.vi"/>
 		<Item Name="RGS Test Check Error.vi" Type="VI" URL="../Tests/RGS Test Check Error.vi"/>
+		<Item Name="RGS Test Max Difference.vi" Type="VI" URL="../Tests/RGS Test Max Difference.vi"/>
+		<Item Name="RGS Trace Path Replay.vi" Type="VI" URL="../Tests/RGS Trace Path Replay.vi"/>
+		<Item Name="RGS Trace Path Test.vi" Type="VI" URL="../Tests/RGS Trace Path Test.vi"/>
 	</Item>
 </Library>
