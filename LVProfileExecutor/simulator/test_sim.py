@@ -1,5 +1,6 @@
 import argparse,pathlib,tempfile,unittest,time,json
 from server import Sim,bind,defaults
+import rld
 from virtual_plant import Plant,defaults as plant_defaults,generate
 LIB=None
 class Tests(unittest.TestCase):
@@ -46,6 +47,26 @@ class Tests(unittest.TestCase):
             finally:n.close()
     def test_power(self):
         self.start();r,p=self.s.measure();self.assertTrue(all(x["within"] for x in r));self.assertAlmostEqual(p[-1]["efficiency"],95*.98)
+    def test_rld_import_convert(self):
+        trace=rld.read_trace(b"Time,RPM,Nm,Gear\n10,0,0,1\n10.075,100,50,1\n10.125,150,-20,2\n10.200,0,0,2\n","trace.csv",dict(time="Time",speed="RPM",torque="Nm",gear="Gear"))
+        d=rld.convert(trace,dict(mode="resampled",interval_ms=50,cycles=2,torque_scale=2))
+        self.assertEqual(d["recorded_duration_ms"],200);self.assertEqual(d["gear_changes"],1)
+        self.assertIn(125,[x["time_ms"] for x in d["preview"]])
+        self.assertTrue(any(x["torque"]==-40 for x in d["steps"]))
+        c=defaults();c["steps"]=d["steps"];c["config"]["cycles"]=2;n=Sim(LIB,c);n.close()
+    def test_rld_invalid(self):
+        with self.assertRaises(ValueError):rld.normalize([dict(time=0,speed=0,torque=0,gear=1),dict(time=0,speed=1,torque=1,gear=1)],{})
+        with self.assertRaises(ValueError):rld.convert(rld.demo(),dict(max_gap_ms=50))
+        with self.assertRaises(ValueError):rld.convert(rld.demo(),dict(interval_ms=75))
+    def test_rld_execution(self):
+        d=rld.convert(rld.demo(),dict(mode="recorded",cycles=1));c=defaults();c["steps"]=d["steps"];c["config"]["cycles"]=1;n=Sim(LIB,c)
+        try:
+            n.tick(1)
+            for _ in range(3000):
+                n.tick()
+                if n.o.state==12:break
+            self.assertEqual(n.o.state,12);self.assertEqual(n.gear,2);self.assertGreater(n.now,d["recorded_duration_ms"])
+        finally:n.close()
     def test_generator(self):
         d=generate(dict(kind="matrix",points=3,gears=[1,2],cycles=2,block_cycles=3,dwell_s=2))
         self.assertEqual(len(d["steps"]),18);self.assertEqual(d["planned_dwell_ms"],216000)

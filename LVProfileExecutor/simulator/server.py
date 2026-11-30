@@ -2,6 +2,7 @@
 import argparse,base64,csv,ctypes as C,hashlib,io,json,math,os,pathlib,re,secrets,time,collections
 from http.server import HTTPServer,BaseHTTPRequestHandler
 from virtual_plant import Plant,defaults as plant_defaults,generate
+import rld
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 HERE=ROOT/"simulator"
 T={"uint32_t":C.c_uint32,"int32_t":C.c_int32,"uint64_t":C.c_uint64,"double":C.c_double}
@@ -225,6 +226,9 @@ def main():
                 d=json.loads(self.rfile.read(n))
                 if self.path=="/api/action":self.reply(sim.action(d))
                 elif self.path=="/api/generate":self.reply(generate(d))
+                elif self.path=="/api/rld":
+                    trace=rld.read_trace(base64.b64decode(d["file"],validate=True),d["filename"],d.get("mapping",{}),d.get("time_unit","s")) if "file" in d else rld.demo()
+                    self.reply(rld.convert(trace,d.get("options",{})))
                 elif self.path=="/api/config":
                     if sim.o.state not in (0,11,12,13) or sim.shutdown and not sim.sd.completed:raise ValueError("Stop simulation first")
                     settings=d["settings"]

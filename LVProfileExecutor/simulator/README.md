@@ -9,3 +9,6 @@ Tests: python simulator/test_sim.py --library <path> --endurance 1000000.
 Configuration and checkpoint IO are host-side. The virtual mechanical model currently supports series gearboxes; the native power API supports arbitrary boundaries. Native checkpoint rejects active override. Virtual endurance does not establish real wall-clock endurance or RT safety. Do not connect to machinery.
 
 Virtual rig: configurable motor/load dynamics and independent PID, gear-specific ratio maps, mechanical and sensor fault injection, profile generator with six patterns and CSV/XLSX export. The virtual topology is series only; native boundaries are arbitrary. Reduced-order synthetic plant, not physical qualification. One million virtual calls in CI (not completed steps or wall-clock endurance).
+
+## RLD profiles
+RLD tab accepts CSV/XLS/XLSX with mapped timestamp, shaft RPM, Nm and integer gear columns. Synthetic demo, recorded or resampled conversion, signed torque, scaling, repeat count, gap validation, gear-change retention and native profile validation. 4096 step cap; 50 ms resampling multiples. Step conversion uses time deltas as ramps, zero dwell, and adds handshake overhead. Exact time-scheduled replay is not implemented; no road-speed/force conversion without vehicle parameters. XLS/XLSX require xlrd/openpyxl.
