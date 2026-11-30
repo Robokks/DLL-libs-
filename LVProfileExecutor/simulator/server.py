@@ -127,7 +127,7 @@ class Sim:
     def tick(self,cmd=0,**kw):
         self.now+=50;self.calls+=1;p=self.o;old=(p.state,p.step_id,p.block_cycle,p.profile_cycle);kind=p.request_kind;ack=sp=tp=0
         if not self.shutdown:
-            if self.inject=="fault":self.drive=0
+            if self.inject=="fault" or self.model.fault=="motor_trip":self.drive=0
             if p.drive_on and self.inject!="fault":self.drive=int(self.model.fault!="motor_trip")
             if p.drive_off:self.drive=0
             if kind==1:ack=int(self.inject!="interlock")
@@ -146,7 +146,7 @@ class Sim:
         t=time.perf_counter_ns()
         if self.l.LVP_ExecuteProfile(self.p,C.byref(i),C.byref(self.o)):raise RuntimeError("Native call rejected")
         self.lat.append((time.perf_counter_ns()-t)/1000)
-        if self.run_active and not self.shutdown and (p.state in (12,13) or self.inject=="fault"):
+        if self.run_active and not self.shutdown and (p.state in (11,12,13) or self.inject=="fault"):
             self.begin_shutdown("complete" if p.state==12 else "external fault" if self.inject=="fault" else "profile error")
         if self.shutdown:
             if self.inject=="fault":
@@ -220,6 +220,7 @@ class Sim:
         elif a=="jump":self.checked_command(6,jump_step=int(d["step"]))
         elif a=="override":self.checked_command(8,override_speed=float(d["speed"]),override_torque=float(d["torque"]),override_dwell_ms=int(d["dwell_ms"]),override_speed_ramp=float(d["speed_ramp"]),override_torque_ramp=float(d["torque_ramp"]))
         elif a=="checkpoint":
+            if self.o.state in (0,12,13) or self.o.override_active:raise ValueError("Checkpoint unavailable in this state")
             self.checked_command(7);self.checkpoint()
             if self.checkpoint_status!="saved":raise ValueError("Checkpoint unavailable in this state")
         elif a=="hold":self.hold=bool(d["enabled"])
@@ -234,7 +235,7 @@ class Sim:
         elif a=="advance":
             for _ in range(max(1,min(2000,int(d.get("ticks",1))))):
                 self.tick()
-                if self.shutdown and self.sd.stage in (4,5):break
+                if self.shutdown and self.sd.stage in (4,5) or self.o.state in (12,13) and not self.shutdown:break
         else:raise ValueError("Unknown action")
         return self.status()
 def main():

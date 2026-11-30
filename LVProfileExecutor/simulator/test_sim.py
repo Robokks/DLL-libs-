@@ -146,6 +146,55 @@ class Tests(unittest.TestCase):
             if self.s.o.state!=state:self.action_until(lambda:self.s.o.state==state)
             self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
             self.assertEqual(self.s.drive,0)
+    def test_dwell_feedback_loss(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+        before=self.s.o.dwell_ms;self.s.inject="feedback"
+        for _ in range(10):self.s.tick()
+        self.assertEqual(self.s.o.dwell_ms,before)
+        self.s.inject="none";self.s.tick();self.assertGreater(self.s.o.dwell_ms,before)
+    def test_motor_trip_dwell_timeout(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+        before=self.s.o.dwell_ms;self.s.model.inject("motor_trip",1)
+        self.action_until(lambda:self.s.o.state==13)
+        self.assertEqual(self.s.o.dwell_ms,before)
+    def test_idle_fault_no_fake_continue(self):
+        self.s.inject="fault";self.s.tick();self.assertEqual(self.s.o.state,0)
+        self.s.inject="none"
+        with self.assertRaises(ValueError):self.s.action({"action":"continue"})
+    def test_final_statistics_retained(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==12)
+        self.assertGreater(self.s.o.monitor_samples,0)
+    def test_checkpoint_does_not_freeze_dwell(self):
+        self.start();before=self.s.o.dwell_ms
+        self.s.action({"action":"checkpoint"})
+        self.assertEqual(self.s.o.dwell_ms,before+50)
+    def test_loop_matrix_oracle(self):
+        import random
+        rng=random.Random(20261130)
+        for case in range(80):
+            d=defaults();d["config"]["cycles"]=rng.randint(1,4);d["steps"]=[]
+            expected=[];total=0
+            for block in range(rng.randint(1,4)):
+                repeat=rng.randint(1,4);group=[]
+                for j in range(rng.randint(1,4)):
+                    id=len(d["steps"])+1;dw=rng.choice([0,1,49,50,51,99,150])
+                    row=dict(id=id,gear=rng.randint(1,3),block=block+1,repeats=repeat,speed=rng.choice([0,100,300]),torque=rng.choice([-10,0,10]),speed_ramp=0,torque_ramp=0,dwell_ms=dw)
+                    d["steps"].append(row);group.append((id,dw))
+                for bc in range(1,repeat+1):
+                    expected.extend((id,bc) for id,_ in group);total+=sum(dw for _,dw in group)
+            n=Sim(LIB,d)
+            try:
+                n.action({"action":"fresh"});actual=[];previous=None
+                for _ in range(40000):
+                    n.tick();o=n.o
+                    if o.state==9:
+                        key=(o.profile_cycle,o.step_id,o.block_cycle)
+                        if key!=previous:actual.append(key);previous=key
+                    if o.state in (12,13):break
+                self.assertEqual(o.state,12,case)
+                self.assertEqual(actual,[(cy,id,bc) for cy in range(1,d["config"]["cycles"]+1) for id,bc in expected],case)
+                self.assertEqual(o.total_dwell_ms,total*d["config"]["cycles"],case)
+            finally:n.close()
     def test_validation(self):
         d=defaults();d["steps"]=[d["steps"][0]]*2
         with self.assertRaises(ValueError):Sim(LIB,d)

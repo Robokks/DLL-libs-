@@ -276,7 +276,7 @@ pub struct Profile {
     dwell:u64,total:u64,last:Option<u64>,request:u64,kind:u32,cmd:u64,
     speed:f64,torque:f64,sr:f64,tr:f64,log_id:u64,last_log:u64,phase:u32,
     ramp_count:u64,deramp_count:u64,recover:bool,after_drive:u32,cmd_result:i32,
-    watch:RampWatch,stats:Stats,elapsed:u64,max_loop:u64,missed:u64,max_exec:f64,request_start:u64,timeout:bool,override_step:Option<Step>,
+    watch:RampWatch,stats:Stats,elapsed:u64,max_loop:u64,missed:u64,max_exec:f64,request_start:u64,timeout:bool,override_step:Option<Step>, dwell_blocked_since:Option<u64>,
 }
 fn validate(s:&[Step],c:&Config)->bool{
     if c.cycles==0||c.drive_off_shift>1||c.max_gap_ms==0||!nonneg(&[c.speed_limit,c.torque_limit,c.speed_tolerance,c.torque_tolerance])||
@@ -298,7 +298,7 @@ impl Profile{
     fn new(steps:Vec<Step>,cfg:Config,seed:u64)->Self{
         Self{steps,cfg,index:0,state:IDLE,cycle:1,block_cycle:1,dwell:0,total:0,last:None,
         request:seed,kind:0,cmd:0,speed:0.,torque:0.,sr:0.,tr:0.,log_id:0,last_log:0,
-        phase:0,ramp_count:0,deramp_count:0,recover:false,after_drive:PREP,cmd_result:0,watch:RampWatch::default(),stats:Stats::default(),elapsed:0,max_loop:0,missed:0,max_exec:0.,request_start:0,timeout:false,override_step:None}
+        phase:0,ramp_count:0,deramp_count:0,recover:false,after_drive:PREP,cmd_result:0,watch:RampWatch::default(),stats:Stats::default(),elapsed:0,max_loop:0,missed:0,max_exec:0.,request_start:0,timeout:false,override_step:None,dwell_blocked_since:None}
     }
     fn req(&mut self,kind:u32){
         if let Some(v)=self.request.checked_add(1){self.request=v;self.kind=kind;self.request_start=self.last.unwrap_or(0);}
@@ -309,7 +309,6 @@ impl Profile{
     }
     fn active_step(&self)->Step{self.override_step.unwrap_or(self.steps[self.index])}
     fn advance(&mut self){
-        self.override_step=None;self.stats=Stats::default();
         let s=self.steps[self.index];
         let end=self.index+1==self.steps.len()||self.steps[self.index+1].block!=s.block;
         if s.block!=0&&end&&self.block_cycle<s.repeats{
@@ -321,7 +320,7 @@ impl Profile{
         }else{
             self.index+=1;if self.steps[self.index].block!=s.block{self.block_cycle=1;}
         }
-        self.dwell=0;self.state=PREP;self.kind=0;
+        self.override_step=None;self.stats=Stats::default();self.dwell_blocked_since=None;self.dwell=0;self.state=PREP;self.kind=0;
     }
     fn start_ramp(&mut self){
         let s=self.active_step();
@@ -341,13 +340,13 @@ impl Profile{
         let mut checkpoint=false;
         let mut changed=false;
         if i.external_fault!=0 {
-            self.state=STOPPED;self.kind=0;changed=true;
+            if !matches!(self.state,IDLE|COMPLETE|ERROR|STOPPED){self.state=STOPPED;self.kind=0;}changed=true;
         }else if i.command_id!=0&&i.command_id>self.cmd{
             self.cmd=i.command_id;self.cmd_result=0;changed=true;
             match i.command {
                 1 if matches!(self.state,IDLE|STOPPED|COMPLETE|ERROR)=> {
                     self.index=0;self.cycle=1;self.block_cycle=1;self.dwell=0;self.total=0;
-                    self.ramp_count=0;self.deramp_count=0;self.phase=0;self.max_loop=0;self.missed=0;self.max_exec=0.;self.last_log=i.now_ms;self.watch=RampWatch::default();self.stats=Stats::default();self.elapsed=0;self.override_step=None;self.timeout=false;
+                    self.ramp_count=0;self.deramp_count=0;self.phase=0;self.max_loop=0;self.missed=0;self.max_exec=0.;self.last_log=i.now_ms;self.watch=RampWatch::default();self.stats=Stats::default();self.elapsed=0;self.override_step=None;self.timeout=false;self.dwell_blocked_since=None;
                     self.speed=if feedback{i.actual_speed}else{0.};
                     self.torque=if feedback{i.actual_torque}else{0.};
                     self.recover=false;self.state=PREP;self.kind=0;
@@ -360,9 +359,9 @@ impl Profile{
                     if let Some(n)=self.steps.iter().position(|x|x.id==i.jump_step){
                         if self.steps[n].block!=self.steps[self.index].block{self.block_cycle=1;}
                         self.index=n;self.dwell=0;self.override_step=None;self.stats=Stats::default();self.state=PREP;self.kind=0;self.recover=true;
-                    }else{self.cmd_result=-2;}
+                    }else{self.cmd_result=-2;changed=false;}
                 }
-                7=>{checkpoint=true;}
+                7 if !matches!(self.state,IDLE|COMPLETE|ERROR)=>{checkpoint=true;changed=false;}
                 8 if matches!(self.state,DWELL|RAMP|PAUSED)=>{
                     if finite(&[i.override_speed,i.override_torque])&&nonneg(&[i.override_speed_ramp,i.override_torque_ramp])
                        &&(self.cfg.speed_limit==0.||i.override_speed.abs()<=self.cfg.speed_limit)
@@ -374,15 +373,25 @@ impl Profile{
                     }else{self.cmd_result=-2;}
                 }
                 9 if self.override_step.is_some()&&matches!(self.state,DWELL|RAMP|PAUSED)=>{
+                    if self.dwell>self.steps[self.index].dwell_ms{self.dwell=self.steps[self.index].dwell_ms;}
                     self.override_step=None;self.state=PREP;self.kind=0;self.recover=true;self.stats=Stats::default();
                 }
                 10 if matches!(self.state,DWELL|RAMP|PAUSED)=>{
                     self.dwell=0;self.state=PREP;self.kind=0;self.recover=true;self.stats=Stats::default();
                 }
-                _=>{self.cmd_result=-3;}
+                _=>{self.cmd_result=-3;changed=false;}
             }
         }
         let s=self.active_step();
+        // Deadline must be checked before processing a potentially late ACK.
+        if !changed&&(self.kind!=0||self.state==PREP)&&self.cfg.handshake_timeout_ms>0&&i.now_ms.saturating_sub(self.request_start)>self.cfg.handshake_timeout_ms{
+            self.state=ERROR;self.kind=0;self.timeout=true;changed=true;
+        }
+        let eligible=feedback&&i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear;
+        if self.state==DWELL&&!eligible{
+            let start=*self.dwell_blocked_since.get_or_insert(i.now_ms);
+            if self.cfg.handshake_timeout_ms>0&&i.now_ms.saturating_sub(start)>self.cfg.handshake_timeout_ms{self.state=ERROR;self.kind=0;self.timeout=true;changed=true;}
+        }else{self.dwell_blocked_since=None;}
         if !changed {
             match self.state {
                 PREP if feedback&&i.drive_permit==1=>{
@@ -413,9 +422,9 @@ impl Profile{
                     self.state=DRIVE;self.after_drive=RAMP;self.req(ACK_DRIVE);
                 }
                 RAMP if self.ack(&i,ACK_RAMP)&&feedback&&i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear=>{
-                    self.state=DWELL;self.kind=0;self.recover=false;
+                    self.state=DWELL;self.kind=0;self.recover=false;self.dwell_blocked_since=None;
                 }
-                DWELL if i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear&&!gap&&i.dwell_hold==0=>{
+                DWELL if eligible&&!gap&&i.dwell_hold==0=>{
                     if feedback{self.stats.add(&i,s.speed,s.torque,&self.cfg);}
                     let add=dt.min(s.dwell_ms.saturating_sub(self.dwell));
                     self.dwell=self.dwell.saturating_add(add);self.total=self.total.saturating_add(add);
