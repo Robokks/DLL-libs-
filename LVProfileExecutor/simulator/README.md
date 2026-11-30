@@ -12,3 +12,6 @@ Virtual rig: configurable motor/load dynamics and independent PID, gear-specific
 
 ## RLD profiles
 RLD tab accepts CSV/XLS/XLSX with mapped timestamp, shaft RPM, Nm and integer gear columns. Synthetic demo, recorded or resampled conversion, signed torque, scaling, repeat count, gap validation, gear-change retention and native profile validation. 4096 step cap; 50 ms resampling multiples. Step conversion uses time deltas as ramps, zero dwell, and adds handshake overhead. Exact time-scheduled replay is not implemented; no road-speed/force conversion without vehicle parameters. XLS/XLSX require xlrd/openpyxl.
+
+## Portable Windows executable
+The x64 GitHub Actions job bundles the native Rust DLL, web UI and Python/spreadsheet runtime into LVProfileSimulator.exe using PyInstaller. The EXE automatically opens the local browser at http://127.0.0.1:8765. No Python or LabVIEW installation required. Close the console to stop. Session files persist under %LOCALAPPDATA%/LVProfileSimulator/session, independent of the EXE location. Replace the existing EXE with newer releases; no installer or versioned install folder. Use --no-browser, --port or --folder to customize. Release is an engineering preview for offline simulation only.

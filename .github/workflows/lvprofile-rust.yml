@@ -8,6 +8,8 @@ permissions:
   contents: read
 jobs:
   build:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -39,3 +41,31 @@ jobs:
       - name: Native simulator tests (Windows x64)
         if: matrix.target == 'x86_64-pc-windows-msvc'
         run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/LVProfileExecutor.dll --endurance 1000000
+      - name: Install EXE packaging dependencies
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: python -m pip install -r simulator/requirements-build.txt
+      - name: Package Windows portable EXE
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = '-C target-feature=+crt-static'
+          cargo build --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onefile --console --name LVProfileSimulator --add-data "simulator/index.html;simulator" --add-data "include/lvprofile.h;include" --add-binary "target/x86_64-pc-windows-msvc/release/LVProfileExecutor.dll;native" --hidden-import openpyxl --hidden-import xlrd simulator/server.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item dist/LVProfileSimulator.exe
+      - name: Smoke test packaged Windows EXE
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: python simulator/smoke_exe.py dist/LVProfileSimulator.exe
+      - name: Publish verified portable EXE
+        if: matrix.target == 'x86_64-pc-windows-msvc' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="lvprofile-simulator-preview-${GITHUB_SHA:0:12}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LVProfile Simulator engineering preview ${GITHUB_SHA:0:12}" --notes "Portable Windows x64 simulator; native Rust DLL, local web UI and spreadsheet dependencies bundled. No installation or LabVIEW required. Simulation only; not hardware-qualified. Published after native tests and packaged executable smoke tests."
+          fi
+          gh release upload "$tag" dist/LVProfileSimulator.exe --repo "$GITHUB_REPOSITORY" --clobber

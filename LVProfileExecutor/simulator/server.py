@@ -1,9 +1,10 @@
 """Local native DLL simulation. No hardware transport."""
-import argparse,base64,csv,ctypes as C,hashlib,io,json,math,os,pathlib,re,secrets,time,collections
+import argparse,base64,csv,ctypes as C,hashlib,io,json,math,os,pathlib,re,secrets,time,collections,sys,webbrowser
 from http.server import HTTPServer,BaseHTTPRequestHandler
 from virtual_plant import Plant,defaults as plant_defaults,generate
 import rld
-ROOT=pathlib.Path(__file__).resolve().parent.parent
+FROZEN=getattr(sys,"frozen",False)
+ROOT=pathlib.Path(sys._MEIPASS) if FROZEN else pathlib.Path(__file__).resolve().parent.parent
 HERE=ROOT/"simulator"
 T={"uint32_t":C.c_uint32,"int32_t":C.c_int32,"uint64_t":C.c_uint64,"double":C.c_double}
 for name,body in re.findall(r"typedef struct (\w+) \{(.*?)\} \1;",(ROOT/"include/lvprofile.h").read_text(),re.S):
@@ -193,7 +194,10 @@ class Sim:
         else:raise ValueError("Unknown action")
         return self.status()
 def main():
-    a=argparse.ArgumentParser();a.add_argument("--library",required=True);a.add_argument("--port",type=int,default=8765);a.add_argument("--folder",default=str(HERE/"session"));a=a.parse_args()
+    a=argparse.ArgumentParser(description="LVProfile Simulator — offline, no hardware")
+    default_lib=ROOT/"native"/"LVProfileExecutor.dll" if FROZEN else ROOT/"target"/"release"/("LVProfileExecutor.dll" if os.name=="nt" else "libLVProfileExecutor.so")
+    default_folder=pathlib.Path(os.environ.get("LOCALAPPDATA",str(pathlib.Path.home())))/"LVProfileSimulator"/"session" if FROZEN else HERE/"session"
+    a.add_argument("--library",default=str(default_lib));a.add_argument("--port",type=int,default=8765);a.add_argument("--folder",default=str(default_folder));a.add_argument("--no-browser",action="store_true");a=a.parse_args()
     l=bind(a.library);sim=Sim(l,folder=a.folder)
     class H(BaseHTTPRequestHandler):
         def reply(self,v,code=200,typ="application/json"):
@@ -240,7 +244,17 @@ def main():
                     sim.close();sim=new;self.reply(sim.status())
                 else:self.reply({"error":"not found"},404)
             except Exception as e:self.reply({"error":str(e)},400)
-    print("Simulation only: http://127.0.0.1:"+str(a.port),flush=True)
-    try:HTTPServer(("127.0.0.1",a.port),H).serve_forever()
+    try:
+        with HTTPServer(("127.0.0.1",a.port),H) as http:
+            a.port=http.server_port
+            url="http://127.0.0.1:"+str(a.port)
+            print("Simulation only: "+url,flush=True)
+            print("Session folder: "+str(pathlib.Path(a.folder).resolve()),flush=True)
+            print("Close this console or press Ctrl+C to exit.",flush=True)
+            if FROZEN and not a.no_browser:
+                try:webbrowser.open(url)
+                except Exception as exc:print("Open the URL manually:",exc,flush=True)
+            try:http.serve_forever()
+            except KeyboardInterrupt:pass
     finally:sim.close()
 if __name__=="__main__":main()
