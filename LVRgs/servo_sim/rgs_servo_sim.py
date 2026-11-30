@@ -25,7 +25,7 @@ from typing import IO, Deque, List, Optional, Sequence
 import nwstreams as nw
 
 from servo_model import (COMMAND_LEN, DEFAULT_START, PHASE_NAMES, Command, ServoModel, SimControl,
-                         SimControlEdges)
+                         SimControlEdges, VelocityEstimator)
 
 DBL_ARRAY = nw.Array(nw.DBL)
 DEFAULT_COMMAND = "dstp://localhost/rgs/command"
@@ -33,6 +33,13 @@ DEFAULT_FEEDBACK = "dstp://localhost/rgs/feedback"
 DEFAULT_SIM_CONTROL = "dstp://localhost/rgs/sim_control"
 DEFAULT_HMI = "dstp://localhost/rgs/hmi"
 DEFAULT_STATUS = "dstp://localhost/rgs/status"
+DEFAULT_PATH = "dstp://localhost/rgs/path"
+ITEM_NAMES = ("command", "feedback", "sim_control", "hmi", "status", "path")
+
+
+def item_url(prefix: str, name: str) -> str:
+    """``dstp://localhost/<prefix>/<name>``; the default prefix ``rgs`` gives the DEFAULT_* items."""
+    return f"dstp://localhost/{prefix.strip('/')}/{name}"
 
 
 @dataclass
@@ -53,6 +60,7 @@ class SimOptions:
     web_bind: str = "127.0.0.1"
     hmi: str = DEFAULT_HMI
     status_item: str = DEFAULT_STATUS
+    path_item: Optional[str] = DEFAULT_PATH  # planned path from the host; None: not read
     pulse_ms: float = 300.0
     dll: Optional[str] = None  # for the texts; default LVRgs/labview/lvrgs.dll
     config_json: Optional[str] = None  # position table; default reference_configs.json
@@ -98,6 +106,7 @@ class ServoSim:
         self.connected = False
         self.loop_ms: Deque[float] = deque(maxlen=200)  # step sizes of the last steps
         self.trail: Deque[List[float]] = deque(maxlen=600)
+        self.act_vel = VelocityEstimator()
         self.hmi_link = None
         self.web = None
         self._web_config: dict = {}
@@ -174,6 +183,7 @@ class ServoSim:
             if a.get("reset"):
                 m.reset(a.get("start"))
                 self.trail.clear()
+                self.act_vel.reset()
             self._say(f"web sim control: {a}")
 
     def _poll_sim_control(self) -> None:
@@ -190,6 +200,7 @@ class ServoSim:
     def _step(self, ms: float) -> None:
         self.model.step(self.cmd, ms)
         self.loop_ms.append(ms)
+        self.act_vel.add(self.model.sim_time_ms, self.model.position)
         if not self.trail or max(abs(a - b) for a, b in zip(self.trail[-1], self.model.position)) > 0.5:
             self.trail.append(list(self.model.position))
         if self._log is not None:
@@ -229,10 +240,10 @@ class ServoSim:
             "table": rgs_info.position_table(cfg), "shift_axis": cfg[0], "config_key": o.config_key,
             "limit_min": cfg[258:261], "limit_max": cfg[261:264],
             "items": {"command": o.command, "feedback": o.feedback, "sim_control": o.sim_control,
-                      "hmi": o.hmi, "status": o.status_item},
+                      "hmi": o.hmi, "status": o.status_item, "path": o.path_item},
             "server": f"{o.host}:{o.port}", "period_ms": o.period_ms, "sync": o.sync,
             "pulse_ms": o.pulse_ms, "texts": texts.available, "start": list(self.model.start)}
-        self.hmi_link = HmiLink(o.host, o.port, o.hmi, o.status_item, o.pulse_ms, texts)
+        self.hmi_link = HmiLink(o.host, o.port, o.hmi, o.status_item, o.pulse_ms, texts, path_item=o.path_item)
         self.hmi_link.start()
         self.web = WebServer(o.web_port, o.web_bind, self.snapshot, lambda: self._web_config,
                              self._on_hmi, self._on_sim)
@@ -273,6 +284,7 @@ class ServoSim:
                "speed_pct": m.speed_factor * 100.0, "blocked": m.blocked, "sim_time_ms": m.sim_time_ms,
                "cmd": {"pos": list(c.position), "vel": list(c.velocity), "tlim": list(c.torque_limit),
                        "phase": c.phase},
+               "act_vel": self.act_vel.velocity(),
                "cmd_count": self.cmd_count,
                "cmd_age_ms": None if self.last_cmd_wall is None else (now - self.last_cmd_wall) * 1000.0,
                "step_ms_avg": sum(lm) / len(lm) if lm else None, "step_ms_max": max(lm) if lm else None,
@@ -378,9 +390,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="RGS 3-axis servo simulator over DataSocket")
     p.add_argument("--host", default="127.0.0.1", help="DataSocket Server address (default 127.0.0.1)")
     p.add_argument("--port", type=int, default=3015)
-    p.add_argument("--command-item", default=DEFAULT_COMMAND, help=f"default {DEFAULT_COMMAND}")
-    p.add_argument("--feedback-item", default=DEFAULT_FEEDBACK, help=f"default {DEFAULT_FEEDBACK}")
-    p.add_argument("--control-item", default=DEFAULT_SIM_CONTROL,
+    p.add_argument("--item-prefix", default="rgs", metavar="PREFIX",
+                   help="default item names dstp://localhost/PREFIX/<name> (default rgs); "
+                        "an explicit --*-item wins")
+    p.add_argument("--command-item", help=f"default {DEFAULT_COMMAND}")
+    p.add_argument("--feedback-item", help=f"default {DEFAULT_FEEDBACK}")
+    p.add_argument("--control-item",
                    help=f"fault injection item, default {DEFAULT_SIM_CONTROL}; 'none' disables it")
     p.add_argument("--period-ms", type=float, default=10.0, help="loop period / step size (default 10)")
     p.add_argument("--sync", choices=("free", "lockstep"), default="free",
@@ -395,8 +410,9 @@ def build_parser() -> argparse.ArgumentParser:
     w = p.add_argument_group("web UI")
     w.add_argument("--web", type=int, metavar="PORT", help="serve the web UI on this port (e.g. 8080)")
     w.add_argument("--web-bind", default="127.0.0.1", help="address to listen on (0.0.0.0 for the LAN)")
-    w.add_argument("--hmi-item", default=DEFAULT_HMI, help=f"default {DEFAULT_HMI}")
-    w.add_argument("--status-item", default=DEFAULT_STATUS, help=f"default {DEFAULT_STATUS}")
+    w.add_argument("--hmi-item", help=f"default {DEFAULT_HMI}")
+    w.add_argument("--status-item", help=f"default {DEFAULT_STATUS}")
+    w.add_argument("--path-item", help=f"planned path from the host, default {DEFAULT_PATH}; 'none' disables it")
     w.add_argument("--pulse-ms", type=float, default=300.0, help="button hold time, ms (default 300)")
     w.add_argument("--dll", help="lvrgs.dll for the texts (default LVRgs/labview/lvrgs.dll)")
     w.add_argument("--config-json", help="reference configs (default LVRgs/labview/Tests/reference_configs.json)")
@@ -404,12 +420,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def resolve_items(a: argparse.Namespace) -> None:
+    """Fill the item options left unset from ``--item-prefix``."""
+    for name in ITEM_NAMES:
+        attr = "control_item" if name == "sim_control" else f"{name}_item"
+        if getattr(a, attr, "unset") is None:
+            setattr(a, attr, item_url(a.item_prefix, name))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     a = build_parser().parse_args(argv)
+    resolve_items(a)
     if a.period_ms <= 0:
         raise SystemExit("--period-ms must be > 0")
     opts = SimOptions(host=a.host, port=a.port, command=a.command_item, feedback=a.feedback_item,
                       sim_control=None if a.control_item.lower() == "none" else a.control_item,
+                      path_item=None if a.path_item.lower() == "none" else a.path_item,
                       period_ms=a.period_ms, sync=a.sync, start=a.start, speed_pct=a.speed_pct,
                       log=a.log, status=not a.quiet, duration_s=a.duration, web_port=a.web,
                       web_bind=a.web_bind, hmi=a.hmi_item, status_item=a.status_item, pulse_ms=a.pulse_ms,

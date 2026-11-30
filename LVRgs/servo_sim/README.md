@@ -12,7 +12,19 @@ Browser  <-HTTP/SSE->  Python: servo sim + web server  <-DataSocket (cwdss)->  L
 * **Web console** (`--web PORT`): a 3D view and X–Y / Y–Z views of the gear table (Machine preset)
   with commanded vs actual position and the trail. It has the RGS controls (mode, gear, Start, Stop,
   Home, Operator ack, Fault reset, manual set position), the simulator controls (speed %, blocked
-  engage, reset), RGS status with the DLL's own texts, and connection indicators.
+  engage, reset), RGS status with the DLL's own texts, and connection indicators. Panels:
+  * **3D view** and **X–Y / Y–Z** views: gear table, planned path (polyline through the path rows,
+    current step dot in the commanded colour; faded once the move has ended), commanded and actual
+    position, trail.
+  * **Planned path** (under the 3D view): the path of `RGS_GetPath` from `rgs/path`, as in the DLL
+    Test Bench. Badge `N STEPS` (start row not counted, `· LAST` once the move has ended, `IDLE`
+    before any path). Columns `#` (`start`, 1..N), Phase (Disengage, Select, Engage, Homing, Manual;
+    `–` for the start), Position (table row 1..12, R1, R2, N-L, N-H; `–` for none), X / Y / Z mm with
+    1 decimal. The row of the current step (RgsOutputs[1] `step`) is highlighted while the move runs.
+    The last path stays shown after the move until a different one arrives.
+  * **Axes**: per axis Cmd (commanded position), **Actual** (feedback position), Vel (commanded
+    velocity), **Act vel** (actual velocity = change of the actual position over the last 50 ms of
+    simulated time, mm/s; `servo_model.VelocityEstimator`), Torque, Limit.
 * **LabVIEW stand-in** (`labview_standin.py`): plays the LabVIEW host loop in Python with the real
   `lvrgs.dll`, so the whole chain can be checked without LabVIEW.
 
@@ -37,6 +49,7 @@ never blocks a writer.
 | `dstp://localhost/rgs/feedback` | sim → LabVIEW | 7 | 0–2 actual position X/Y/Z mm (→ RgsInputs 12–14), 3–5 actual torque X/Y/Z (→ RgsInputs 18–20), 6 simulated time ms |
 | `dstp://localhost/rgs/hmi` | web (Python) → LabVIEW | 12 | RgsInputs 0–11 in `lvrgs.h` order: mode (0 auto, 1 manual), target gear ID (1..12, −1 R1, −2 R2, 0 N), target range (0/1), manual set X, Y, Z, start, stop, fault reset, home, operator ack, last range |
 | `dstp://localhost/rgs/status` | LabVIEW → web (Python) | 28 | the complete RgsOutputs, `lvrgs.h` order |
+| `dstp://localhost/rgs/path` | LabVIEW → web (Python) | 1 + 5·count (≤ 96) | planned path from `RGS_GetPath` (buffer 19 rows × 5 DBL = start + 18 steps), written every 10th cycle: 0 count (rows incl. the start row), then per row X, Y, Z mm, phase (0 for the start row, 1 disengage … 5 manual), table row (1..16, 0 none). `[0]` when no move is planned. The web side discards the value pushed right after open (possibly from an earlier run) and ignores malformed arrays |
 | `dstp://localhost/rgs/sim_control` (optional) | HMI / CLI → sim | 1–6 | 0 drive speed % (100 = as commanded), 1 block engage N steps, 2 reset (rising edge), 3–5 start X/Y/Z for the reset. Missing trailing elements take defaults |
 
 `hmi` buttons (start, stop, fault reset, home, operator ack) are **levels**. A web button press holds
@@ -85,8 +98,12 @@ is local files only (no CDN, works offline).
 Simulator options: `--period-ms 10`, `--sync free|lockstep`, `--start X Y Z` (default 3 4 0 as `Robot`),
 `--speed-pct 100`, `--host`, `--port`, `--command-item`, `--feedback-item`,
 `--control-item` (`none` disables it), `--log run.csv`, `--duration S`, `--quiet`. Web options:
-`--web PORT`, `--web-bind 0.0.0.0` (LAN), `--hmi-item`, `--status-item`, `--pulse-ms`, `--dll`,
-`--config-json`, `--config-key machine`.
+`--web PORT`, `--web-bind 0.0.0.0` (LAN), `--hmi-item`, `--status-item`, `--path-item` (`none`
+disables it), `--pulse-ms`, `--dll`, `--config-json`, `--config-key machine`.
+`--item-prefix PREFIX` (simulator and stand-in, default `rgs`) sets the default of every item to
+`dstp://localhost/PREFIX/<name>`; an explicit `--*-item` wins. A second instance for tests then
+doesn't clash with a running host: `rgs_servo_sim.py --web 8790 --item-prefix rgs_test` together
+with `labview_standin.py --item-prefix rgs_test`.
 
 * `--sync free` (default): the simulator has its own 10 ms clock. Each period it takes the newest
   command, steps by the measured elapsed time (clamped to 5 periods) and publishes feedback. This
@@ -100,7 +117,10 @@ age of the last command. Ctrl+C stops it cleanly (the items are closed).
 
 Web API (for scripts):
 
-* `GET /api/state` (snapshot) and `GET /api/stream` (the snapshot as Server-Sent Events, 20/s)
+* `GET /api/state` (snapshot) and `GET /api/stream` (the snapshot as Server-Sent Events, 20/s).
+  `sim.act_vel` is the actual velocity; `link.path` is the planned path: `rows` (formatted table
+  rows `{i, label, phase, position, x, y, z, xyz}`), `steps`, `live` (the newest `rgs/path` value
+  was this path, not `[0]`), `seq` (+1 per new path), `count`, `bad`, `age_ms`
 * `GET /api/config`
 * `POST /api/hmi` with `{"set": {"target_gear": 3, "target_range": 0}, "press": "start"}`
 * `POST /api/sim` with `{"speed_pct": 50}`, `{"block_cycles": 300}` or `{"reset": true, "start": [x, y, z]}`
@@ -118,7 +138,7 @@ connections:
 
 * `rgs/hmi` and `rgs/feedback` for **reading**. Use a mode that doesn't include write if possible;
   otherwise start the Python side first.
-* `rgs/command` and `rgs/status` for **writing**.
+* `rgs/command`, `rgs/status` and `rgs/path` for **writing**.
 
 Set the tolerances (RgsInputs 15–17) to a constant, e.g. 0.2 mm.
 
@@ -131,7 +151,9 @@ Every cycle (10 ms), in this order. `labview_standin.py` does exactly this:
 4. **Write** `rgs/command` = outputs[3..11] (position, velocity, torque limit) followed by
    outputs[23] (phase): 10 DBL, built with Build Array.
 5. **Write** `rgs/status` = all 28 outputs.
-6. Wait until the next 10 ms.
+6. Every 10th cycle: **`RGS_GetPath(buffer 19×5 DBL, 19, count)`** and **write** `rgs/path` =
+   [count, the first 5·count buffer values] (`[0]` when count is 0).
+7. Wait until the next 10 ms.
 
 Until the first feedback has arrived, actual = 0. The stand-in skips Execute until then. LabVIEW can
 do the same, or start the simulator first, which publishes feedback immediately.
@@ -152,7 +174,7 @@ do the same, or start the simulator first, which publishes feedback immediately.
 
 | Script | What it proves |
 |---|---|
-| `pytest` | Model bit-identical to `lvrgs_dll.Robot` over 3000 scripted commands at 100 %, 50 % and 37 % speed with two injected blocks (≤ 1e-9; actually 0). Also stall torque 95, speed factor, start/reset, array layouts, sim_control edges, Machine table, DLL texts |
+| `pytest` | Model bit-identical to `lvrgs_dll.Robot` over 3000 scripted commands at 100 %, 50 % and 37 % speed with two injected blocks (≤ 1e-9; actually 0). Also stall torque 95, speed factor, start/reset, array layouts, sim_control edges, Machine table, DLL texts, `rgs/path` parser + PLANNED PATH row formatting + keep-last, actual-velocity estimator, `--item-prefix` |
 | `loopback_check.py` | Python "fake LabVIEW" ↔ simulator through the real cwdss: lockstep data path exact plus round-trip time; free-mode rate, jitter and command-to-effect latency |
 | `e2e_check.py` | Stand-in (real DLL, Machine preset) + simulator + web server, driven only through the HTTP API: home → ack → 1 → 7 → R1 without fault; blocked engage → fault 9 → clear → fault reset → shift 3 |
 

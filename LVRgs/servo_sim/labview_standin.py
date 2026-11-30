@@ -9,7 +9,9 @@ It does exactly what the LabVIEW host VI must do every cycle (see README "LabVIE
 3. ``RGS_Execute(time_ms, inputs, outputs)``
 4. write ``rgs/command`` (10 DBL) = outputs position[3..5], velocity[6..8], torque_limit[9..11], phase[23]
 5. write ``rgs/status``  (28 DBL) = all outputs
-6. wait for the next period (10 ms)
+6. every 10th cycle: ``RGS_GetPath`` (19 rows x 5 DBL) and write ``rgs/path``
+   = [count, x0, y0, z0, phase0, row0, x1, ...] (1 + 5 * count DBL; [0] when no move is planned)
+7. wait for the next period (10 ms)
 
 The DLL is loaded through ``LVRgs/tools/lvrgs_dll.py`` and configured with a preset from
 ``LVRgs/labview/Tests/reference_configs.json`` (default ``machine``).
@@ -28,12 +30,23 @@ from typing import List, Optional, Sequence
 import nwstreams as nw
 
 import rgs_info
-from rgs_servo_sim import DEFAULT_COMMAND, DEFAULT_FEEDBACK, DEFAULT_HMI, DEFAULT_STATUS, _enable_fine_timer
+from rgs_servo_sim import _enable_fine_timer, item_url
 
 sys.path.insert(0, str(rgs_info.LVRGS / "tools"))
 import lvrgs_dll  # noqa: E402
 
 DBL_ARRAY = nw.Array(nw.DBL)
+PATH_EVERY = 10  # cycles between rgs/path writes
+
+
+def read_path(rgs: "lvrgs_dll.Rgs") -> List[float]:
+    """``RGS_GetPath`` as the rgs/path array: [count, x, y, z, phase, row, ...]."""
+    rows = rgs_info.MAX_PATH_ROWS
+    buf, n = (C.c_double * (rows * rgs_info.PATH_ROW_DBL))(), C.c_uint32()
+    code = rgs.lib.RGS_GetPath(buf, rows, C.byref(n))
+    if code != 0:
+        return [0.0]
+    return [float(n.value), *buf[:n.value * rgs_info.PATH_ROW_DBL]]
 
 
 def newest_array(values: Sequence[object], length: int) -> Optional[List[float]]:
@@ -52,12 +65,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--config-key", default="machine")
     p.add_argument("--period-ms", type=int, default=10)
     p.add_argument("--tolerance", type=float, default=0.2, help="in-position tolerance, mm (all axes)")
-    p.add_argument("--hmi-item", default=DEFAULT_HMI)
-    p.add_argument("--status-item", default=DEFAULT_STATUS)
-    p.add_argument("--command-item", default=DEFAULT_COMMAND)
-    p.add_argument("--feedback-item", default=DEFAULT_FEEDBACK)
+    p.add_argument("--item-prefix", default="rgs", metavar="PREFIX",
+                   help="default item names dstp://localhost/PREFIX/<name> (default rgs)")
+    p.add_argument("--hmi-item")
+    p.add_argument("--status-item")
+    p.add_argument("--command-item")
+    p.add_argument("--feedback-item")
+    p.add_argument("--path-item", help="planned path item ('none' disables it)")
     p.add_argument("--duration", type=float, help="stop after S seconds")
     a = p.parse_args(argv)
+    for name in ("hmi", "status", "command", "feedback", "path"):
+        if getattr(a, f"{name}_item") is None:
+            setattr(a, f"{name}_item", item_url(a.item_prefix, name))
 
     rgs = lvrgs_dll.Rgs(a.dll)
     values = rgs_info.load_config(Path(a.config_json), a.config_key)
@@ -74,6 +93,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     fb = ds.open(a.feedback_item)
     cmd = ds.open(a.command_item, mode=ds.MODE_WRITE)
     status = ds.open(a.status_item, mode=ds.MODE_WRITE)
+    path = None if a.path_item.lower() == "none" else ds.open(a.path_item, mode=ds.MODE_WRITE)
     time.sleep(0.05)
     ds.drain(hmi)  # stale value from an earlier run: wait for a fresh one
     print(f"stand-in: RGS {'.'.join(map(str, rgs.version()))}, config '{a.config_key}', "
@@ -111,6 +131,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 o = rgs.out
                 ds.write(cmd, [*o.position, *o.velocity, *o.torque_limit, o.phase], dtype=DBL_ARRAY)
                 ds.write(status, list((C.c_double * rgs_info.OUTPUTS_LEN).from_buffer_copy(o)), dtype=DBL_ARRAY)
+                if path is not None and cycles % PATH_EVERY == 0:
+                    ds.write(path, read_path(rgs), dtype=DBL_ARRAY)
                 cycles += 1
             delay = deadline - time.perf_counter()
             lateness.append(-delay * 1000)

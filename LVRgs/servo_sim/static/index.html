@@ -74,7 +74,12 @@
       <section class="panel"><h2><span>3D view</span>
         <span class="row tight"><span class="seg" id="views"><button type="button" data-v="iso" class="on">Iso</button><button type="button" data-v="top">Top</button><button type="button" data-v="front">Front</button><button type="button" data-v="side">Side</button></span><button type="button" id="clearTrail" class="small">Clear trail</button></span></h2>
         <div class="body"><canvas id="c3d" height="460"></canvas>
-          <div class="legend"><span><i style="background:var(--low)"></i>low range</span><span><i style="background:var(--high)"></i>high range</span><span><i style="background:var(--neutral)"></i>neutral</span><span><i class="ring" style="border-color:var(--target)"></i>commanded</span><span><i style="background:var(--actual)"></i>actual</span><span>drag to rotate, wheel to zoom; display height = −Z (Z 0 = lifted)</span></div>
+          <div class="legend"><span><i style="background:var(--low)"></i>low range</span><span><i style="background:var(--high)"></i>high range</span><span><i style="background:var(--neutral)"></i>neutral</span><span><i style="background:var(--path)"></i>planned path</span><span><i class="ring" style="border-color:var(--target)"></i>commanded</span><span><i style="background:var(--actual)"></i>actual</span><span>drag to rotate, wheel to zoom; display height = −Z (Z 0 = lifted)</span></div>
+        </div>
+      </section>
+      <section class="panel" id="pathPanel"><h2><span>Planned path</span> <span class="badge" id="pathInfo">idle</span></h2>
+        <div class="body"><div class="scroll"><table id="path" class="path"><thead><tr><th>#</th><th>Phase</th><th>Position</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody id="pathRows"></tbody></table></div>
+          <p class="hint" id="pathHint">No path received yet (item rgs/path, written by the RGS host every 10th cycle).</p>
         </div>
       </section>
       <div class="two">
@@ -93,7 +98,8 @@
       </section>
       <section class="panel"><h2>Axes</h2>
         <div class="body scroll">
-          <table><thead><tr><th></th><th>Cmd</th><th>Actual</th><th>Vel</th><th>Torque</th><th>Limit</th></tr></thead><tbody id="axes"></tbody></table>
+          <table class="axes"><thead><tr><th></th><th title="commanded position, mm">Cmd</th><th class="em" title="actual position from the drives (feedback), mm">Actual</th><th title="commanded velocity, mm/s">Vel</th><th class="em" title="actual velocity: change of the actual position over the last 50 ms of simulated time, mm/s">Act vel</th><th>Torque</th><th>Limit</th></tr></thead><tbody id="axes"></tbody></table>
+          <p class="hint">Positions in mm, velocities in mm/s. Vel is the commanded velocity; Act vel is derived from successive actual positions (difference / dt over 50 ms).</p>
           <div id="kvSim"></div>
         </div>
       </section>

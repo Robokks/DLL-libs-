@@ -188,3 +188,35 @@ class SimControlEdges:
             events.append(f"block engage {model.blocked} cycles" if model.blocked else "block cleared")
         self._last_block = ctl.block_cycles
         return events
+
+
+class VelocityEstimator:
+    """Actual axis velocity (mm/s) from successive feedback positions.
+
+    ``(position_now - position_then) / (t_now - t_then)`` over the samples of the last
+    ``window_ms`` of simulated time, so a single 10 ms step's jitter doesn't dominate. Before two
+    samples exist the velocity is 0."""
+
+    def __init__(self, window_ms: float = 50.0) -> None:
+        self.window_ms = window_ms
+        self.samples: List[Tuple[float, Tuple[float, ...]]] = []
+
+    def reset(self) -> None:
+        self.samples.clear()
+
+    def add(self, t_ms: float, position: Sequence[float]) -> List[float]:
+        if self.samples and t_ms <= self.samples[-1][0]:
+            self.samples.clear()  # time went back: the model was reset
+        self.samples.append((t_ms, tuple(position)))
+        while len(self.samples) > 2 and t_ms - self.samples[1][0] >= self.window_ms:
+            self.samples.pop(0)
+        return self.velocity()
+
+    def velocity(self) -> List[float]:
+        if len(self.samples) < 2:
+            return [0.0] * AXES
+        (t0, p0), (t1, p1) = self.samples[0], self.samples[-1]
+        dt = (t1 - t0) / 1000.0
+        if dt <= 0:
+            return [0.0] * AXES
+        return [(b - a) / dt for a, b in zip(p0, p1)]

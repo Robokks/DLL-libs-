@@ -125,3 +125,59 @@ def decode_status(values: Sequence[float], texts: Optional[RgsTexts] = None) -> 
         d["interlock_text"] = texts.text("interlock", d["interlock"])
         d["event_text"] = texts.text("event", d["last_event"])
     return d
+
+
+# ---------------------------------------------------------------------------- planned path
+# rgs/path item: [count, x0, y0, z0, phase0, row0, x1, ...] = 1 + 5 * count DBL, [0] when idle.
+# Row 0 is the start point (phase 0, row 0); rows 1.. are the steps, as RGS_GetPath returns them.
+PATH_ROW_DBL = 5
+MAX_PATH_ROWS = 19  # start + MAX_STEPS (18, LVRgs/src/planner.rs)
+PATH_PHASE_LABELS = {1: "Disengage", 2: "Select", 3: "Engage", 4: "Homing", 5: "Manual"}
+
+
+def encode_path(rows: Sequence[Sequence[float]]) -> List[float]:
+    """Rows of (x, y, z, phase, row) as the flat rgs/path array."""
+    out = [float(len(rows))]
+    for r in rows:
+        out.extend(float(v) for v in r[:PATH_ROW_DBL])
+    return out
+
+
+def parse_path(values: object) -> Optional[List[List[float]]]:
+    """The rgs/path array as rows [x, y, z, phase, row]; [] for an idle [0]; None if malformed.
+
+    Extra trailing elements are ignored (a host may write a fixed-size buffer)."""
+    if not isinstance(values, (list, tuple)) or not values:
+        return None
+    try:
+        v = [float(x) for x in values]
+    except (TypeError, ValueError):
+        return None
+    n = v[0]
+    if n != int(n) or not 0 <= n <= MAX_PATH_ROWS or len(v) < 1 + PATH_ROW_DBL * int(n):
+        return None
+    n = int(n)
+    return [v[1 + PATH_ROW_DBL * k:1 + PATH_ROW_DBL * (k + 1)] for k in range(n)]
+
+
+def path_position_name(row: float) -> str:
+    """Table row number 1..16 as its name (1..12, R1, R2, N-L, N-H); "–" for 0 / unknown."""
+    r = int(row)
+    return ROW_NAMES[r - 1] if 1 <= r <= ROWS else "–"
+
+
+def fmt1(v: float) -> str:
+    """One decimal, without a "-0.0"."""
+    s = f"{v:.1f}"
+    return "0.0" if s == "-0.0" else s
+
+
+def path_table_rows(rows: Sequence[Sequence[float]]) -> List[dict]:
+    """Display rows of the PLANNED PATH table: #, Phase, Position, X, Y, Z (1 decimal)."""
+    out = []
+    for i, (x, y, z, phase, row) in enumerate(r[:PATH_ROW_DBL] for r in rows):
+        out.append({"i": i, "label": "start" if i == 0 else str(i),
+                    "phase": PATH_PHASE_LABELS.get(int(phase), "–"),
+                    "position": path_position_name(row),
+                    "x": fmt1(x), "y": fmt1(y), "z": fmt1(z), "xyz": [x, y, z]})
+    return out

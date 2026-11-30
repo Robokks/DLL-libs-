@@ -6,6 +6,7 @@ const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : v.toFixed(d));
 let cfg = null, st = null, trail = [], target = null;
+let path = { rows: [], steps: 0, live: false }, curStep = -1;  // planned path (rgs/path), kept after the move
 
 async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -97,7 +98,9 @@ function render() {
     $("kvStatus").innerHTML = kv([["LabVIEW", "no status received on " + (cfg ? cfg.items.status : "")]]);
   }
   const ax = ["X", "Y", "Z"];
-  $("axes").innerHTML = ax.map((n, a) => `<tr><th>${n}</th><td>${fmt(sim.cmd.pos[a])}</td><td>${fmt(sim.pos[a])}</td><td>${fmt(sim.cmd.vel[a], 1)}</td><td class="${sim.stalled ? "stall" : ""}">${fmt(sim.torque[a], 0)}</td><td>${fmt(sim.cmd.tlim[a], 0)}</td></tr>`).join("");
+  const av = sim.act_vel || [null, null, null];
+  $("axes").innerHTML = ax.map((n, a) => `<tr><th>${n}</th><td>${fmt(sim.cmd.pos[a])}</td><td class="em">${fmt(sim.pos[a])}</td><td>${fmt(sim.cmd.vel[a], 1)}</td><td class="em">${fmt(av[a], 1)}</td><td class="${sim.stalled ? "stall" : ""}">${fmt(sim.torque[a], 0)}</td><td>${fmt(sim.cmd.tlim[a], 0)}</td></tr>`).join("");
+  renderPath(link.path, s);
   $("kvSim").innerHTML = kv([
     ["Drives", sim.stalled ? "STALLED (blocked engage)" : "following"], ["Command phase", sim.cmd.phase],
     ["Sim time", fmt(sim.sim_time_ms / 1000, 2) + " s"], ["Commands received", sim.cmd_count],
@@ -106,6 +109,28 @@ function render() {
   const p = sim.pos, last = trail[trail.length - 1];
   if (!last || Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) > 0.5) { trail.push([...p]); if (trail.length > 1500) trail.shift(); }
   drawAll();
+}
+
+// ------------------------------------------------------------ planned path
+// Rows come formatted from the server (rgs_info.path_table_rows). The last non-empty path stays
+// until a different one arrives; the current step (RgsOutputs[1]) is highlighted while it runs.
+function renderPath(p, s) {
+  if (p) path = p;
+  curStep = path.live && s && s.busy ? s.step : -1;
+  const n = path.steps;
+  badge("pathInfo", n ? `${n} STEP${n === 1 ? "" : "S"}${path.live ? "" : " · LAST"}` : "IDLE", n && path.live ? "good" : "");
+  $("pathRows").innerHTML = path.rows.map(r => `<tr class="${r.i === curStep ? "cur" : ""}"><td>${r.label}</td><td>${esc(r.phase)}</td><td>${esc(r.position)}</td><td>${r.x}</td><td>${r.y}</td><td>${r.z}</td></tr>`).join("");
+  $("path").classList.toggle("stale", !!n && !path.live);
+  $("pathHint").hidden = !!n;
+  if (!n) $("pathHint").textContent = p && p.count ? "Idle: no move planned." : `No path received yet (item ${cfg && cfg.items.path ? cfg.items.path : "rgs/path"}, written by the RGS host every 10th cycle).`;
+}
+function drawPath(g, P, dot) {
+  const pts = path.rows.map(r => r.xyz);
+  if (pts.length < 2) return;
+  g.strokeStyle = css("--path"); g.lineWidth = 3; g.globalAlpha = path.live ? 1 : 0.45; g.beginPath();
+  pts.forEach((p, i) => { const q = P(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
+  pts.forEach((p, i) => { const q = P(p), cur = i === curStep; g.fillStyle = cur ? css("--target") : css("--path"); g.beginPath(); g.arc(q[0], q[1], cur ? dot + 2 : dot, 0, 7); g.fill(); });
+  g.globalAlpha = 1;
 }
 
 // ------------------------------------------------------------ views
@@ -120,6 +145,7 @@ function sizeCanvas(cv) {
 function scenePoints() {
   const pts = cfg.table.flatMap(t => [[t.x, t.y, t.z], [t.x, t.y, 0]]);
   if (st) { pts.push(st.sim.pos, st.sim.cmd.pos); }
+  for (const r of path.rows) pts.push(r.xyz);
   return pts;
 }
 function rot([x, y, z]) {
@@ -153,6 +179,7 @@ function draw3d() {
     g.fillStyle = css("--muted"); g.font = "12px " + css("--font-num"); g.fillText(t.name, p[0] + 9, p[1] - 6);
   }
   g.globalAlpha = 0.55; for (let i = 1; i < trail.length; i++) line(trail[i - 1], trail[i], css("--muted"), 1.5); g.globalAlpha = 1;
+  drawPath(g, P, 3.5);
   if (!st) return;
   const a = st.sim.pos, c = st.sim.cmd.pos;
   line([a[0], a[1], Math.min(0, a[2]) - 40], a, css("--actual"), 4);
@@ -176,6 +203,7 @@ function draw2d(id, ia, ib, flipB, labelA, labelB) {
   }
   g.strokeStyle = css("--muted"); g.globalAlpha = 0.6; g.lineWidth = 1.5; g.beginPath();
   trail.forEach((p, i) => { const q = P(p); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); g.globalAlpha = 1;
+  drawPath(g, P, 3.5);
   if (!st) return;
   const c = P(st.sim.cmd.pos); g.strokeStyle = css("--target"); g.lineWidth = 2.5; g.beginPath(); g.arc(c[0], c[1], 9, 0, 7); g.stroke();
   const a = P(st.sim.pos); g.fillStyle = st.sim.stalled ? css("--bad") : css("--actual"); g.beginPath(); g.arc(a[0], a[1], 5, 0, 7); g.fill();
