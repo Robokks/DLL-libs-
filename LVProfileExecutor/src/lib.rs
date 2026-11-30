@@ -28,6 +28,11 @@ pub struct Config {
     pub recovery_speed_ramp: f64,
     pub recovery_torque_ramp: f64,
     pub max_gap_ms: u64,
+    pub handshake_timeout_ms: u64,
+    pub speed_limit: f64,
+    pub torque_limit: f64,
+    pub speed_tolerance: f64,
+    pub torque_tolerance: f64,
 }
 
 #[repr(C)]
@@ -50,6 +55,16 @@ pub struct ProfileIn {
     pub ack_ok: u32,
     pub external_fault: u32,
     pub ramp_phase: u32,
+    pub speed_phase: u32,
+    pub torque_phase: u32,
+    pub internal_enable: u32,
+    pub internal_scurve: u32,
+    pub override_speed: f64,
+    pub override_torque: f64,
+    pub override_dwell_ms: u64,
+    pub override_speed_ramp: f64,
+    pub override_torque_ramp: f64,
+    pub dwell_hold: u32,
 }
 
 #[repr(C)]
@@ -85,6 +100,29 @@ pub struct ProfileOut {
     pub monitor_valid: u32,
     pub timing_gap: u32,
     pub checkpoint_request: u32,
+    pub internal_speed: f64,
+    pub internal_torque: f64,
+    pub internal_valid: u32,
+    pub internal_over: u32,
+    pub speed_ramps: u64,
+    pub speed_deramps: u64,
+    pub torque_ramps: u64,
+    pub torque_deramps: u64,
+    pub speed_avg: f64,
+    pub torque_avg: f64,
+    pub speed_max_error: f64,
+    pub torque_max_error: f64,
+    pub speed_within_pct: f64,
+    pub torque_within_pct: f64,
+    pub monitor_samples: u64,
+    pub total_elapsed_ms: u64,
+    pub loop_ms: u64,
+    pub max_loop_ms: u64,
+    pub missed_loops: u64,
+    pub execution_us: f64,
+    pub max_execution_us: f64,
+    pub timeout: u32,
+    pub override_active: u32,
 }
 
 #[repr(C)]
@@ -195,6 +233,33 @@ const COMPLETE:u32=12; const ERROR:u32=13;
 const ACK_INTERLOCK:u32=1; const ACK_DRIVE:u32=2; const ACK_OFF:u32=3;
 const ACK_SHIFT:u32=4; const ACK_RAMP:u32=5;
 
+#[derive(Default)]
+struct RampWatch { id:u64, start:u64, speed:f64, torque:f64, sr:f64, tr:f64, sp:u32,tp:u32, counts:[u64;4] }
+impl RampWatch {
+ fn fraction(elapsed:u64,duration:f64,smooth:bool)->f64{
+   let x=if duration<=0.{1.}else{(elapsed as f64/1000./duration).clamp(0.,1.)};
+   if smooth{x*x*(3.-2.*x)}else{x}
+ }
+ fn observe(&mut self,id:u64,i:&ProfileIn,active:bool){
+   if self.id!=id {self.id=id;self.start=i.now_ms;self.speed=i.actual_speed;self.torque=i.actual_torque;self.sp=0;self.tp=0;}
+   for (phase,prev,k) in [(i.speed_phase,&mut self.sp,0usize),(i.torque_phase,&mut self.tp,2usize)] {
+     if active&&phase!=*prev&&matches!(phase,1|2){self.counts[k+(phase-1) as usize]=self.counts[k+(phase-1) as usize].saturating_add(1);}
+     *prev=if active{phase}else{0};
+   }
+ }
+}
+#[derive(Default)]
+struct Stats { n:u64, speed:f64, torque:f64, se:f64,te:f64, sw:u64,tw:u64 }
+impl Stats {
+ fn add(&mut self,i:&ProfileIn,s:f64,t:f64,c:&Config){
+   self.n=self.n.saturating_add(1);let n=self.n as f64;
+   self.speed+=(i.actual_speed-self.speed)/n;self.torque+=(i.actual_torque-self.torque)/n;
+   let se=(i.actual_speed-s).abs();let te=(i.actual_torque-t).abs();
+   self.se=self.se.max(se);self.te=self.te.max(te);
+   if se<=c.speed_tolerance{self.sw=self.sw.saturating_add(1);}
+   if te<=c.torque_tolerance{self.tw=self.tw.saturating_add(1);}
+ }
+}
 fn finite(v:&[f64])->bool {v.iter().all(|x|x.is_finite())}
 fn nonneg(v:&[f64])->bool {finite(v)&&v.iter().all(|x|*x>=0.0)}
 fn near(v:f64,target:f64,tol:f64)->bool {v.is_finite()&&(v-target).abs()<=tol}
@@ -211,13 +276,14 @@ pub struct Profile {
     dwell:u64,total:u64,last:Option<u64>,request:u64,kind:u32,cmd:u64,
     speed:f64,torque:f64,sr:f64,tr:f64,log_id:u64,last_log:u64,phase:u32,
     ramp_count:u64,deramp_count:u64,recover:bool,after_drive:u32,cmd_result:i32,
+    watch:RampWatch,stats:Stats,elapsed:u64,max_loop:u64,missed:u64,max_exec:f64,request_start:u64,timeout:bool,override_step:Option<Step>,
 }
 fn validate(s:&[Step],c:&Config)->bool{
-    if c.cycles==0||c.drive_off_shift>1||c.max_gap_ms==0||
+    if c.cycles==0||c.drive_off_shift>1||c.max_gap_ms==0||!nonneg(&[c.speed_limit,c.torque_limit,c.speed_tolerance,c.torque_tolerance])||
        !nonneg(&[c.gear_rpm,c.zero_torque,c.gear_speed_tol,c.gear_ramp,c.recovery_speed_ramp,c.recovery_torque_ramp]){return false}
     for (i,x) in s.iter().enumerate(){
         if x.id==0||x.repeats==0||!finite(&[x.speed,x.torque])||
-           !nonneg(&[x.speed_ramp,x.torque_ramp])||s[..i].iter().any(|y|y.id==x.id)||
+           !nonneg(&[x.speed_ramp,x.torque_ramp])||(c.speed_limit>0.&&x.speed.abs()>c.speed_limit)||(c.torque_limit>0.&&x.torque.abs()>c.torque_limit)||s[..i].iter().any(|y|y.id==x.id)||
            (x.block==0&&x.repeats!=1){return false}
         if x.block!=0 {
             if i>0&&s[i-1].block==x.block {
@@ -232,16 +298,18 @@ impl Profile{
     fn new(steps:Vec<Step>,cfg:Config,seed:u64)->Self{
         Self{steps,cfg,index:0,state:IDLE,cycle:1,block_cycle:1,dwell:0,total:0,last:None,
         request:seed,kind:0,cmd:0,speed:0.,torque:0.,sr:0.,tr:0.,log_id:0,last_log:0,
-        phase:0,ramp_count:0,deramp_count:0,recover:false,after_drive:PREP,cmd_result:0}
+        phase:0,ramp_count:0,deramp_count:0,recover:false,after_drive:PREP,cmd_result:0,watch:RampWatch::default(),stats:Stats::default(),elapsed:0,max_loop:0,missed:0,max_exec:0.,request_start:0,timeout:false,override_step:None}
     }
     fn req(&mut self,kind:u32){
-        if let Some(v)=self.request.checked_add(1){self.request=v;self.kind=kind;}
+        if let Some(v)=self.request.checked_add(1){self.request=v;self.kind=kind;self.request_start=self.last.unwrap_or(0);}
         else{self.state=ERROR;self.kind=0;}
     }
     fn ack(&self,i:&ProfileIn,k:u32)->bool{
         self.kind==k&&i.ack_kind==k&&i.ack_id==self.request&&i.ack_ok==1
     }
+    fn active_step(&self)->Step{self.override_step.unwrap_or(self.steps[self.index])}
     fn advance(&mut self){
+        self.override_step=None;self.stats=Stats::default();
         let s=self.steps[self.index];
         let end=self.index+1==self.steps.len()||self.steps[self.index+1].block!=s.block;
         if s.block!=0&&end&&self.block_cycle<s.repeats{
@@ -256,17 +324,19 @@ impl Profile{
         self.dwell=0;self.state=PREP;self.kind=0;
     }
     fn start_ramp(&mut self){
-        let s=self.steps[self.index];
+        let s=self.active_step();
         self.speed=s.speed;self.torque=s.torque;
         self.sr=if self.recover{s.speed_ramp.max(self.cfg.recovery_speed_ramp)}else{s.speed_ramp};
         self.tr=if self.recover{s.torque_ramp.max(self.cfg.recovery_torque_ramp)}else{s.torque_ramp};
         self.state=RAMP;self.req(ACK_RAMP);
     }
     fn tick(&mut self,i:ProfileIn)->ProfileOut{
-        let old=self.state;
+        let timer=std::time::Instant::now();let old=self.state;let old_request=self.request;
         let gap=self.last.is_some_and(|v|i.now_ms<v||i.now_ms-v>self.cfg.max_gap_ms);
         let dt=self.last.map_or(0,|v|i.now_ms.saturating_sub(v));
         self.last=Some(i.now_ms);
+        self.max_loop=self.max_loop.max(dt);if gap{self.missed=self.missed.saturating_add((dt/50).saturating_sub(1).max(1));}
+        if !matches!(old,IDLE|STOPPED|COMPLETE|ERROR)&&!gap{self.elapsed=self.elapsed.saturating_add(dt);}
         let feedback=i.feedback_valid==1&&finite(&[i.actual_speed,i.actual_torque]);
         let mut checkpoint=false;
         let mut changed=false;
@@ -277,26 +347,42 @@ impl Profile{
             match i.command {
                 1 if matches!(self.state,IDLE|STOPPED|COMPLETE)=> {
                     self.index=0;self.cycle=1;self.block_cycle=1;self.dwell=0;self.total=0;
-                    self.ramp_count=0;self.deramp_count=0;self.phase=0;
+                    self.ramp_count=0;self.deramp_count=0;self.phase=0;self.watch=RampWatch::default();self.stats=Stats::default();self.elapsed=0;self.override_step=None;self.timeout=false;
                     self.speed=if feedback{i.actual_speed}else{0.};
                     self.torque=if feedback{i.actual_torque}else{0.};
                     self.recover=true;self.state=PREP;self.kind=0;
                 }
                 2 if matches!(self.state,PREP|INTERLOCK|DRIVE|UNLOAD|SHIFT_SPEED|OFF|SHIFT|RAMP|DWELL|PAUSED)=>{self.state=STOPPED;self.kind=0;}
                 3 if matches!(self.state,DWELL|RAMP)=>{self.state=PAUSED;self.kind=0;}
-                4 if self.state==PAUSED||self.state==STOPPED=>{self.state=PREP;self.recover=true;self.kind=0;}
+                4 if self.state==PAUSED||self.state==STOPPED=>{self.state=PREP;self.recover=true;self.kind=0;self.timeout=false;}
                 5 if matches!(self.state,DWELL|RAMP|PAUSED)=>{self.advance();self.recover=true;}
                 6 if matches!(self.state,DWELL|RAMP|PAUSED)=>{
                     if let Some(n)=self.steps.iter().position(|x|x.id==i.jump_step){
                         if self.steps[n].block!=self.steps[self.index].block{self.block_cycle=1;}
-                        self.index=n;self.dwell=0;self.state=PREP;self.kind=0;self.recover=true;
+                        self.index=n;self.dwell=0;self.override_step=None;self.stats=Stats::default();self.state=PREP;self.kind=0;self.recover=true;
                     }else{self.cmd_result=-2;}
                 }
                 7=>{checkpoint=true;}
+                8 if matches!(self.state,DWELL|RAMP|PAUSED)=>{
+                    if finite(&[i.override_speed,i.override_torque])&&nonneg(&[i.override_speed_ramp,i.override_torque_ramp])
+                       &&(self.cfg.speed_limit==0.||i.override_speed.abs()<=self.cfg.speed_limit)
+                       &&(self.cfg.torque_limit==0.||i.override_torque.abs()<=self.cfg.torque_limit)
+                       &&i.override_dwell_ms>=self.dwell {
+                        let mut v=self.steps[self.index];v.speed=i.override_speed;v.torque=i.override_torque;
+                        v.speed_ramp=i.override_speed_ramp;v.torque_ramp=i.override_torque_ramp;v.dwell_ms=i.override_dwell_ms;
+                        self.override_step=Some(v);self.state=PREP;self.recover=true;self.kind=0;self.stats=Stats::default();
+                    }else{self.cmd_result=-2;}
+                }
+                9 if self.override_step.is_some()&&matches!(self.state,DWELL|RAMP|PAUSED)=>{
+                    self.override_step=None;self.state=PREP;self.kind=0;self.recover=true;self.stats=Stats::default();
+                }
+                10 if matches!(self.state,DWELL|RAMP|PAUSED)=>{
+                    self.dwell=0;self.state=PREP;self.kind=0;self.recover=true;self.stats=Stats::default();
+                }
                 _=>{self.cmd_result=-3;}
             }
         }
-        let s=self.steps[self.index];
+        let s=self.active_step();
         if !changed {
             match self.state {
                 PREP if feedback&&i.drive_permit==1=>{
@@ -329,7 +415,8 @@ impl Profile{
                 RAMP if self.ack(&i,ACK_RAMP)&&i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear=>{
                     self.state=DWELL;self.kind=0;self.recover=false;
                 }
-                DWELL if i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear&&!gap=>{
+                DWELL if i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear&&!gap&&i.dwell_hold==0=>{
+                    if feedback{self.stats.add(&i,s.speed,s.torque,&self.cfg);}
                     let add=dt.min(s.dwell_ms.saturating_sub(self.dwell));
                     self.dwell=self.dwell.saturating_add(add);self.total=self.total.saturating_add(add);
                     if self.dwell>=s.dwell_ms{self.advance();}
@@ -337,10 +424,19 @@ impl Profile{
                 _=>{}
             }
         }
+        if self.kind!=0&&self.cfg.handshake_timeout_ms>0&&i.now_ms.saturating_sub(self.request_start)>self.cfg.handshake_timeout_ms{
+            self.state=ERROR;self.kind=0;self.timeout=true;
+        }
         if matches!(self.state,RAMP|DWELL|UNLOAD|SHIFT_SPEED)&&i.drive_permit!=1{
             self.state=STOPPED;self.kind=0;
         }
         let active=matches!(self.state,DRIVE|UNLOAD|SHIFT_SPEED|OFF|SHIFT|RAMP|DWELL|PAUSED);
+        let ramping=matches!(self.state,RAMP|UNLOAD|SHIFT_SPEED);
+        if feedback{self.watch.observe(self.request,&i,ramping&&old_request==self.request);}
+        let e=i.now_ms.saturating_sub(self.watch.start);
+        let fs=RampWatch::fraction(e,self.sr,i.internal_scurve==1);let ft=RampWatch::fraction(e,self.tr,i.internal_scurve==1);
+        let iv=i.internal_enable==1&&feedback&&matches!(self.state,RAMP|DWELL)&&self.watch.id==self.request;
+        let ispeed=self.watch.speed+(self.speed-self.watch.speed)*fs;let itorque=self.watch.torque+(self.torque-self.watch.torque)*ft;
         let phase=if matches!(self.state,RAMP|UNLOAD|SHIFT_SPEED){i.ramp_phase}else{0};
         if phase!=self.phase {
             if phase==1{self.ramp_count=self.ramp_count.saturating_add(1);}
@@ -350,7 +446,7 @@ impl Profile{
         let log_ms=if self.state==DWELL{s.log_dwell_ms}else if phase==1{s.log_ramp_ms}else if phase==2{s.log_deramp_ms}else{0};
         let log=active&&log_ms!=0&&(old!=self.state||i.now_ms.saturating_sub(self.last_log)>=log_ms as u64);
         if log{self.log_id=self.log_id.saturating_add(1);self.last_log=i.now_ms;}
-        let step=self.steps[self.index];
+        let step=self.active_step();let exec=timer.elapsed().as_secs_f64()*1e6;self.max_exec=self.max_exec.max(exec);
         ProfileOut{state:self.state,step_id:step.id,block_id:step.block,block_cycle:self.block_cycle,
             profile_cycle:self.cycle,gear:step.gear,interlock:step.interlock,request_id:self.request,
             request_kind:self.kind,command_ack:self.cmd,command_result:self.cmd_result,
@@ -363,7 +459,16 @@ impl Profile{
             log_trigger:u32::from(log),log_id:self.log_id,ramp_count:self.ramp_count,deramp_count:self.deramp_count,
             speed_error:if feedback{i.actual_speed-step.speed}else{0.},torque_error:if feedback{i.actual_torque-step.torque}else{0.},
             monitor_valid:u32::from(feedback),timing_gap:u32::from(gap),
-            checkpoint_request:u32::from(checkpoint||old!=self.state)}
+            checkpoint_request:u32::from(checkpoint||old!=self.state),
+            internal_speed:if iv{ispeed}else{0.},internal_torque:if iv{itorque}else{0.},
+            internal_valid:u32::from(iv),internal_over:u32::from(iv&&fs>=1.&&ft>=1.),
+            speed_ramps:self.watch.counts[0],speed_deramps:self.watch.counts[1],torque_ramps:self.watch.counts[2],torque_deramps:self.watch.counts[3],
+            speed_avg:self.stats.speed,torque_avg:self.stats.torque,speed_max_error:self.stats.se,torque_max_error:self.stats.te,
+            speed_within_pct:if self.stats.n>0{100.*self.stats.sw as f64/self.stats.n as f64}else{0.},
+            torque_within_pct:if self.stats.n>0{100.*self.stats.tw as f64/self.stats.n as f64}else{0.},
+            monitor_samples:self.stats.n,total_elapsed_ms:self.elapsed,loop_ms:dt,max_loop_ms:self.max_loop,
+            missed_loops:self.missed,execution_us:exec,max_execution_us:self.max_exec,timeout:u32::from(self.timeout),
+            override_active:u32::from(self.override_step.is_some())}
     }
 }
 #[no_mangle]
@@ -469,6 +574,49 @@ pub unsafe extern "C" fn LVP_CalculatePowerEfficiency(p:*const PowerPoint,np:u32
     if !good(o){return -1} for(j,x)in b.iter().enumerate(){unsafe{o.add(j).write(power(p,q,*x));}}0
 }
 
+#[repr(C)]
+#[derive(Clone,Copy,Default,Debug)]
+pub struct Checkpoint {
+    pub fingerprint: u64,
+    pub step_id: u32,
+    pub cycle: u32,
+    pub block_cycle: u32,
+    pub dwell_ms: u64,
+    pub total_dwell_ms: u64,
+    pub elapsed_ms: u64,
+    pub speed_ramps: u64,
+    pub speed_deramps: u64,
+    pub torque_ramps: u64,
+    pub torque_deramps: u64,
+}
+
+fn fingerprint(p:&Profile)->u64 {
+    let mut h=0xcbf29ce484222325u64;
+    let mut add=|v:u64|{for b in v.to_le_bytes(){h^=b as u64;h=h.wrapping_mul(0x100000001b3);}};
+    add(p.steps.len() as u64);add(p.cfg.cycles as u64);add(p.cfg.drive_off_shift as u64);
+    for v in [p.cfg.gear_rpm,p.cfg.zero_torque,p.cfg.gear_speed_tol,p.cfg.gear_ramp,p.cfg.recovery_speed_ramp,p.cfg.recovery_torque_ramp,p.cfg.speed_limit,p.cfg.torque_limit,p.cfg.speed_tolerance,p.cfg.torque_tolerance]{add(v.to_bits());}
+    add(p.cfg.max_gap_ms);add(p.cfg.handshake_timeout_ms);
+    for x in &p.steps{for v in [x.id as u64,x.gear as u64,x.interlock as u64,x.block as u64,x.repeats as u64,x.speed.to_bits(),x.torque.to_bits(),x.speed_ramp.to_bits(),x.torque_ramp.to_bits(),x.dwell_ms,x.log_ramp_ms as u64,x.log_deramp_ms as u64,x.log_dwell_ms as u64]{add(v);}}
+    h
+}
+#[no_mangle]
+pub unsafe extern "C" fn LVP_GetCheckpoint(p:*const Profile,o:*mut Checkpoint)->i32{
+ if !good(p)||!good(o){return -1} let p=unsafe{&*p};
+ if p.override_step.is_some()||matches!(p.state,IDLE|COMPLETE|ERROR){return -2}
+ let x=Checkpoint{fingerprint:fingerprint(p),step_id:p.steps[p.index].id,cycle:p.cycle,block_cycle:p.block_cycle,dwell_ms:p.dwell,total_dwell_ms:p.total,elapsed_ms:p.elapsed,
+ speed_ramps:p.watch.counts[0],speed_deramps:p.watch.counts[1],torque_ramps:p.watch.counts[2],torque_deramps:p.watch.counts[3]};
+ unsafe{o.write(x);}0
+}
+#[no_mangle]
+pub unsafe extern "C" fn LVP_RestoreCheckpoint(p:*mut Profile,c:*const Checkpoint)->i32{
+ if !good(p){return -1} let Some(c)=(unsafe{rd(c)})else{return -1};let p=unsafe{&mut *p};
+ if p.state!=IDLE||c.fingerprint!=fingerprint(p)||c.cycle==0||c.cycle>p.cfg.cycles{return -2}
+ let Some(n)=p.steps.iter().position(|x|x.id==c.step_id)else{return -2};
+ if c.block_cycle==0||c.block_cycle>p.steps[n].repeats||c.dwell_ms>p.steps[n].dwell_ms||c.total_dwell_ms<c.dwell_ms{return -2}
+ p.index=n;p.cycle=c.cycle;p.block_cycle=c.block_cycle;p.dwell=c.dwell_ms;p.total=c.total_dwell_ms;p.elapsed=c.elapsed_ms;
+ p.watch.counts=[c.speed_ramps,c.speed_deramps,c.torque_ramps,c.torque_deramps];p.state=STOPPED;p.recover=true;0
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -510,6 +658,15 @@ mod tests{
         assert!((power(&p,&q,b).efficiency-90.).abs()<1e-10);}
     #[test]fn independent_instances(){let mut a=Profile::new(vec![step(1)],cfg(),1);let mut b=Profile::new(vec![step(2)],cfg(),100);
         a.advance();assert_eq!(a.cycle,2);assert_eq!(b.tick(ProfileIn::default()).step_id,2);assert_eq!(b.cycle,1);}
+    #[test]fn checkpoint_roundtrip(){
+        let mut p=Profile::new(vec![step(1)],cfg(),10);p.state=DWELL;p.dwell=50;p.total=50;
+        let mut c=Checkpoint::default();assert_eq!(unsafe{LVP_GetCheckpoint(&p,&mut c)},0);
+        let mut q=Profile::new(vec![step(1)],cfg(),100);assert_eq!(unsafe{LVP_RestoreCheckpoint(&mut q,&c)},0);
+        assert_eq!((q.state,q.dwell),(STOPPED,50));c.fingerprint^=1;
+        let mut r=Profile::new(vec![step(1)],cfg(),200);assert_eq!(unsafe{LVP_RestoreCheckpoint(&mut r,&c)},-2);
+    }
+    #[test]fn invalid_limit(){let mut c=cfg();c.speed_limit=100.;assert!(!validate(&[step(1)],&c));}
+    #[test]fn ramp_fraction(){assert_eq!(RampWatch::fraction(500,1.,false),0.5);assert_eq!(RampWatch::fraction(1000,1.,true),1.);}
     #[test]fn million_ratio_calls(){let x=RatioIn{input_rpm:1500.,output_rpm:300.,expected:5.,tolerance_pct:1.,min_rpm:5.,enabled:1,valid:1,..RatioIn::default()};
         let t=std::time::Instant::now();for _ in 0..1_000_000{assert_eq!(ratio(std::hint::black_box(x)).within,1);}
         eprintln!("ratio million calls: {:?}",t.elapsed());}

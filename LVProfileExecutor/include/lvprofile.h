@@ -29,6 +29,11 @@ typedef struct Config {
     double recovery_speed_ramp;
     double recovery_torque_ramp;
     uint64_t max_gap_ms;
+    uint64_t handshake_timeout_ms;
+    double speed_limit;
+    double torque_limit;
+    double speed_tolerance;
+    double torque_tolerance;
 } Config;
 typedef struct ProfileIn {
     uint64_t now_ms;
@@ -48,6 +53,16 @@ typedef struct ProfileIn {
     uint32_t ack_ok;
     uint32_t external_fault;
     uint32_t ramp_phase;
+    uint32_t speed_phase;
+    uint32_t torque_phase;
+    uint32_t internal_enable;
+    uint32_t internal_scurve;
+    double override_speed;
+    double override_torque;
+    uint64_t override_dwell_ms;
+    double override_speed_ramp;
+    double override_torque_ramp;
+    uint32_t dwell_hold;
 } ProfileIn;
 typedef struct ProfileOut {
     uint32_t state;
@@ -80,6 +95,29 @@ typedef struct ProfileOut {
     uint32_t monitor_valid;
     uint32_t timing_gap;
     uint32_t checkpoint_request;
+    double internal_speed;
+    double internal_torque;
+    uint32_t internal_valid;
+    uint32_t internal_over;
+    uint64_t speed_ramps;
+    uint64_t speed_deramps;
+    uint64_t torque_ramps;
+    uint64_t torque_deramps;
+    double speed_avg;
+    double torque_avg;
+    double speed_max_error;
+    double torque_max_error;
+    double speed_within_pct;
+    double torque_within_pct;
+    uint64_t monitor_samples;
+    uint64_t total_elapsed_ms;
+    uint64_t loop_ms;
+    uint64_t max_loop_ms;
+    uint64_t missed_loops;
+    double execution_us;
+    double max_execution_us;
+    uint32_t timeout;
+    uint32_t override_active;
 } ProfileOut;
 typedef struct ShutdownConfig {
     double torque_ramp;
@@ -153,10 +191,25 @@ typedef struct PowerOut {
     uint32_t valid;
     uint32_t above100;
 } PowerOut;
+typedef struct Checkpoint {
+    uint64_t fingerprint;
+    uint32_t step_id;
+    uint32_t cycle;
+    uint32_t block_cycle;
+    uint64_t dwell_ms;
+    uint64_t total_dwell_ms;
+    uint64_t elapsed_ms;
+    uint64_t speed_ramps;
+    uint64_t speed_deramps;
+    uint64_t torque_ramps;
+    uint64_t torque_deramps;
+} Checkpoint;
 typedef struct Profile Profile;
 typedef struct Shutdown Shutdown;
 Profile* LVP_CreateProfile(const Step*,uint32_t,const Config*,uint64_t);
 void LVP_DestroyProfile(Profile*);
+int32_t LVP_GetCheckpoint(const Profile*,Checkpoint*);
+int32_t LVP_RestoreCheckpoint(Profile*,const Checkpoint*);
 int32_t LVP_ExecuteProfile(Profile*,const ProfileIn*,ProfileOut*);
 Shutdown* LVP_CreateShutdown(const ShutdownConfig*);
 void LVP_DestroyShutdown(Shutdown*);
