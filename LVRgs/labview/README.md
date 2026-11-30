@@ -17,7 +17,8 @@ Target: Windows. NI Linux RT comes later.
 | 5 | `RGS Init.vi`, `RGS Configure.vi`, `RGS Close.vi` | done: test against the DLL passes (5009 before Init, 0 with the default config, 5004 with select speed 0, Close runs on an incoming error) |
 | 6 | `RGS Execute Arrays.vi`, `RGS Execute.vi` | built: test against the DLL passes (5009 before Init, 5008 for 20/27 elements with no DLL call, Not Homed / gear -99 at start, 97 cycles equal to Python within 1e-9); waiting for the user test |
 | 7 | `RGS Get Trace.vi`, `RGS Get Path.vi` | built: test against the DLL passes (5009 before Init, path in the middle of the gear-1 shift (3 rows) and full trace (11 rows) equal to Python with max difference 0, Count 0 when idle, Max Rows 3 returns the 3 oldest events); waiting for the user test |
-| 8-9 | Host Example, Unit Test | not started |
+| 8 | `Examples/RGS Host Example.vi` + 9 `RGS Example ...` subVIs | built: Internal Model run (Home, Ack, gear 1, gear 7 High: Ready, no fault, loop 9-10 ms, 0 late) and DataSocket run with the Python simulator and web console (home+ack 2.4 s, shifts 1 / 7 / R1 in 1.9 / 3.7 / 6.4 s, no fault, status 99-100/s); waiting for the user test |
+| 9 | Unit Test | not started |
 
 ## Library `LVRgs.lvlib`
 
@@ -45,10 +46,36 @@ Target: Windows. NI Linux RT comes later.
 | Tests | `RGS Pack Config Test.vi`, `RGS Pack IO Test.vi` | - | compare with `Tests/reference_configs.json` and fixed arrays |
 | Tests | `RGS Execute Test.vi`, `RGS Execute Replay.vi` | - | replays `Tests/execute_reference.json` (made by `Tests/make_execute_reference.py` with `tools/lvrgs_dll.py`) and compares all 28 outputs per cycle |
 | Tests | `RGS Trace Path Test.vi`, `RGS Trace Path Replay.vi`, `RGS Test Max Difference.vi` | - | replays `Tests/trace_path_reference.json` (made by `Tests/make_trace_path_reference.py`) and compares Get Path at the mid-shift cycle and Get Trace at the end element by element; idle path and Max Rows 3 cases |
+| Examples | `RGS Host Example.vi` | - | top-level host loop (step 8): Init, Configure, 10 ms loop with RGS Execute Arrays, Close on every exit path; servo by the internal robot model or by the Python simulator over DataSocket |
+| Examples | `RGS Example Robot Model.vi` | - | robot model: each axis moves toward the command at the commanded velocity, torque 10 (as `tools/lvrgs_dll.py` Robot); state = 7-DBL feedback array |
+| Examples | `RGS Example Panel HMI.vi` | - | panel controls to the 12-DBL HMI array (RgsInputs 0-11, rgs/hmi layout); buttons as levels |
+| Examples | `RGS Example Build Inputs.vi` | - | HMI and feedback into the 21-DBL inputs with Replace Array Subset; First Feedback Received |
+| Examples | `RGS Example Loop Timing.vi` | - | loop period, late iterations (> 15 ms), dt for the model |
+| Examples | `RGS Example Command.vi` | - | rgs/command = RgsOutputs 3-11 + 23 (10 DBL) |
+| Examples | `RGS Example Display.vi` | - | HMI update every 10th cycle: Status Texts, Trail, Get Path while busy, XYZ Plot |
+| Examples | `RGS Example Status Texts.vi` | - | Unpack Outputs; fault/interlock/location/event texts via RGS Get Text only when the ID changes; gear as text |
+| Examples | `RGS Example Trail.vi`, `RGS Example XYZ Plot.vi` | - | fixed-size circular trail (200 x 3, NaN = empty); X-Y and Y-Z graphs with gear table, planned path, trail, commanded, actual |
 | Controls | `RGS Config.ctl`, `RGS Gear Row.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` and 9 enums | - | every element's description gives its C offset |
 
 The Get Text VIs are for the HMI loop only (string work), not for time-critical loops.
 Enum values equal the DLL values, except `RGS Target Gear` (items 1..12, R1, R2, N): Pack maps it to the IDs 1..12, -1, -2, 0.
+
+## Host example (`Examples/RGS Host Example.vi`)
+
+Put a copy of `lvrgs.dll` (x64) in `Examples/` too (gitignored).
+
+* **Internal Model** (no Python): set Servo Source = Internal Model and Run. Home, then Operator Ack,
+  then Target Gear / Target Range and Start. Gear 7 and 8 are High range in the Machine preset.
+* **DataSocket (Python servo sim)**: start `cwdss.exe`, then the simulator and web console
+  (`LVRgs/servo_sim`: `.venv\Scripts\python rgs_servo_sim.py --web 8780`, http://localhost:8780), then
+  run the VI with Servo Source = DataSocket (Python servo sim). HMI Source = Web (rgs/hmi) lets the web
+  console operate the RGS; Front Panel uses this panel. The web badge shows the host alive at ~100/s.
+* Loop: While Loop + Wait Until Next ms Multiple (10 ms); the timer value is the RGS Execute time.
+  Inputs (21 DBL) and outputs (28 DBL) stay in shift registers; Execute is skipped until the first
+  feedback. Readers open in mode Read, writers in mode Write (a later Python writer is not refused).
+* Buttons are levels (Switch Until Released); the DLL detects the edges. Stop is Latch When Released.
+* Stop or any error ends the loop; the DataSocket connections are closed, their errors merged with the
+  loop error, and RGS Close runs on every exit path.
 
 ## Call Library Function node settings (every node)
 

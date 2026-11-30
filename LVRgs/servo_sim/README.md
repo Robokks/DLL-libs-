@@ -76,7 +76,8 @@ is local files only (no CDN, works offline).
    ```
    Then open http://localhost:8780. Port 8765 and 8080 are taken on this PC. The server binds
    exclusively, so a busy port fails at start.
-3. **The RGS host**: either the LabVIEW host VI (next section) or the Python stand-in:
+3. **The RGS host**: either the LabVIEW host VI `LVRgs/labview/Examples/RGS Host Example.vi` (Servo Source =
+   DataSocket (Python servo sim), HMI Source = Web (rgs/hmi) to operate it from the browser) or the Python stand-in:
    ```powershell
    .venv\Scripts\python labview_standin.py            # Machine preset, 10 ms
    ```
@@ -105,6 +106,12 @@ Web API (for scripts):
 * `POST /api/sim` with `{"speed_pct": 50}`, `{"block_cycles": 300}` or `{"reset": true, "start": [x, y, z]}`
 
 ## What the LabVIEW host VI must do
+
+`LVRgs/labview/Examples/RGS Host Example.vi` implements this (step 8). Measured 2026-11-30 with this
+simulator and web console, driven through the HTTP API: home + ack 2.4 s, shifts 1 / 7 / R1 in
+1.9 / 3.7 / 6.4 s with no fault and no retry, status 99-100/s, status age 4.5-11 ms, command age
+1.7-8 ms, web press to DLL reaction 51-91 ms. Its readers open in LabVIEW mode Read: a Python writer
+that opened a test item (`rgs/probe_mode3`) after a LabVIEW Read open of it was accepted (no item busy).
 
 Before the loop: `RGS_Init` and `RGS_Configure` (e.g. the `machine` preset). Open DataSocket
 connections:

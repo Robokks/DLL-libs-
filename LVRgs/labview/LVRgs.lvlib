@@ -20,6 +20,18 @@
 		<Item Name="RGS Target Gear.ctl" Type="VI" URL="../Controls/IO/RGS Target Gear.ctl"/>
 		<Item Name="RGS Torque Unit.ctl" Type="VI" URL="../Controls/Config/RGS Torque Unit.ctl"/>
 	</Item>
+	<Item Name="Examples" Type="Folder">
+		<Item Name="RGS Example Build Inputs.vi" Type="VI" URL="../Examples/RGS Example Build Inputs.vi"/>
+		<Item Name="RGS Example Command.vi" Type="VI" URL="../Examples/RGS Example Command.vi"/>
+		<Item Name="RGS Example Display.vi" Type="VI" URL="../Examples/RGS Example Display.vi"/>
+		<Item Name="RGS Example Loop Timing.vi" Type="VI" URL="../Examples/RGS Example Loop Timing.vi"/>
+		<Item Name="RGS Example Panel HMI.vi" Type="VI" URL="../Examples/RGS Example Panel HMI.vi"/>
+		<Item Name="RGS Example Robot Model.vi" Type="VI" URL="../Examples/RGS Example Robot Model.vi"/>
+		<Item Name="RGS Example Status Texts.vi" Type="VI" URL="../Examples/RGS Example Status Texts.vi"/>
+		<Item Name="RGS Example Trail.vi" Type="VI" URL="../Examples/RGS Example Trail.vi"/>
+		<Item Name="RGS Example XYZ Plot.vi" Type="VI" URL="../Examples/RGS Example XYZ Plot.vi"/>
+		<Item Name="RGS Host Example.vi" Type="VI" URL="../Examples/RGS Host Example.vi"/>
+	</Item>
 	<Item Name="Private" Type="Folder">
 		<Item Name="RGS Error Converter.vi" Type="VI" URL="../Private/RGS Error Converter.vi">
 			<Property Name="NI.LibItem.Scope" Type="Int">2</Property>
