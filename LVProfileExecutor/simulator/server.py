@@ -111,7 +111,10 @@ class Sim:
             except (OSError,KeyError,ValueError,TypeError):pass
         raise ValueError("No matching checkpoint")
     @staticmethod
-    def phase(a,b):return 0 if a==b else 1 if abs(b)>abs(a) and a*b>=0 else 2
+    def phase(a,b,current):
+        if a==b:return 0
+        if a*b<0:return 2 if current*a>0 else 1
+        return 1 if abs(b)>abs(a) else 2
     def plant(self,key,sp,tq,sr,tr):
         k=(key,sp,tq,sr,tr)
         if self.ramp is None or self.ramp[0]!=k:self.ramp=(k,self.now,self.speed,self.torque)
@@ -123,7 +126,7 @@ class Sim:
             self.speed=self.model.speed_fb;self.torque=self.model.torque_fb
             fs=1 if done else min(fs,.999);ft=1 if done else min(ft,.999)
         if self.inject=="stuck_torque":self.torque=100.;ft=0
-        return fs>=1 and ft>=1,self.phase(a,sp) if fs<1 else 0,self.phase(b,tq) if ft<1 else 0
+        return fs>=1 and ft>=1,self.phase(a,sp,self.speed) if fs<1 else 0,self.phase(b,tq,self.torque) if ft<1 else 0
     def tick(self,cmd=0,**kw):
         self.now+=50;self.calls+=1;p=self.o;old=(p.state,p.step_id,p.block_cycle,p.profile_cycle);kind=p.request_kind;ack=sp=tp=0
         if not self.shutdown:
@@ -147,7 +150,7 @@ class Sim:
         if self.l.LVP_ExecuteProfile(self.p,C.byref(i),C.byref(self.o)):raise RuntimeError("Native call rejected")
         self.lat.append((time.perf_counter_ns()-t)/1000)
         if self.run_active and not self.shutdown and (p.state in (11,12,13) or self.inject=="fault"):
-            self.begin_shutdown("complete" if p.state==12 else "external fault" if self.inject=="fault" else "profile error")
+            self.begin_shutdown("complete" if p.state==12 else "external fault" if self.inject=="fault" else "operator stop" if cmd==2 else "profile error")
         if self.shutdown:
             if self.inject=="fault":
                 self.drive=0

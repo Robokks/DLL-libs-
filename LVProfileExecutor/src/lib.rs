@@ -276,7 +276,7 @@ pub struct Profile {
     dwell:u64,total:u64,last:Option<u64>,request:u64,kind:u32,cmd:u64,
     speed:f64,torque:f64,sr:f64,tr:f64,log_id:u64,last_log:u64,phase:u32,
     ramp_count:u64,deramp_count:u64,recover:bool,after_drive:u32,cmd_result:i32,
-    watch:RampWatch,stats:Stats,elapsed:u64,max_loop:u64,missed:u64,max_exec:f64,request_start:u64,timeout:bool,override_step:Option<Step>, dwell_blocked_since:Option<u64>,
+    watch:RampWatch,stats:Stats,elapsed:u64,max_loop:u64,missed:u64,max_exec:f64,request_start:u64,timeout:bool,override_step:Option<Step>, dwell_blocked_since:Option<u64>, dwell_eligible_previous:bool,
 }
 fn validate(s:&[Step],c:&Config)->bool{
     if c.cycles==0||c.drive_off_shift>1||c.max_gap_ms==0||!nonneg(&[c.speed_limit,c.torque_limit,c.speed_tolerance,c.torque_tolerance])||
@@ -298,7 +298,7 @@ impl Profile{
     fn new(steps:Vec<Step>,cfg:Config,seed:u64)->Self{
         Self{steps,cfg,index:0,state:IDLE,cycle:1,block_cycle:1,dwell:0,total:0,last:None,
         request:seed,kind:0,cmd:0,speed:0.,torque:0.,sr:0.,tr:0.,log_id:0,last_log:0,
-        phase:0,ramp_count:0,deramp_count:0,recover:false,after_drive:PREP,cmd_result:0,watch:RampWatch::default(),stats:Stats::default(),elapsed:0,max_loop:0,missed:0,max_exec:0.,request_start:0,timeout:false,override_step:None,dwell_blocked_since:None}
+        phase:0,ramp_count:0,deramp_count:0,recover:false,after_drive:PREP,cmd_result:0,watch:RampWatch::default(),stats:Stats::default(),elapsed:0,max_loop:0,missed:0,max_exec:0.,request_start:0,timeout:false,override_step:None,dwell_blocked_since:None,dwell_eligible_previous:false}
     }
     fn req(&mut self,kind:u32){
         if let Some(v)=self.request.checked_add(1){self.request=v;self.kind=kind;self.request_start=self.last.unwrap_or(0);}
@@ -329,10 +329,12 @@ impl Profile{
         self.tr=if self.recover{s.torque_ramp.max(self.cfg.recovery_torque_ramp)}else{s.torque_ramp};
         self.state=RAMP;self.req(ACK_RAMP);
     }
-    fn tick(&mut self,i:ProfileIn)->ProfileOut{
+    fn tick(&mut self,mut i:ProfileIn)->ProfileOut{
         let timer=std::time::Instant::now();let old=self.state;let old_request=self.request;
-        let gap=self.last.is_some_and(|v|i.now_ms<v||i.now_ms-v>self.cfg.max_gap_ms);
-        let dt=self.last.map_or(0,|v|i.now_ms.saturating_sub(v));
+        let backwards=self.last.is_some_and(|v|i.now_ms<v);
+        if backwards{i.now_ms=self.last.unwrap_or(i.now_ms);}
+        let gap=backwards||self.last.is_some_and(|v|i.now_ms-v>self.cfg.max_gap_ms);
+        let dt=self.last.map_or(0,|v|i.now_ms-v);
         self.last=Some(i.now_ms);
         self.max_loop=self.max_loop.max(dt);if gap{self.missed=self.missed.saturating_add((dt/50).saturating_sub(1).max(1));}
         if !matches!(old,IDLE|STOPPED|COMPLETE|ERROR)&&!gap{self.elapsed=self.elapsed.saturating_add(dt);}
@@ -361,7 +363,7 @@ impl Profile{
                         self.index=n;self.dwell=0;self.override_step=None;self.stats=Stats::default();self.state=PREP;self.kind=0;self.recover=true;
                     }else{self.cmd_result=-2;changed=false;}
                 }
-                7 if !matches!(self.state,IDLE|COMPLETE|ERROR)=>{checkpoint=true;changed=false;}
+                7 if self.override_step.is_none()&&!matches!(self.state,IDLE|COMPLETE|ERROR)=>{checkpoint=true;changed=false;}
                 8 if matches!(self.state,DWELL|RAMP|PAUSED)=>{
                     if finite(&[i.override_speed,i.override_torque])&&nonneg(&[i.override_speed_ramp,i.override_torque_ramp])
                        &&(self.cfg.speed_limit==0.||i.override_speed.abs()<=self.cfg.speed_limit)
@@ -370,7 +372,7 @@ impl Profile{
                         let mut v=self.steps[self.index];v.speed=i.override_speed;v.torque=i.override_torque;
                         v.speed_ramp=i.override_speed_ramp;v.torque_ramp=i.override_torque_ramp;v.dwell_ms=i.override_dwell_ms;
                         self.override_step=Some(v);self.state=PREP;self.recover=true;self.kind=0;self.stats=Stats::default();
-                    }else{self.cmd_result=-2;}
+                    }else{self.cmd_result=-2;changed=false;}
                 }
                 9 if self.override_step.is_some()&&matches!(self.state,DWELL|RAMP|PAUSED)=>{
                     if self.dwell>self.steps[self.index].dwell_ms{self.dwell=self.steps[self.index].dwell_ms;}
@@ -426,7 +428,7 @@ impl Profile{
                 }
                 DWELL if eligible&&!gap&&i.dwell_hold==0=>{
                     if feedback{self.stats.add(&i,s.speed,s.torque,&self.cfg);}
-                    let add=dt.min(s.dwell_ms.saturating_sub(self.dwell));
+                    let add=if self.dwell_eligible_previous{dt.min(s.dwell_ms.saturating_sub(self.dwell))}else{0};
                     self.dwell=self.dwell.saturating_add(add);self.total=self.total.saturating_add(add);
                     if self.dwell>=s.dwell_ms{self.advance();}
                 }
@@ -440,6 +442,7 @@ impl Profile{
         if matches!(self.state,RAMP|DWELL|UNLOAD|SHIFT_SPEED|PAUSED|INTERLOCK|DRIVE|OFF|SHIFT)&&i.drive_permit!=1{
             self.state=STOPPED;self.kind=0;
         }
+        self.dwell_eligible_previous=self.state==DWELL&&eligible&&i.dwell_hold==0&&!gap;
         let active=matches!(self.state,DRIVE|UNLOAD|SHIFT_SPEED|OFF|SHIFT|RAMP|DWELL|PAUSED);
         let ramping=matches!(self.state,RAMP|UNLOAD|SHIFT_SPEED);
         if feedback{self.watch.observe(self.request,&i,ramping&&old_request==self.request);}
@@ -677,6 +680,29 @@ mod tests{
     }
     #[test]fn invalid_limit(){let mut c=cfg();c.speed_limit=100.;assert!(!validate(&[step(1)],&c));}
     #[test]fn ramp_fraction(){assert_eq!(RampWatch::fraction(500,1.,false),0.5);assert_eq!(RampWatch::fraction(1000,1.,true),1.);}
+    #[test]fn late_ack_cannot_escape_deadline(){
+        let mut c=cfg();c.handshake_timeout_ms=100;
+        let mut p=Profile::new(vec![step(1)],c,100);
+        let mut i=ProfileIn{command:1,command_id:1,actual_gear:1,feedback_valid:1,drive_ready:1,drive_permit:1,..ProfileIn::default()};
+        p.tick(i);i.now_ms=50;let o=p.tick(i);assert_eq!(o.state,DRIVE);
+        i.now_ms=151;i.ack_kind=ACK_DRIVE;i.ack_id=o.request_id;i.ack_ok=1;
+        let o=p.tick(i);assert_eq!(o.state,ERROR);assert_eq!(o.timeout,1);
+    }
+    #[test]fn clock_rollback_does_not_double_count(){
+        let mut p=Profile::new(vec![Step{dwell_ms:1000,..step(1)}],cfg(),100);
+        p.state=DWELL;p.last=Some(100);p.dwell_eligible_previous=true;
+        let mut i=ProfileIn{now_ms:150,actual_gear:1,feedback_valid:1,drive_ready:1,drive_permit:1,..ProfileIn::default()};
+        assert_eq!(p.tick(i).dwell_ms,50);i.now_ms=125;assert_eq!(p.tick(i).dwell_ms,50);
+        i.now_ms=150;assert_eq!(p.tick(i).dwell_ms,50);
+        i.now_ms=200;assert_eq!(p.tick(i).dwell_ms,100);
+    }
+    #[test]fn invalid_dwell_interval_never_credited(){
+        let mut p=Profile::new(vec![Step{dwell_ms:1000,..step(1)}],cfg(),100);
+        p.state=DWELL;p.last=Some(100);p.dwell_eligible_previous=true;
+        let mut i=ProfileIn{now_ms:150,actual_gear:1,feedback_valid:0,drive_ready:1,drive_permit:1,..ProfileIn::default()};
+        assert_eq!(p.tick(i).dwell_ms,0);i.feedback_valid=1;i.now_ms=200;assert_eq!(p.tick(i).dwell_ms,0);
+        i.now_ms=250;assert_eq!(p.tick(i).dwell_ms,50);
+    }
     #[test]fn million_ratio_calls(){let x=RatioIn{input_rpm:1500.,output_rpm:300.,expected:5.,tolerance_pct:1.,min_rpm:5.,enabled:1,valid:1,..RatioIn::default()};
         let t=std::time::Instant::now();for _ in 0..1_000_000{assert_eq!(ratio(std::hint::black_box(x)).within,1);}
         eprintln!("ratio million calls: {:?}",t.elapsed());}

@@ -151,7 +151,8 @@ class Tests(unittest.TestCase):
         before=self.s.o.dwell_ms;self.s.inject="feedback"
         for _ in range(10):self.s.tick()
         self.assertEqual(self.s.o.dwell_ms,before)
-        self.s.inject="none";self.s.tick();self.assertGreater(self.s.o.dwell_ms,before)
+        self.s.inject="none";self.s.tick();self.assertEqual(self.s.o.dwell_ms,before)
+        self.s.tick();self.assertGreater(self.s.o.dwell_ms,before)
     def test_motor_trip_dwell_timeout(self):
         self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
         before=self.s.o.dwell_ms;self.s.model.inject("motor_trip",1)
@@ -195,6 +196,35 @@ class Tests(unittest.TestCase):
                 self.assertEqual(actual,[(cy,id,bc) for cy in range(1,d["config"]["cycles"]+1) for id,bc in expected],case)
                 self.assertEqual(o.total_dwell_ms,total*d["config"]["cycles"],case)
             finally:n.close()
+    def test_reversal_counts_both_phases(self):
+        self.assertEqual(Sim.phase(100,-100,50),2)
+        self.assertEqual(Sim.phase(100,-100,-50),1)
+        self.assertEqual(Sim.phase(-100,100,-50),2)
+        self.assertEqual(Sim.phase(-100,100,50),1)
+        d=defaults();d["config"]["cycles"]=1
+        d["steps"]=[dict(id=1,gear=1,repeats=1,speed=100,torque=50,speed_ramp=.5,torque_ramp=.5,dwell_ms=100),dict(id=2,gear=1,repeats=1,speed=-100,torque=-50,speed_ramp=1,torque_ramp=1,dwell_ms=100)]
+        n=Sim(LIB,d)
+        try:
+            n.action({"action":"fresh"})
+            for _ in range(1000):
+                n.tick()
+                if n.o.state==12:break
+            self.assertEqual(n.o.state,12)
+            self.assertEqual((n.o.speed_ramps,n.o.speed_deramps,n.o.torque_ramps,n.o.torque_deramps),(2,1,2,1))
+        finally:n.close()
+    def test_dynamic_repeated_complete_restart(self):
+        d=defaults();d["plant"]["mode"]="dynamic";d["config"]["cycles"]=2
+        n=Sim(LIB,d)
+        try:
+            for _ in range(3):
+                n.action({"action":"fresh"})
+                for _ in range(30000):
+                    n.tick()
+                    if n.sd.stage in (4,5):break
+                self.assertEqual((n.o.state,n.sd.stage,n.drive),(12,4,0))
+                self.assertEqual(n.o.total_dwell_ms,12000)
+                self.assertLessEqual(abs(n.speed),5);self.assertLessEqual(abs(n.torque),5)
+        finally:n.close()
     def test_validation(self):
         d=defaults();d["steps"]=[d["steps"][0]]*2
         with self.assertRaises(ValueError):Sim(LIB,d)
