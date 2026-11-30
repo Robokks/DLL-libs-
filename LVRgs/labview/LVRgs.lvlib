@@ -21,11 +21,13 @@
 		<Item Name="RGS Torque Unit.ctl" Type="VI" URL="../Controls/Config/RGS Torque Unit.ctl"/>
 	</Item>
 	<Item Name="Examples" Type="Folder">
+		<Item Name="RGS Example Axes Table.vi" Type="VI" URL="../Examples/RGS Example Axes Table.vi"/>
 		<Item Name="RGS Example Build Inputs.vi" Type="VI" URL="../Examples/RGS Example Build Inputs.vi"/>
 		<Item Name="RGS Example Command.vi" Type="VI" URL="../Examples/RGS Example Command.vi"/>
 		<Item Name="RGS Example Display.vi" Type="VI" URL="../Examples/RGS Example Display.vi"/>
 		<Item Name="RGS Example Loop Timing.vi" Type="VI" URL="../Examples/RGS Example Loop Timing.vi"/>
 		<Item Name="RGS Example Panel HMI.vi" Type="VI" URL="../Examples/RGS Example Panel HMI.vi"/>
+		<Item Name="RGS Example Path Table.vi" Type="VI" URL="../Examples/RGS Example Path Table.vi"/>
 		<Item Name="RGS Example Robot Model.vi" Type="VI" URL="../Examples/RGS Example Robot Model.vi"/>
 		<Item Name="RGS Example Status Texts.vi" Type="VI" URL="../Examples/RGS Example Status Texts.vi"/>
 		<Item Name="RGS Example Trail.vi" Type="VI" URL="../Examples/RGS Example Trail.vi"/>

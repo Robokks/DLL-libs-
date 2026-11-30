@@ -55,7 +55,9 @@ Target: Windows. NI Linux RT comes later.
 | Examples | `RGS Example Build Inputs.vi` | - | HMI and feedback into the 21-DBL inputs with Replace Array Subset; First Feedback Received |
 | Examples | `RGS Example Loop Timing.vi` | - | loop period, late iterations (> 15 ms), dt for the model |
 | Examples | `RGS Example Command.vi` | - | rgs/command = RgsOutputs 3-11 + 23 (10 DBL) |
-| Examples | `RGS Example Display.vi` | - | HMI update every 10th cycle: Status Texts, Trail, Get Path while busy, XYZ Plot |
+| Examples | `RGS Example Display.vi` | - | HMI update every 10th cycle: Status Texts, Trail, Get Path while busy, XYZ Plot; returns the path (Path, Count x 5) for the path table and rgs/path |
+| Examples | `RGS Example Path Table.vi` | - | PLANNED PATH table as in the web test bench: header + one row per path row (#, Phase, Position, X/Y/Z mm, 1 decimal; row 0 = start, phases 1..5 Disengage/Select/Engage/Homing/Manual, positions 1..12, R1, R2, N-L, N-H, `–` for 0), Steps Text (`3 STEPS`, `(last)` while kept, `NO PATH`), Highlight Row (Step + 1, -1 if none); keeps the last non-empty path in an uninitialized shift register (not reentrant) until a new path arrives |
+| Examples | `RGS Example Axes Table.vi` | - | AXES table, rows X/Y/Z: Commanded (outputs 3-5, %.2f), Actual (inputs 12-14, %.2f), Velocity (outputs 6-8, %.1f), Torque (inputs 18-20, %.0f), Torque Limit (outputs 9-11, %.0f) |
 | Examples | `RGS Example Status Texts.vi` | - | Unpack Outputs; fault/interlock/location/event texts via RGS Get Text only when the ID changes; gear as text |
 | Examples | `RGS Example Trail.vi`, `RGS Example XYZ Plot.vi` | - | fixed-size circular trail (200 x 3, NaN = empty); X-Y and Y-Z graphs with gear table, planned path, trail, commanded, actual |
 | Controls | `RGS Config.ctl`, `RGS Gear Row.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` and 9 enums | - | every element's description gives its C offset |
@@ -73,11 +75,20 @@ Put a copy of `lvrgs.dll` (x64) in `Examples/` too (gitignored).
   (`LVRgs/servo_sim`: `.venv\Scripts\python rgs_servo_sim.py --web 8780`, http://localhost:8780), then
   run the VI with Servo Source = DataSocket (Python servo sim). HMI Source = Web (rgs/hmi) lets the web
   console operate the RGS; Front Panel uses this panel. The web badge shows the host alive at ~100/s.
+* Panel tables (updated with the HMI part, every 10th cycle): **Planned Path** (RGS Example Path Table.vi; the
+  last path stays after the move until a new one arrives; the row of the current step gets a light-blue cell
+  background through a Planned Path property node (Active Cell + Cell Background Color), written only when the
+  step changes) with **Steps**, and **Axes** (RGS Example Axes Table.vi: commanded position, velocity and torque
+  limit from the outputs; actual position and torque as fed into RGS Execute, i.e. from the robot model or
+  rgs/feedback).
+* DataSocket mode also writes **`<URL prefix>path`** (dstp://localhost/rgs/path, opened in mode Write like
+  rgs/command, closed after the loop) every 10th cycle: 1-D DBL `[count, x0, y0, z0, phase0, row0, x1, ...]`
+  (1 + 5 x count DBL) from RGS Get Path while Busy, `[0]` when idle. The web console keeps the last path.
 * Loop: While Loop + Wait Until Next ms Multiple (10 ms); the timer value is the RGS Execute time.
   Inputs (21 DBL) and outputs (28 DBL) stay in shift registers; Execute is skipped until the first
   feedback. Readers open in mode Read, writers in mode Write (a later Python writer is not refused).
 * Buttons are levels (Switch Until Released); the DLL detects the edges. Stop is Latch When Released.
-* Stop or any error ends the loop; the DataSocket connections are closed, their errors merged with the
+* Stop or any error ends the loop; the five DataSocket connections are closed, their errors merged with the
   loop error, and RGS Close runs on every exit path.
 
 ## Call Library Function node settings (every node)
