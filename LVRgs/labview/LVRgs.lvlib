@@ -76,5 +76,24 @@
 		<Item Name="RGS Test Max Difference.vi" Type="VI" URL="../Tests/RGS Test Max Difference.vi"/>
 		<Item Name="RGS Trace Path Replay.vi" Type="VI" URL="../Tests/RGS Trace Path Replay.vi"/>
 		<Item Name="RGS Trace Path Test.vi" Type="VI" URL="../Tests/RGS Trace Path Test.vi"/>
+		<Item Name="RGS Unit Case 01 Layouts And Version.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 01 Layouts And Version.vi"/>
+		<Item Name="RGS Unit Case 02 Not Homed Rejects Auto.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 02 Not Homed Rejects Auto.vi"/>
+		<Item Name="RGS Unit Case 03 Homing Location Z Up.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 03 Homing Location Z Up.vi"/>
+		<Item Name="RGS Unit Case 04 Homing Sequence.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 04 Homing Sequence.vi"/>
+		<Item Name="RGS Unit Case 05 Shifts Different Lengths.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 05 Shifts Different Lengths.vi"/>
+		<Item Name="RGS Unit Case 06 Range Change Both Neutrals.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 06 Range Change Both Neutrals.vi"/>
+		<Item Name="RGS Unit Case 07 Range Mismatch Invalid Gear.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 07 Range Mismatch Invalid Gear.vi"/>
+		<Item Name="RGS Unit Case 08 Blocked Engage Faults.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 08 Blocked Engage Faults.vi"/>
+		<Item Name="RGS Unit Case 09 Short Block Recovers.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 09 Short Block Recovers.vi"/>
+		<Item Name="RGS Unit Case 10 Stop Aborts.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 10 Stop Aborts.vi"/>
+		<Item Name="RGS Unit Case 11 Manual Move Limits.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 11 Manual Move Limits.vi"/>
+		<Item Name="RGS Unit Case 12 Texts And Trace.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 12 Texts And Trace.vi"/>
+		<Item Name="RGS Unit Case 13 Errors.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Case 13 Errors.vi"/>
+		<Item Name="RGS Unit Check Values.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Check Values.vi"/>
+		<Item Name="RGS Unit H-Pattern Config.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit H-Pattern Config.vi"/>
+		<Item Name="RGS Unit Replay.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Replay.vi"/>
+		<Item Name="RGS Unit Report Line.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Report Line.vi"/>
+		<Item Name="RGS Unit Robot Step.vi" Type="VI" URL="../Tests/Unit Cases/RGS Unit Robot Step.vi"/>
+		<Item Name="RGS Unit Test.vi" Type="VI" URL="../Tests/RGS Unit Test.vi"/>
 	</Item>
 </Library>
