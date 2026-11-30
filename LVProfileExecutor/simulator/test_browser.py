@@ -56,6 +56,20 @@ def main():
                     page.locator('[data-action="continue"]').click();expect(page.locator("#stateBadge")).to_have_text("Dwell",timeout=15000)
                     page.locator('[data-action="stop"]').click();expect(page.locator("#stateBadge")).to_have_text("Shutdown in progress")
                     expect(page.locator("#shutdown")).to_contain_text("Complete",timeout=15000)
+                    # Regression: completed shutdown must permit both continuation and fresh restart.
+                    for command in ("continue","fresh","fresh"):
+                        expect(page.locator('[data-action="'+command+'"]')).to_be_enabled()
+                        page.locator('[data-action="'+command+'"]').click()
+                        expect(page.locator("#stateBadge")).to_have_text("Dwell",timeout=15000)
+                        page.locator('[data-action="stop"]').click()
+                        expect(page.locator("#shutdown")).to_contain_text("Complete",timeout=15000)
+                    # Normal completion triggers independent shutdown automatically.
+                    page.locator("#rate").select_option("100")
+                    page.locator('[data-action="fresh"]').click()
+                    expect(page.locator("#stateBadge")).to_have_text("Complete",timeout=30000)
+                    expect(page.locator("#shutdown")).to_contain_text("Complete")
+                    expect(page.locator('[data-action="fresh"]')).to_be_enabled()
+                    page.screenshot(path=str(shots/"10-completed-shutdown.png"),full_page=True)
                     tab("monitor");expect(page.locator("#ratio table")).to_be_visible();expect(page.locator("#power table")).to_be_visible()
                     page.screenshot(path=str(shots/"07-monitoring.png"),full_page=True)
                     tab("history");expect(page.locator("#events table")).to_be_visible()

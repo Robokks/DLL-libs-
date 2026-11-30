@@ -345,9 +345,9 @@ impl Profile{
         }else if i.command_id!=0&&i.command_id>self.cmd{
             self.cmd=i.command_id;self.cmd_result=0;changed=true;
             match i.command {
-                1 if matches!(self.state,IDLE|STOPPED|COMPLETE)=> {
+                1 if matches!(self.state,IDLE|STOPPED|COMPLETE|ERROR)=> {
                     self.index=0;self.cycle=1;self.block_cycle=1;self.dwell=0;self.total=0;
-                    self.ramp_count=0;self.deramp_count=0;self.phase=0;self.watch=RampWatch::default();self.stats=Stats::default();self.elapsed=0;self.override_step=None;self.timeout=false;
+                    self.ramp_count=0;self.deramp_count=0;self.phase=0;self.max_loop=0;self.missed=0;self.max_exec=0.;self.last_log=i.now_ms;self.watch=RampWatch::default();self.stats=Stats::default();self.elapsed=0;self.override_step=None;self.timeout=false;
                     self.speed=if feedback{i.actual_speed}else{0.};
                     self.torque=if feedback{i.actual_torque}else{0.};
                     self.recover=false;self.state=PREP;self.kind=0;
@@ -424,10 +424,11 @@ impl Profile{
                 _=>{}
             }
         }
-        if self.kind!=0&&self.cfg.handshake_timeout_ms>0&&i.now_ms.saturating_sub(self.request_start)>self.cfg.handshake_timeout_ms{
+        if self.state==PREP&&old!=PREP{self.request_start=i.now_ms;}
+        if (self.kind!=0||self.state==PREP)&&self.cfg.handshake_timeout_ms>0&&i.now_ms.saturating_sub(self.request_start)>self.cfg.handshake_timeout_ms{
             self.state=ERROR;self.kind=0;self.timeout=true;
         }
-        if matches!(self.state,RAMP|DWELL|UNLOAD|SHIFT_SPEED)&&i.drive_permit!=1{
+        if matches!(self.state,RAMP|DWELL|UNLOAD|SHIFT_SPEED|PAUSED|INTERLOCK|DRIVE|OFF|SHIFT)&&i.drive_permit!=1{
             self.state=STOPPED;self.kind=0;
         }
         let active=matches!(self.state,DRIVE|UNLOAD|SHIFT_SPEED|OFF|SHIFT|RAMP|DWELL|PAUSED);
@@ -518,7 +519,7 @@ impl Shutdown{
         }
         self.last=Some(i.now_ms);
         ShutdownOut{stage:self.stage,speed:if self.stage==1{self.speed}else{0.},torque:0.,
-            speed_ramp:self.cfg.speed_ramp,torque_ramp:self.cfg.torque_ramp,
+            speed_ramp:if self.stage==1{0.}else{self.cfg.speed_ramp},torque_ramp:self.cfg.torque_ramp,
             valid:u32::from(matches!(self.stage,1..=3)),drive_off:u32::from(self.cfg.drive_off_enable==1&&matches!(self.stage,3|4)),
             completed:u32::from(self.stage==4),error:self.error}
     }

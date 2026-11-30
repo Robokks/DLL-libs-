@@ -104,6 +104,48 @@ class Tests(unittest.TestCase):
         self.start();self.s.inject="feedback";self.s.tick()
         ratios,powers=self.s.measure()
         self.assertTrue(all(not x["valid"] for x in ratios+powers))
+    def action_until(self,pred,n=2000):
+        for _ in range(n):
+            self.s.action({"action":"advance","ticks":1})
+            if pred():return
+        self.fail("state "+str(self.s.o.state)+" shutdown "+str(self.s.sd.stage))
+    def test_restart_after_stop(self):
+        for _ in range(5):
+            self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+            self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+            self.assertEqual((self.s.speed,self.s.torque,self.s.drive),(0,0,0))
+        self.s.action({"action":"fresh"});self.assertEqual(self.s.o.total_dwell_ms,0);self.assertEqual(self.s.sd.stage,0)
+    def test_continue_after_stop(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9);self.s.tick();before=self.s.o.dwell_ms
+        self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+        self.s.action({"action":"continue"});self.action_until(lambda:self.s.o.state==9);self.assertEqual(self.s.o.dwell_ms,before)
+    def test_normal_completion_auto_shutdown(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.sd.completed==1)
+        self.assertEqual(self.s.o.state,12);self.assertEqual(self.s.drive,0);self.assertEqual(self.s.o.total_dwell_ms,12000)
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+    def test_timeout_recovery(self):
+        self.s.inject="stale";self.s.action({"action":"fresh"})
+        self.action_until(lambda:self.s.sd.completed==1);self.assertEqual(self.s.o.state,13)
+        self.s.inject="none";self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+    def test_shutdown_failure_retry(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+        self.s.inject="stuck_torque";self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.stage==5)
+        with self.assertRaises(ValueError):self.s.action({"action":"fresh"})
+        self.s.inject="none";self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+    def test_external_fault_clear_restart(self):
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+        self.s.inject="fault";self.action_until(lambda:self.s.sd.stage==5)
+        self.assertEqual(self.s.drive,0)
+        with self.assertRaises(ValueError):self.s.action({"action":"fresh"})
+        self.s.inject="none";self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+        self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+    def test_stop_before_ramp_and_during_shift(self):
+        for state in (1,8,7):
+            self.s.action({"action":"fresh"})
+            if self.s.o.state!=state:self.action_until(lambda:self.s.o.state==state)
+            self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+            self.assertEqual(self.s.drive,0)
     def test_validation(self):
         d=defaults();d["steps"]=[d["steps"][0]]*2
         with self.assertRaises(ValueError):Sim(LIB,d)

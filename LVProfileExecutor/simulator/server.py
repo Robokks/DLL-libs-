@@ -73,9 +73,9 @@ class Sim:
         self.o=ProfileOut();self.sd=ShutdownOut();self.now=0;self.cid=0;self.gear=1;self.speed=0.;self.torque=0.;self.drive=0
         self.ramp=None;self.shutdown=False;self.hold=False;self.internal=True;self.scurve=False;self.inject="none"
         self.history=collections.deque(maxlen=1000);self.logs=collections.deque(maxlen=5000);self.lat=collections.deque(maxlen=10000)
-        self.calls=0;self.saved=0;self.checkpoint_status="none"
+        self.calls=0;self.saved=0;self.checkpoint_status="none";self.shutdown_reason="none";self.run_active=False
     def new_shutdown(self):
-        if self.s:self.l.LVP_DestroyShutdown(self.s)
+        if self.s:self.l.LVP_DestroyShutdown(self.s);self.s=None
         c=ShutdownConfig(torque_ramp=.5,speed_ramp=.5,torque_tol=5,speed_tol=5,stable_ms=100,timeout_ms=30000,drive_off_enable=1)
         self.s=self.l.LVP_CreateShutdown(C.byref(c))
         if not self.s:raise RuntimeError("Shutdown init failed")
@@ -122,12 +122,13 @@ class Sim:
         if self.model.mode=="dynamic" or self.model.fault!="none":
             self.speed=self.model.speed_fb;self.torque=self.model.torque_fb
             fs=1 if done else min(fs,.999);ft=1 if done else min(ft,.999)
-        if self.inject=="stuck_torque":self.torque=100.
+        if self.inject=="stuck_torque":self.torque=100.;ft=0
         return fs>=1 and ft>=1,self.phase(a,sp) if fs<1 else 0,self.phase(b,tq) if ft<1 else 0
     def tick(self,cmd=0,**kw):
         self.now+=50;self.calls+=1;p=self.o;old=(p.state,p.step_id,p.block_cycle,p.profile_cycle);kind=p.request_kind;ack=sp=tp=0
         if not self.shutdown:
-            if p.drive_on:self.drive=int(self.model.fault!="motor_trip")
+            if self.inject=="fault":self.drive=0
+            if p.drive_on and self.inject!="fault":self.drive=int(self.model.fault!="motor_trip")
             if p.drive_off:self.drive=0
             if kind==1:ack=int(self.inject!="interlock")
             elif kind==2:ack=int(self.drive and self.inject!="drive")
@@ -136,18 +137,29 @@ class Sim:
                 if self.inject!="gear" and self.model.fault!="gear_jam":self.gear=p.gear;ack=1
             elif kind==5:
                 done,sp,tp=self.plant(p.request_id,p.speed,p.torque,p.speed_ramp,p.torque_ramp);ack=int(done and self.inject!="ramp")
-            elif p.state in (9,10) and (self.model.mode=="dynamic" or self.model.fault!="none"):
+            elif p.state==9 and (self.model.mode=="dynamic" or self.model.fault!="none"):
                 self.plant(p.request_id,p.speed,p.torque,p.speed_ramp,p.torque_ramp)
+            elif p.state==10 and self.model.mode=="dynamic":
+                self.plant("pause",self.speed,self.torque,0.,0.)
         if cmd:self.cid+=1
         i=ProfileIn(now_ms=self.now,command_id=self.cid if cmd else 0,command=cmd,actual_gear=self.gear,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_ready=self.drive,drive_off=1-self.drive,drive_permit=1,shift_safe=int(self.inject!="gear" and self.model.fault!="gear_jam"),ack_id=p.request_id-(1 if p.request_id and self.inject=="stale" else 0),ack_kind=kind,ack_ok=ack,external_fault=int(self.inject=="fault"),ramp_phase=1 if 1 in (sp,tp) else 2 if 2 in (sp,tp) else 0,speed_phase=sp,torque_phase=tp,internal_enable=int(self.internal),internal_scurve=int(self.scurve),dwell_hold=int(self.hold),**kw)
         t=time.perf_counter_ns()
         if self.l.LVP_ExecuteProfile(self.p,C.byref(i),C.byref(self.o)):raise RuntimeError("Native call rejected")
         self.lat.append((time.perf_counter_ns()-t)/1000)
+        if self.run_active and not self.shutdown and (p.state in (12,13) or self.inject=="fault"):
+            self.begin_shutdown("complete" if p.state==12 else "external fault" if self.inject=="fault" else "profile error")
         if self.shutdown:
-            if self.sd.stage in (1,2):self.plant(-self.sd.stage,self.sd.speed,self.sd.torque,self.sd.speed_ramp,self.sd.torque_ramp)
+            if self.inject=="fault":
+                self.drive=0
+                # Emergency path in synthetic plant, never use controlled sequence as safety.
+                if self.model.mode=="ideal":self.speed=self.torque=0.;self.model.speed=self.model.torque=0.
+            elif self.sd.stage in (1,2):self.plant(-self.sd.stage,self.sd.speed,self.sd.torque,self.sd.speed_ramp,self.sd.torque_ramp)
             if self.sd.drive_off:self.drive=0
             si=ShutdownIn(now_ms=self.now,start_id=1,current_speed=self.speed,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_permit=1,drive_off=1-self.drive,emergency=int(self.inject=="fault"))
+            stage=self.sd.stage
             if self.l.LVP_ExecuteShutdown(self.s,C.byref(si),C.byref(self.sd)):raise RuntimeError("Shutdown call rejected")
+            if stage!=self.sd.stage:self.event("shutdown stage:"+str(self.sd.stage))
+            if self.sd.stage in (4,5):self.run_active=False
         if old!=(p.state,p.step_id,p.block_cycle,p.profile_cycle):
             self.event("state:"+str(p.state))
             if p.state==12:
@@ -157,16 +169,26 @@ class Sim:
                         (self.folder/name).unlink(missing_ok=True)
         if cmd:self.event("command:"+str(cmd)+" result:"+str(p.command_result))
         if p.log_trigger:self.logs.append(dict(time_ms=self.now,step=p.step_id,speed=self.speed,torque=self.torque,target_speed=p.speed,target_torque=p.torque,log_id=p.log_id))
-        if self.folder and (p.checkpoint_request or self.now-self.saved>=1000) and p.state not in (0,12,13):self.checkpoint()
+        if self.folder and (p.checkpoint_request or (p.state not in (0,11,12,13) and self.now-self.saved>=1000)) and p.state not in (0,12,13):self.checkpoint()
         return p
     def checked_command(self,cmd,**kw):
         self.tick(cmd,**kw)
         if self.o.command_ack!=self.cid or self.o.command_result!=0:
             raise ValueError("Command rejected (state "+str(self.o.state)+", code "+str(self.o.command_result)+")")
+    def begin_shutdown(self,reason):
+        self.new_shutdown();self.shutdown=True;self.shutdown_reason=reason;self.sd=ShutdownOut();self.ramp=None
+        self.event("shutdown requested:"+reason)
     def stop(self):
-        if self.shutdown and self.sd.stage not in (4,5):return
-        if self.o.state not in (0,11,12,13):self.checked_command(2)
-        self.new_shutdown();self.shutdown=True;self.sd=ShutdownOut();self.ramp=None;self.event("shutdown requested")
+        if self.shutdown and self.sd.stage!=5:return
+        if self.inject=="fault":
+            self.tick()
+        elif self.o.state not in (0,11,12,13):self.checked_command(2)
+        if not self.shutdown or self.sd.stage==5:self.begin_shutdown("operator stop")
+    def ready_to_start(self):
+        if self.inject=="fault":raise ValueError("Clear external fault before restarting")
+        if self.model.fault in ("motor_trip","gear_jam"):raise ValueError("Clear motor trip or gearbox jam before restarting")
+        if self.shutdown and not self.sd.completed:raise ValueError("Shutdown incomplete: clear injection and retry Stop")
+        if self.inject=="feedback":raise ValueError("Restore feedback before restarting")
     def measure(self):
         n=len(self.rig);ri=(RatioIn*n)();ro=(RatioOut*n)();pp=(PowerPoint*(n+1))();q=(BoundaryPort*(2*n+2))();b=(Boundary*(n+1))();o=(PowerOut*(n+1))()
         rpm=self.speed;tq=self.torque;valid=int(self.inject!="feedback");pp[0]=PowerPoint(rpm=rpm,torque=tq,direction=1,valid=valid)
@@ -181,12 +203,16 @@ class Sim:
     def status(self):
         r,p=self.measure();ts=sorted(self.lat)
         def pct(x):return ts[int(x*(len(ts)-1))] if ts else 0
-        return dict(plant=self.model.status(),shutdown_active=self.shutdown,hold=self.hold,internal=self.internal,scurve=self.scurve,injection=self.inject,now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
+        return dict(plant=self.model.status(),shutdown_active=self.shutdown,shutdown_reason=self.shutdown_reason,hold=self.hold,internal=self.internal,scurve=self.scurve,injection=self.inject,now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
     def action(self,d):
         a=d["action"]
         if a in ("fresh","continue"):
-            if self.shutdown and not self.sd.completed:raise ValueError("Shutdown not completed")
-            self.shutdown=False;self.checked_command(1 if a=="fresh" else 4)
+            self.ready_to_start()
+            expected=(0,11,12,13) if a=="fresh" else (10,11)
+            if self.o.state not in expected:raise ValueError("Command rejected: invalid state")
+            self.shutdown=False;self.shutdown_reason="none";self.sd=ShutdownOut();self.ramp=None
+            if a=="fresh":self.hold=False
+            self.checked_command(1 if a=="fresh" else 4);self.run_active=True
             if a=="fresh":
                 self.logs.clear();self.lat.clear();self.checkpoint_status="new run"
         elif a=="stop":self.stop()
@@ -206,7 +232,9 @@ class Sim:
             if d["kind"] not in ("none","gear","drive","ramp","interlock","stale","feedback","fault","stuck_torque"):raise ValueError("Unknown injection")
             self.inject=d["kind"]
         elif a=="advance":
-            for _ in range(max(1,min(2000,int(d.get("ticks",1))))):self.tick()
+            for _ in range(max(1,min(2000,int(d.get("ticks",1))))):
+                self.tick()
+                if self.shutdown and self.sd.stage in (4,5):break
         else:raise ValueError("Unknown action")
         return self.status()
 def main():
@@ -251,7 +279,7 @@ def main():
                     trace=rld.read_trace(base64.b64decode(d["file"],validate=True),d["filename"],d.get("mapping",{}),d.get("time_unit","s")) if "file" in d else rld.demo()
                     self.reply(rld.convert(trace,d.get("options",{})))
                 elif self.path=="/api/config":
-                    if sim.o.state not in (0,11,12,13) or sim.shutdown and not sim.sd.completed:raise ValueError("Stop simulation first")
+                    if sim.o.state not in (0,11,12,13) or sim.shutdown and not sim.sd.completed or sim.drive:raise ValueError("Complete shutdown before changing configuration")
                     settings=d["settings"]
                     if "excel" in d:settings["steps"]=excel(base64.b64decode(d["excel"],validate=True),d["filename"])
                     new=Sim(l,settings,a.folder)
