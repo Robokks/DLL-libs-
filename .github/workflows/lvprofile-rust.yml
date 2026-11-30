@@ -29,3 +29,13 @@ jobs:
           targets: ${{ matrix.target }}
       - run: cargo test --release --target ${{ matrix.target }} -- --nocapture
       - run: cargo build --release --target ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        if: matrix.target != 'i686-pc-windows-msvc'
+        with:
+          python-version: '3.12'
+      - name: Native simulator tests (Linux)
+        if: runner.os == 'Linux'
+        run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/libLVProfileExecutor.so --endurance 100000
+      - name: Native simulator tests (Windows x64)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/LVProfileExecutor.dll --endurance 100000

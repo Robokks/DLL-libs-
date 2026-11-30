@@ -1,0 +1,218 @@
+"""Local native DLL simulation. No hardware transport."""
+import argparse,base64,csv,ctypes as C,hashlib,io,json,math,os,pathlib,re,secrets,time,collections
+from http.server import HTTPServer,BaseHTTPRequestHandler
+ROOT=pathlib.Path(__file__).resolve().parent.parent
+HERE=ROOT/"simulator"
+T={"uint32_t":C.c_uint32,"int32_t":C.c_int32,"uint64_t":C.c_uint64,"double":C.c_double}
+for name,body in re.findall(r"typedef struct (\w+) \{(.*?)\} \1;",(ROOT/"include/lvprofile.h").read_text(),re.S):
+    globals()[name]=type(name,(C.Structure,),{"_fields_":[(f,T[t]) for t,f in re.findall(r"(\w+)\s+(\w+);",body)]})
+def obj(x):return {f:getattr(x,f) for f,_ in x._fields_}
+def st(cls,d):
+    types=dict(cls._fields_);o={}
+    for k,v in d.items():
+        t=types[k]
+        if t is C.c_double:
+            v=float(v)
+            if not math.isfinite(v):raise ValueError(k)
+        else:
+            n=int(v);b=C.sizeof(t)*8;s=t is C.c_int32
+            if (isinstance(v,float) and n!=v) or not (-(1<<(b-1)) if s else 0)<=n<(1<<(b-1) if s else 1<<b):raise ValueError(k)
+            v=n
+        o[k]=v
+    return cls(**o)
+def bind(path):
+    l=C.CDLL(str(pathlib.Path(path).resolve()));P=C.POINTER;u=C.c_uint32;h=C.c_void_p
+    for n,a,r in [
+      ("CreateProfile",[P(Step),u,P(Config),C.c_uint64],h),("DestroyProfile",[h],None),
+      ("ExecuteProfile",[h,P(ProfileIn),P(ProfileOut)],C.c_int32),
+      ("GetCheckpoint",[h,P(Checkpoint)],C.c_int32),("RestoreCheckpoint",[h,P(Checkpoint)],C.c_int32),
+      ("CreateShutdown",[P(ShutdownConfig)],h),("DestroyShutdown",[h],None),
+      ("ExecuteShutdown",[h,P(ShutdownIn),P(ShutdownOut)],C.c_int32),
+      ("MonitorGearRatio",[P(RatioIn),P(RatioOut),u],C.c_int32),
+      ("CalculatePowerEfficiency",[P(PowerPoint),u,P(BoundaryPort),u,P(Boundary),P(PowerOut),u],C.c_int32)]:
+        f=getattr(l,"LVP_"+n);f.argtypes=a;f.restype=r
+    return l
+def defaults():
+    steps=[]
+    for id,g,b,rep,sp,tq,dw in [(1,1,0,1,500,50,1000),(2,2,1,2,1000,200,1500),(3,2,1,2,700,100,1000)]:
+        steps.append(dict(id=id,gear=g,block=b,repeats=rep,speed=sp,torque=tq,speed_ramp=.5,torque_ramp=.5,dwell_ms=dw,interlock=int(id==2),log_ramp_ms=50,log_deramp_ms=50,log_dwell_ms=250))
+    return dict(steps=steps,config=dict(cycles=2,drive_off_shift=1,gear_rpm=100,zero_torque=5,gear_speed_tol=5,gear_ramp=.25,recovery_speed_ramp=.5,recovery_torque_ramp=.5,max_gap_ms=150,handshake_timeout_ms=30000,speed_limit=6000,torque_limit=20000,speed_tolerance=10,torque_tolerance=5),rig=[dict(name="DUT",ratio=5,efficiency=.95),dict(name="Output SGB",ratio=2,efficiency=.98)])
+def excel(blob,name):
+    if name.lower().endswith(".xlsx"):
+        import openpyxl
+        w=openpyxl.load_workbook(io.BytesIO(blob),read_only=True,data_only=True)
+        try:rows=list(w["Steps" if "Steps" in w.sheetnames else w.sheetnames[0]].values)
+        finally:w.close()
+    elif name.lower().endswith(".xls"):
+        import xlrd
+        w=xlrd.open_workbook(file_contents=blob);s=w.sheet_by_name("Steps") if "Steps" in w.sheet_names() else w.sheet_by_index(0);rows=[s.row_values(i) for i in range(s.nrows)]
+    else:raise ValueError("XLS or XLSX required")
+    keys=[str(x or "").strip().lower() for x in rows[0]];out=[]
+    for r in rows[1:]:
+        if not any(x not in ("",None) for x in r):continue
+        d={k:v for k,v in zip(keys,r) if k and v not in ("",None)}
+        if "dwell_ms" not in d:d["dwell_ms"]=round((float(d.pop("dwell_hr",0))*3600+float(d.pop("dwell_min",0))*60)*1000)
+        d.setdefault("repeats",1);out.append(d)
+    return out
+class Sim:
+    def __init__(self,l,settings=None,folder=None):
+        self.l=l;self.settings=settings or defaults();self.folder=pathlib.Path(folder) if folder else None
+        d=self.settings;self.rig=d["rig"]
+        if not 1<=len(d["steps"])<=4096 or not 1<=len(self.rig)<=64:raise ValueError("Invalid count")
+        for g in self.rig:
+            if not math.isfinite(float(g["ratio"])) or float(g["ratio"])<=0 or not 0<float(g["efficiency"])<=1:raise ValueError("Invalid gearbox")
+        a=(Step*len(d["steps"]))(*(st(Step,x) for x in d["steps"]));c=st(Config,d["config"])
+        self.p=l.LVP_CreateProfile(a,len(a),C.byref(c),secrets.randbits(40)<<20|1)
+        if not self.p:raise ValueError("Profile validation failed")
+        self.s=None;self.new_shutdown()
+        self.o=ProfileOut();self.sd=ShutdownOut();self.now=0;self.cid=0;self.gear=1;self.speed=0.;self.torque=0.;self.drive=0
+        self.ramp=None;self.shutdown=False;self.hold=False;self.internal=True;self.scurve=False;self.inject="none"
+        self.history=collections.deque(maxlen=1000);self.logs=collections.deque(maxlen=5000);self.lat=collections.deque(maxlen=10000)
+        self.calls=0;self.saved=0;self.checkpoint_status="none"
+    def new_shutdown(self):
+        if self.s:self.l.LVP_DestroyShutdown(self.s)
+        c=ShutdownConfig(torque_ramp=.5,speed_ramp=.5,torque_tol=5,speed_tol=5,stable_ms=100,timeout_ms=30000,drive_off_enable=1)
+        self.s=self.l.LVP_CreateShutdown(C.byref(c))
+        if not self.s:raise RuntimeError("Shutdown init failed")
+    def close(self):
+        if self.p:self.l.LVP_DestroyProfile(self.p);self.p=None
+        if self.s:self.l.LVP_DestroyShutdown(self.s);self.s=None
+    def event(self,e):
+        r=dict(time_ms=self.now,event=e,step=self.o.step_id,block=self.o.block_cycle,cycle=self.o.profile_cycle,dwell_ms=self.o.dwell_ms);self.history.append(r)
+        if self.folder:
+            self.folder.mkdir(parents=True,exist_ok=True);p=self.folder/"Execution_History.csv";new=not p.exists()
+            with p.open("a",newline="",encoding="utf-8") as f:
+                w=csv.DictWriter(f,fieldnames=list(r));w.writeheader() if new else None;w.writerow(r)
+    def checkpoint(self):
+        c=Checkpoint()
+        if self.l.LVP_GetCheckpoint(self.p,C.byref(c))!=0:self.checkpoint_status="not available";return
+        d=obj(c);digest=hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()
+        if self.folder:
+            self.folder.mkdir(parents=True,exist_ok=True);p=self.folder/"Tracker.csv";tmp=self.folder/"Tracker.tmp"
+            with tmp.open("w",newline="",encoding="utf-8") as f:
+                w=csv.writer(f);w.writerow(["field","value"]);w.writerows(d.items());w.writerow(["sha256",digest]);f.flush();os.fsync(f.fileno())
+            if p.exists():os.replace(p,self.folder/"Tracker.bak")
+            os.replace(tmp,p)
+        self.saved=self.now;self.checkpoint_status="saved"
+    def recover(self):
+        if not self.folder:raise ValueError("No folder")
+        for p in [self.folder/"Tracker.csv",self.folder/"Tracker.bak"]:
+            try:
+                with p.open(newline="",encoding="utf-8") as f:r={v["field"]:v["value"] for v in csv.DictReader(f)}
+                digest=r.pop("sha256");d={k:int(v) for k,v in r.items()}
+                if hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()!=digest:continue
+                c=st(Checkpoint,d)
+                if self.l.LVP_RestoreCheckpoint(self.p,C.byref(c))==0:self.checkpoint_status="restored "+p.name;self.event("restore");return
+            except (OSError,KeyError,ValueError,TypeError):pass
+        raise ValueError("No matching checkpoint")
+    @staticmethod
+    def phase(a,b):return 0 if a==b else 1 if abs(b)>abs(a) and a*b>=0 else 2
+    def plant(self,key,sp,tq,sr,tr):
+        k=(key,sp,tq,sr,tr)
+        if self.ramp is None or self.ramp[0]!=k:self.ramp=(k,self.now,self.speed,self.torque)
+        _,t,a,b=self.ramp;e=(self.now-t)/1000
+        fs=min(1,e/sr) if sr>0 else 1;ft=min(1,e/tr) if tr>0 else 1
+        self.speed=a+(sp-a)*fs;self.torque=b+(tq-b)*ft
+        if self.inject=="stuck_torque":self.torque=100.
+        return fs>=1 and ft>=1,self.phase(a,sp) if fs<1 else 0,self.phase(b,tq) if ft<1 else 0
+    def tick(self,cmd=0,**kw):
+        self.now+=50;self.calls+=1;p=self.o;old=(p.state,p.step_id,p.block_cycle,p.profile_cycle);kind=p.request_kind;ack=sp=tp=0
+        if not self.shutdown:
+            if p.drive_on:self.drive=1
+            if p.drive_off:self.drive=0
+            if kind==1:ack=int(self.inject!="interlock")
+            elif kind==2:ack=int(self.drive and self.inject!="drive")
+            elif kind==3:ack=int(not self.drive)
+            elif kind==4:
+                if self.inject!="gear":self.gear=p.gear;ack=1
+            elif kind==5:
+                done,sp,tp=self.plant(p.request_id,p.speed,p.torque,p.speed_ramp,p.torque_ramp);ack=int(done and self.inject!="ramp")
+        if cmd:self.cid+=1
+        i=ProfileIn(now_ms=self.now,command_id=self.cid if cmd else 0,command=cmd,actual_gear=self.gear,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_ready=self.drive,drive_off=1-self.drive,drive_permit=1,shift_safe=int(self.inject!="gear"),ack_id=p.request_id-(1 if p.request_id and self.inject=="stale" else 0),ack_kind=kind,ack_ok=ack,external_fault=int(self.inject=="fault"),ramp_phase=1 if 1 in (sp,tp) else 2 if 2 in (sp,tp) else 0,speed_phase=sp,torque_phase=tp,internal_enable=int(self.internal),internal_scurve=int(self.scurve),dwell_hold=int(self.hold),**kw)
+        t=time.perf_counter_ns()
+        if self.l.LVP_ExecuteProfile(self.p,C.byref(i),C.byref(self.o)):raise RuntimeError("Native call rejected")
+        self.lat.append((time.perf_counter_ns()-t)/1000)
+        if self.shutdown:
+            if self.sd.stage in (1,2):self.plant(-self.sd.stage,self.sd.speed,self.sd.torque,self.sd.speed_ramp,self.sd.torque_ramp)
+            if self.sd.drive_off:self.drive=0
+            si=ShutdownIn(now_ms=self.now,start_id=1,current_speed=self.speed,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_permit=1,drive_off=1-self.drive,emergency=int(self.inject=="fault"))
+            if self.l.LVP_ExecuteShutdown(self.s,C.byref(si),C.byref(self.sd)):raise RuntimeError("Shutdown call rejected")
+        if old!=(p.state,p.step_id,p.block_cycle,p.profile_cycle):self.event("state:"+str(p.state))
+        if cmd:self.event("command:"+str(cmd)+" result:"+str(p.command_result))
+        if p.log_trigger:self.logs.append(dict(time_ms=self.now,step=p.step_id,speed=self.speed,torque=self.torque,target_speed=p.speed,target_torque=p.torque,log_id=p.log_id))
+        if self.folder and (p.checkpoint_request or self.now-self.saved>=1000) and p.state not in (0,12,13):self.checkpoint()
+        return p
+    def stop(self):
+        self.tick(2);self.new_shutdown();self.shutdown=True;self.sd=ShutdownOut();self.ramp=None;self.event("shutdown requested")
+    def measure(self):
+        n=len(self.rig);ri=(RatioIn*n)();ro=(RatioOut*n)();pp=(PowerPoint*(n+1))();q=(BoundaryPort*(2*n+2))();b=(Boundary*(n+1))();o=(PowerOut*(n+1))()
+        rpm=self.speed;tq=self.torque;pp[0]=PowerPoint(rpm=rpm,torque=tq,direction=1,valid=1)
+        for k,g in enumerate(self.rig):
+            r=float(g["ratio"]);e=float(g["efficiency"]);nr=rpm/r;nt=tq*r*e
+            ri[k]=RatioIn(input_rpm=rpm,output_rpm=nr,expected=r,tolerance_pct=2,min_rpm=1,enabled=1,valid=1,shifting=int(self.o.state in (4,5,6,7)))
+            pp[k+1]=PowerPoint(rpm=nr,torque=nt,direction=1,valid=1);q[2*k]=BoundaryPort(point=k,direction=1);q[2*k+1]=BoundaryPort(point=k+1,direction=-1);b[k]=Boundary(first=2*k,count=2,min_kw=.01);rpm,tq=nr,nt
+        q[2*n]=BoundaryPort(point=0,direction=1);q[2*n+1]=BoundaryPort(point=n,direction=-1);b[n]=Boundary(first=2*n,count=2,min_kw=.01)
+        self.l.LVP_MonitorGearRatio(ri,ro,n);self.l.LVP_CalculatePowerEfficiency(pp,n+1,q,2*n+2,b,o,n+1)
+        return [dict(name=g["name"],**obj(ro[k])) for k,g in enumerate(self.rig)],[dict(name=self.rig[k]["name"] if k<n else "Overall",**obj(o[k])) for k in range(n+1)]
+    def status(self):
+        r,p=self.measure();ts=sorted(self.lat)
+        def pct(x):return ts[int(x*(len(ts)-1))] if ts else 0
+        return dict(now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
+    def action(self,d):
+        a=d["action"]
+        if a in ("fresh","continue"):
+            if self.shutdown and not self.sd.completed:raise ValueError("Shutdown not completed")
+            self.shutdown=False;self.tick(1 if a=="fresh" else 4)
+        elif a=="stop":self.stop()
+        elif a in ("pause","skip","repeat","clear_override"):self.tick({"pause":3,"skip":5,"repeat":10,"clear_override":9}[a])
+        elif a=="jump":self.tick(6,jump_step=int(d["step"]))
+        elif a=="override":self.tick(8,override_speed=float(d["speed"]),override_torque=float(d["torque"]),override_dwell_ms=int(d["dwell_ms"]),override_speed_ramp=float(d["speed_ramp"]),override_torque_ramp=float(d["torque_ramp"]))
+        elif a=="checkpoint":self.tick(7);self.checkpoint()
+        elif a=="hold":self.hold=bool(d["enabled"])
+        elif a=="internal":self.internal=bool(d["enabled"]);self.scurve=bool(d.get("scurve"))
+        elif a=="inject":
+            if d["kind"] not in ("none","gear","drive","ramp","interlock","stale","feedback","fault","stuck_torque"):raise ValueError("Unknown injection")
+            self.inject=d["kind"]
+        elif a=="advance":
+            for _ in range(max(1,min(2000,int(d.get("ticks",1))))):self.tick()
+        else:raise ValueError("Unknown action")
+        return self.status()
+def main():
+    a=argparse.ArgumentParser();a.add_argument("--library",required=True);a.add_argument("--port",type=int,default=8765);a.add_argument("--folder",default=str(HERE/"session"));a=a.parse_args()
+    l=bind(a.library);sim=Sim(l,folder=a.folder)
+    class H(BaseHTTPRequestHandler):
+        def reply(self,v,code=200,typ="application/json"):
+            if typ=="application/json":v=json.dumps(v,allow_nan=False).encode()
+            self.send_response(code);self.send_header("Content-Type",typ);self.send_header("Content-Length",str(len(v)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(v)
+        def do_GET(self):
+            if self.path=="/":self.reply((HERE/"index.html").read_bytes(),typ="text/html; charset=utf-8")
+            elif self.path=="/api/status":self.reply(sim.status())
+            elif self.path=="/api/config":self.reply(sim.settings)
+            elif self.path in ("/api/history.csv","/api/log.csv"):
+                r=list(sim.history if self.path.endswith("history.csv") else sim.logs);f=io.StringIO()
+                if r:w=csv.DictWriter(f,fieldnames=list(r[0]));w.writeheader();w.writerows(r)
+                self.reply(f.getvalue().encode(),typ="text/csv")
+            else:self.reply({"error":"not found"},404)
+        def do_POST(self):
+            nonlocal sim
+            if self.headers.get("Origin") not in (None,f"http://127.0.0.1:{a.port}",f"http://localhost:{a.port}"):self.reply({"error":"origin rejected"},403);return
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=8000000:raise ValueError("Invalid body")
+                d=json.loads(self.rfile.read(n))
+                if self.path=="/api/action":self.reply(sim.action(d))
+                elif self.path=="/api/config":
+                    if sim.o.state not in (0,11,12,13) or sim.shutdown and not sim.sd.completed:raise ValueError("Stop simulation first")
+                    settings=d["settings"]
+                    if "excel" in d:settings["steps"]=excel(base64.b64decode(d["excel"],validate=True),d["filename"])
+                    new=Sim(l,settings,a.folder)
+                    try:
+                        if d.get("recover"):new.recover()
+                    except Exception:new.close();raise
+                    sim.close();sim=new;self.reply(sim.status())
+                else:self.reply({"error":"not found"},404)
+            except Exception as e:self.reply({"error":str(e)},400)
+    print("Simulation only: http://127.0.0.1:"+str(a.port),flush=True)
+    try:HTTPServer(("127.0.0.1",a.port),H).serve_forever()
+    finally:sim.close()
+if __name__=="__main__":main()
