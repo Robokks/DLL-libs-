@@ -225,6 +225,41 @@ class Tests(unittest.TestCase):
                 self.assertEqual(n.o.total_dwell_ms,12000)
                 self.assertLessEqual(abs(n.speed),5);self.assertLessEqual(abs(n.torque),5)
         finally:n.close()
+    def test_fresh_discards_previous_run_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.s.folder=pathlib.Path(tmp)
+            self.s.action({"action":"fresh"});self.action_until(lambda:self.s.o.state==9)
+            self.s.checkpoint();self.s.checkpoint()
+            self.assertTrue((self.s.folder/"Tracker.bak").exists())
+            self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+            self.s.action({"action":"fresh"})
+            self.assertFalse((self.s.folder/"Tracker.bak").exists())
+            self.assertEqual(self.s.read_tracker(self.s.folder/"Tracker.csv")["total_dwell_ms"],0)
+    def test_corrupt_tracker_backup_and_recovery_display(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.s.folder=pathlib.Path(tmp);self.start()
+            for _ in range(3):self.s.tick()
+            self.s.checkpoint();self.s.checkpoint()
+            primary=self.s.folder/"Tracker.csv";backup=self.s.folder/"Tracker.bak";data=backup.read_bytes()
+            primary.write_text("corrupt")
+            n=Sim(LIB,folder=tmp)
+            try:
+                n.recover()
+                self.assertEqual(n.o.remaining_ms+n.o.dwell_ms,1000)
+                self.assertEqual(n.o.state,11)
+                n.checkpoint();self.assertEqual(backup.read_bytes(),data)
+                self.assertEqual(n.read_tracker(primary)["dwell_ms"],n.o.dwell_ms)
+            finally:n.close()
+    def test_hundred_stop_restart_lifecycles(self):
+        import random
+        rng=random.Random(412)
+        for run in range(100):
+            self.s.action({"action":"fresh"})
+            for _ in range(rng.randint(0,160)):
+                self.s.tick()
+                if self.s.sd.completed:break
+            self.s.action({"action":"stop"});self.action_until(lambda:self.s.sd.completed==1)
+            self.assertEqual((self.s.speed,self.s.torque,self.s.drive),(0,0,0),run)
     def test_validation(self):
         d=defaults();d["steps"]=[d["steps"][0]]*2
         with self.assertRaises(ValueError):Sim(LIB,d)

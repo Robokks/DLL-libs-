@@ -88,6 +88,16 @@ class Sim:
             self.folder.mkdir(parents=True,exist_ok=True);p=self.folder/"Execution_History.csv";new=not p.exists()
             with p.open("a",newline="",encoding="utf-8") as f:
                 w=csv.DictWriter(f,fieldnames=list(r));w.writeheader() if new else None;w.writerow(r)
+    @staticmethod
+    def read_tracker(path):
+        with path.open(newline="",encoding="utf-8") as f:r={v["field"]:v["value"] for v in csv.DictReader(f)}
+        digest=r.pop("sha256");d={k:int(v) for k,v in r.items()}
+        if hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()!=digest:raise ValueError("Tracker checksum mismatch")
+        return d
+    def discard_tracker(self):
+        if self.folder:
+            for name in ("Tracker.csv","Tracker.bak","Tracker.tmp","Tracker.bak.tmp"):
+                (self.folder/name).unlink(missing_ok=True)
     def checkpoint(self):
         c=Checkpoint()
         if self.l.LVP_GetCheckpoint(self.p,C.byref(c))!=0:self.checkpoint_status="not available";return
@@ -96,18 +106,29 @@ class Sim:
             self.folder.mkdir(parents=True,exist_ok=True);p=self.folder/"Tracker.csv";tmp=self.folder/"Tracker.tmp"
             with tmp.open("w",newline="",encoding="utf-8") as f:
                 w=csv.writer(f);w.writerow(["field","value"]);w.writerows(d.items());w.writerow(["sha256",digest]);f.flush();os.fsync(f.fileno())
-            if p.exists():os.replace(p,self.folder/"Tracker.bak")
+            if p.exists():
+                try:self.read_tracker(p)
+                except (OSError,KeyError,ValueError,TypeError):pass
+                else:
+                    backup_tmp=self.folder/"Tracker.bak.tmp"
+                    with backup_tmp.open("wb") as f:f.write(p.read_bytes());f.flush();os.fsync(f.fileno())
+                    os.replace(backup_tmp,self.folder/"Tracker.bak")
             os.replace(tmp,p)
         self.saved=self.now;self.checkpoint_status="saved"
     def recover(self):
         if not self.folder:raise ValueError("No folder")
         for p in [self.folder/"Tracker.csv",self.folder/"Tracker.bak"]:
             try:
-                with p.open(newline="",encoding="utf-8") as f:r={v["field"]:v["value"] for v in csv.DictReader(f)}
-                digest=r.pop("sha256");d={k:int(v) for k,v in r.items()}
-                if hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()!=digest:continue
-                c=st(Checkpoint,d)
-                if self.l.LVP_RestoreCheckpoint(self.p,C.byref(c))==0:self.checkpoint_status="restored "+p.name;self.o.state=11;self.o.step_id=c.step_id;self.o.profile_cycle=c.cycle;self.o.block_cycle=c.block_cycle;self.o.dwell_ms=c.dwell_ms;self.o.total_dwell_ms=c.total_dwell_ms;self.event("restore");return
+                c=st(Checkpoint,self.read_tracker(p))
+                if self.l.LVP_RestoreCheckpoint(self.p,C.byref(c))==0:
+                    step=next(x for x in self.settings["steps"] if x["id"]==c.step_id)
+                    self.checkpoint_status="restored "+p.name
+                    self.o.state=11;self.o.step_id=c.step_id;self.o.profile_cycle=c.cycle;self.o.block_cycle=c.block_cycle
+                    self.o.block_id=step.get("block",0);self.o.gear=step["gear"];self.o.interlock=step.get("interlock",0)
+                    self.o.dwell_ms=c.dwell_ms;self.o.remaining_ms=step["dwell_ms"]-c.dwell_ms;self.o.total_dwell_ms=c.total_dwell_ms
+                    self.o.total_elapsed_ms=c.elapsed_ms
+                    for field in ("speed_ramps","speed_deramps","torque_ramps","torque_deramps"):setattr(self.o,field,getattr(c,field))
+                    self.event("restore");return
             except (OSError,KeyError,ValueError,TypeError):pass
         raise ValueError("No matching checkpoint")
     @staticmethod
@@ -167,9 +188,7 @@ class Sim:
             self.event("state:"+str(p.state))
             if p.state==12:
                 self.checkpoint_status="completed"
-                if self.folder:
-                    for name in ("Tracker.csv","Tracker.bak","Tracker.tmp"):
-                        (self.folder/name).unlink(missing_ok=True)
+                self.discard_tracker()
         if cmd:self.event("command:"+str(cmd)+" result:"+str(p.command_result))
         if p.log_trigger:self.logs.append(dict(time_ms=self.now,step=p.step_id,speed=self.speed,torque=self.torque,target_speed=p.speed,target_torque=p.torque,log_id=p.log_id))
         if self.folder and (p.checkpoint_request or (p.state not in (0,11,12,13) and self.now-self.saved>=1000)) and p.state not in (0,12,13):self.checkpoint()
@@ -214,10 +233,9 @@ class Sim:
             expected=(0,11,12,13) if a=="fresh" else (10,11)
             if self.o.state not in expected:raise ValueError("Command rejected: invalid state")
             self.shutdown=False;self.shutdown_reason="none";self.sd=ShutdownOut();self.ramp=None
-            if a=="fresh":self.hold=False
-            self.checked_command(1 if a=="fresh" else 4);self.run_active=True
             if a=="fresh":
-                self.logs.clear();self.lat.clear();self.checkpoint_status="new run"
+                self.discard_tracker();self.hold=False;self.logs.clear();self.lat.clear();self.checkpoint_status="new run"
+            self.checked_command(1 if a=="fresh" else 4);self.run_active=True
         elif a=="stop":self.stop()
         elif a in ("pause","skip","repeat","clear_override"):self.checked_command({"pause":3,"skip":5,"repeat":10,"clear_override":9}[a])
         elif a=="jump":self.checked_command(6,jump_step=int(d["step"]))
