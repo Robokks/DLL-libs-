@@ -1,6 +1,7 @@
 """Local native DLL simulation. No hardware transport."""
 import argparse,base64,csv,ctypes as C,hashlib,io,json,math,os,pathlib,re,secrets,time,collections
 from http.server import HTTPServer,BaseHTTPRequestHandler
+from virtual_plant import Plant,defaults as plant_defaults,generate
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 HERE=ROOT/"simulator"
 T={"uint32_t":C.c_uint32,"int32_t":C.c_int32,"uint64_t":C.c_uint64,"double":C.c_double}
@@ -36,7 +37,7 @@ def defaults():
     steps=[]
     for id,g,b,rep,sp,tq,dw in [(1,1,0,1,500,50,1000),(2,2,1,2,1000,200,1500),(3,2,1,2,700,100,1000)]:
         steps.append(dict(id=id,gear=g,block=b,repeats=rep,speed=sp,torque=tq,speed_ramp=.5,torque_ramp=.5,dwell_ms=dw,interlock=int(id==2),log_ramp_ms=50,log_deramp_ms=50,log_dwell_ms=250))
-    return dict(steps=steps,config=dict(cycles=2,drive_off_shift=1,gear_rpm=100,zero_torque=5,gear_speed_tol=5,gear_ramp=.25,recovery_speed_ramp=.5,recovery_torque_ramp=.5,max_gap_ms=150,handshake_timeout_ms=30000,speed_limit=6000,torque_limit=20000,speed_tolerance=10,torque_tolerance=5),rig=[dict(name="DUT",ratio=5,efficiency=.95),dict(name="Output SGB",ratio=2,efficiency=.98)])
+    return dict(plant=plant_defaults(),steps=steps,config=dict(cycles=2,drive_off_shift=1,gear_rpm=100,zero_torque=5,gear_speed_tol=5,gear_ramp=.25,recovery_speed_ramp=.5,recovery_torque_ramp=.5,max_gap_ms=150,handshake_timeout_ms=30000,speed_limit=6000,torque_limit=20000,speed_tolerance=10,torque_tolerance=5),rig=[dict(name="DUT",ratio=5,efficiency=.95),dict(name="Output SGB",ratio=2,efficiency=.98)])
 def excel(blob,name):
     if name.lower().endswith(".xlsx"):
         import openpyxl
@@ -57,10 +58,12 @@ def excel(blob,name):
 class Sim:
     def __init__(self,l,settings=None,folder=None):
         self.l=l;self.settings=settings or defaults();self.folder=pathlib.Path(folder) if folder else None
-        d=self.settings;self.rig=d["rig"]
+        d=self.settings;self.rig=d["rig"];self.model=Plant(d.get("plant"));self.fault_gb=0
         if not 1<=len(d["steps"])<=4096 or not 1<=len(self.rig)<=64:raise ValueError("Invalid count")
         for g in self.rig:
             if not math.isfinite(float(g["ratio"])) or float(g["ratio"])<=0 or not 0<float(g["efficiency"])<=1:raise ValueError("Invalid gearbox")
+            for value in g.get("gears",{}).values():
+                if not math.isfinite(float(value)) or float(value)<=0:raise ValueError("Invalid gear ratio")
         a=(Step*len(d["steps"]))(*(st(Step,x) for x in d["steps"]));c=st(Config,d["config"])
         self.p=l.LVP_CreateProfile(a,len(a),C.byref(c),secrets.randbits(40)<<20|1)
         if not self.p:raise ValueError("Profile validation failed")
@@ -113,22 +116,28 @@ class Sim:
         _,t,a,b=self.ramp;e=(self.now-t)/1000
         fs=min(1,e/sr) if sr>0 else 1;ft=min(1,e/tr) if tr>0 else 1
         self.speed=a+(sp-a)*fs;self.torque=b+(tq-b)*ft
+        done=self.model.step(k,sp,tq,sr,tr,bool(self.drive))
+        if self.model.mode=="dynamic" or self.model.fault!="none":
+            self.speed=self.model.speed_fb;self.torque=self.model.torque_fb
+            fs=1 if done else min(fs,.999);ft=1 if done else min(ft,.999)
         if self.inject=="stuck_torque":self.torque=100.
         return fs>=1 and ft>=1,self.phase(a,sp) if fs<1 else 0,self.phase(b,tq) if ft<1 else 0
     def tick(self,cmd=0,**kw):
         self.now+=50;self.calls+=1;p=self.o;old=(p.state,p.step_id,p.block_cycle,p.profile_cycle);kind=p.request_kind;ack=sp=tp=0
         if not self.shutdown:
-            if p.drive_on:self.drive=1
+            if p.drive_on:self.drive=int(self.model.fault!="motor_trip")
             if p.drive_off:self.drive=0
             if kind==1:ack=int(self.inject!="interlock")
             elif kind==2:ack=int(self.drive and self.inject!="drive")
             elif kind==3:ack=int(not self.drive)
             elif kind==4:
-                if self.inject!="gear":self.gear=p.gear;ack=1
+                if self.inject!="gear" and self.model.fault!="gear_jam":self.gear=p.gear;ack=1
             elif kind==5:
                 done,sp,tp=self.plant(p.request_id,p.speed,p.torque,p.speed_ramp,p.torque_ramp);ack=int(done and self.inject!="ramp")
+            elif p.state in (9,10) and (self.model.mode=="dynamic" or self.model.fault!="none"):
+                self.plant(p.request_id,p.speed,p.torque,p.speed_ramp,p.torque_ramp)
         if cmd:self.cid+=1
-        i=ProfileIn(now_ms=self.now,command_id=self.cid if cmd else 0,command=cmd,actual_gear=self.gear,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_ready=self.drive,drive_off=1-self.drive,drive_permit=1,shift_safe=int(self.inject!="gear"),ack_id=p.request_id-(1 if p.request_id and self.inject=="stale" else 0),ack_kind=kind,ack_ok=ack,external_fault=int(self.inject=="fault"),ramp_phase=1 if 1 in (sp,tp) else 2 if 2 in (sp,tp) else 0,speed_phase=sp,torque_phase=tp,internal_enable=int(self.internal),internal_scurve=int(self.scurve),dwell_hold=int(self.hold),**kw)
+        i=ProfileIn(now_ms=self.now,command_id=self.cid if cmd else 0,command=cmd,actual_gear=self.gear,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_ready=self.drive,drive_off=1-self.drive,drive_permit=1,shift_safe=int(self.inject!="gear" and self.model.fault!="gear_jam"),ack_id=p.request_id-(1 if p.request_id and self.inject=="stale" else 0),ack_kind=kind,ack_ok=ack,external_fault=int(self.inject=="fault"),ramp_phase=1 if 1 in (sp,tp) else 2 if 2 in (sp,tp) else 0,speed_phase=sp,torque_phase=tp,internal_enable=int(self.internal),internal_scurve=int(self.scurve),dwell_hold=int(self.hold),**kw)
         t=time.perf_counter_ns()
         if self.l.LVP_ExecuteProfile(self.p,C.byref(i),C.byref(self.o)):raise RuntimeError("Native call rejected")
         self.lat.append((time.perf_counter_ns()-t)/1000)
@@ -148,7 +157,8 @@ class Sim:
         n=len(self.rig);ri=(RatioIn*n)();ro=(RatioOut*n)();pp=(PowerPoint*(n+1))();q=(BoundaryPort*(2*n+2))();b=(Boundary*(n+1))();o=(PowerOut*(n+1))()
         rpm=self.speed;tq=self.torque;pp[0]=PowerPoint(rpm=rpm,torque=tq,direction=1,valid=1)
         for k,g in enumerate(self.rig):
-            r=float(g["ratio"]);e=float(g["efficiency"]);nr=rpm/r;nt=tq*r*e
+            r=float(g.get("gears",{}).get(str(self.gear),g["ratio"]));e=float(g["efficiency"]);ar,ae=self.model.gearbox(r,e,k==self.fault_gb);nr=rpm/ar;nt=tq*ar*ae
+            if self.model.fault=="gear_jam" and k==self.fault_gb:nr=0.;nt=0.
             ri[k]=RatioIn(input_rpm=rpm,output_rpm=nr,expected=r,tolerance_pct=2,min_rpm=1,enabled=1,valid=1,shifting=int(self.o.state in (4,5,6,7)))
             pp[k+1]=PowerPoint(rpm=nr,torque=nt,direction=1,valid=1);q[2*k]=BoundaryPort(point=k,direction=1);q[2*k+1]=BoundaryPort(point=k+1,direction=-1);b[k]=Boundary(first=2*k,count=2,min_kw=.01);rpm,tq=nr,nt
         q[2*n]=BoundaryPort(point=0,direction=1);q[2*n+1]=BoundaryPort(point=n,direction=-1);b[n]=Boundary(first=2*n,count=2,min_kw=.01)
@@ -157,7 +167,7 @@ class Sim:
     def status(self):
         r,p=self.measure();ts=sorted(self.lat)
         def pct(x):return ts[int(x*(len(ts)-1))] if ts else 0
-        return dict(now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
+        return dict(plant=self.model.status(),now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
     def action(self,d):
         a=d["action"]
         if a in ("fresh","continue"):
@@ -170,6 +180,10 @@ class Sim:
         elif a=="checkpoint":self.tick(7);self.checkpoint()
         elif a=="hold":self.hold=bool(d["enabled"])
         elif a=="internal":self.internal=bool(d["enabled"]);self.scurve=bool(d.get("scurve"))
+        elif a=="plant_fault":
+            k=int(d.get("gearbox",0))
+            if not 0<=k<len(self.rig):raise ValueError("Invalid gearbox index")
+            self.model.inject(d["kind"],d.get("severity",.3));self.fault_gb=k;self.event("plant fault:"+d["kind"])
         elif a=="inject":
             if d["kind"] not in ("none","gear","drive","ramp","interlock","stale","feedback","fault","stuck_torque"):raise ValueError("Unknown injection")
             self.inject=d["kind"]
@@ -188,6 +202,15 @@ def main():
             if self.path=="/":self.reply((HERE/"index.html").read_bytes(),typ="text/html; charset=utf-8")
             elif self.path=="/api/status":self.reply(sim.status())
             elif self.path=="/api/config":self.reply(sim.settings)
+            elif self.path=="/api/profile.csv":
+                f=io.StringIO();rows=sim.settings["steps"];w=csv.DictWriter(f,fieldnames=[k for k,_ in Step._fields_]);w.writeheader();w.writerows(rows);self.reply(f.getvalue().encode(),typ="text/csv")
+            elif self.path=="/api/profile.xlsx":
+                try:
+                    import openpyxl
+                    w=openpyxl.Workbook();sheet=w.active;sheet.title="Steps";keys=[k for k,_ in Step._fields_];sheet.append(keys)
+                    for row in sim.settings["steps"]:sheet.append([row.get(k,0) for k in keys])
+                    out=io.BytesIO();w.save(out);self.reply(out.getvalue(),typ="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                except ImportError:self.reply({"error":"Install openpyxl for XLSX export"},400)
             elif self.path in ("/api/history.csv","/api/log.csv"):
                 r=list(sim.history if self.path.endswith("history.csv") else sim.logs);f=io.StringIO()
                 if r:w=csv.DictWriter(f,fieldnames=list(r[0]));w.writeheader();w.writerows(r)
@@ -201,6 +224,7 @@ def main():
                 if not 0<n<=8000000:raise ValueError("Invalid body")
                 d=json.loads(self.rfile.read(n))
                 if self.path=="/api/action":self.reply(sim.action(d))
+                elif self.path=="/api/generate":self.reply(generate(d))
                 elif self.path=="/api/config":
                     if sim.o.state not in (0,11,12,13) or sim.shutdown and not sim.sd.completed:raise ValueError("Stop simulation first")
                     settings=d["settings"]

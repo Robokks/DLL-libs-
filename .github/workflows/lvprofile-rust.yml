@@ -35,7 +35,7 @@ jobs:
           python-version: '3.12'
       - name: Native simulator tests (Linux)
         if: runner.os == 'Linux'
-        run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/libLVProfileExecutor.so --endurance 100000
+        run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/libLVProfileExecutor.so --endurance 1000000
       - name: Native simulator tests (Windows x64)
         if: matrix.target == 'x86_64-pc-windows-msvc'
-        run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/LVProfileExecutor.dll --endurance 100000
+        run: python simulator/test_sim.py --library target/${{ matrix.target }}/release/LVProfileExecutor.dll --endurance 1000000

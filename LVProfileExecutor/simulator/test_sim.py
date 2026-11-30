@@ -1,5 +1,6 @@
 import argparse,pathlib,tempfile,unittest,time,json
 from server import Sim,bind,defaults
+from virtual_plant import Plant,defaults as plant_defaults,generate
 LIB=None
 class Tests(unittest.TestCase):
     def setUp(self):self.s=Sim(LIB)
@@ -45,6 +46,31 @@ class Tests(unittest.TestCase):
             finally:n.close()
     def test_power(self):
         self.start();r,p=self.s.measure();self.assertTrue(all(x["within"] for x in r));self.assertAlmostEqual(p[-1]["efficiency"],95*.98)
+    def test_generator(self):
+        d=generate(dict(kind="matrix",points=3,gears=[1,2],cycles=2,block_cycles=3,dwell_s=2))
+        self.assertEqual(len(d["steps"]),18);self.assertEqual(d["planned_dwell_ms"],216000)
+        c=defaults();c["steps"]=d["steps"];c["config"]["cycles"]=d["cycles"];n=Sim(LIB,c);n.close()
+    def test_gear_slip_and_wear(self):
+        self.start();self.s.model.inject("gear_slip",.3);r,p=self.s.measure()
+        self.assertEqual(r[0]["within"],0);self.assertAlmostEqual(r[0]["ratio"],6.5)
+        self.s.model.inject("gear_wear",.4);r,p=self.s.measure()
+        self.assertAlmostEqual(p[0]["efficiency"],76)
+    def test_dynamic_pid(self):
+        d=plant_defaults();d["mode"]="dynamic";p=Plant(d)
+        for _ in range(500):p.step(1,500,50,1,1,True)
+        self.assertAlmostEqual(p.speed_fb,500,delta=10);self.assertAlmostEqual(p.torque_fb,50,delta=5)
+        p.inject("motor_trip",1)
+        for _ in range(40):p.step(1,500,50,1,1,True)
+        self.assertEqual(p.motor_nm,0);self.assertLess(p.speed,500)
+    def test_dynamic_native_profile(self):
+        d=defaults();d["plant"]["mode"]="dynamic";n=Sim(LIB,d)
+        try:
+            n.tick(1)
+            for _ in range(600):
+                n.tick()
+                if n.o.state==9:break
+            self.assertEqual(n.o.state,9)
+        finally:n.close()
     def test_validation(self):
         d=defaults();d["steps"]=[d["steps"][0]]*2
         with self.assertRaises(ValueError):Sim(LIB,d)
