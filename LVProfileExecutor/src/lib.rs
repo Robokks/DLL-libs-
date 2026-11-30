@@ -404,8 +404,8 @@ impl Shutdown{
                 let tq=valid&&near(i.actual_torque,0.,self.cfg.torque_tol);
                 let sp=valid&&near(i.actual_speed,0.,self.cfg.speed_tol);
                 match self.stage{
-                    1 if self.settled(tq,i.now_ms)=>self.next(2,i.now_ms),
-                    2 if self.settled(tq&&sp,i.now_ms)=>self.next(if self.cfg.drive_off_enable==1{3}else{4},i.now_ms),
+                    1 => {if self.settled(tq,i.now_ms){self.next(2,i.now_ms);}},
+                    2 => {if self.settled(tq&&sp,i.now_ms){self.next(if self.cfg.drive_off_enable==1{3}else{4},i.now_ms);}},
                     3 if i.drive_off==1&&tq&&sp=>self.next(4,i.now_ms),
                     _=>{}
                 }
