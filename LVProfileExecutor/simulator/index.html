@@ -56,7 +56,7 @@ $("injectApply").onclick=()=>act({action:"inject",kind:$("inject").value});$("ba
   if(last&&last.shutdown_active&&![4,5].includes(last.shutdown.stage))clock(true);else if(!abort)clock(false);
  }
 };
-$("abort").onclick=()=>{abort=true;clock(false);if(last&&(![0,12,13].includes(last.profile.state)||last.drive||last.shutdown_active&&!last.shutdown.completed))act({action:"stop"})};
+$("abort").onclick=()=>{abort=true;clock(false);if(batchRunning||last&&(![0,12,13].includes(last.profile.state)||last.drive||last.shutdown_active&&!last.shutdown.completed))act({action:"stop"})};
 async function config(recover=false,file=null,override=null){clock(false);await queue;busy=true;try{let d={settings:override||readForms(),recover};if(file){let a=new Uint8Array(await file.arrayBuffer()),s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.slice(i,i+8192));d.excel=btoa(s);d.filename=file.name}let result=await api("/api/config",d);fillForms(await api("/api/config"));render(result);$("err").textContent="";$("notice").textContent=recover?"Checkpoint restored":"Configuration applied";return true}catch(e){$("err").textContent=e.message;return false}finally{busy=false}}
 $("apply").onclick=()=>config();$("recover").onclick=()=>config(true);$("import").onclick=()=>{let x=$("excel").files[0];if(x)config(false,x)};
 let generated=null;
