@@ -350,7 +350,7 @@ impl Profile{
                     self.ramp_count=0;self.deramp_count=0;self.phase=0;self.watch=RampWatch::default();self.stats=Stats::default();self.elapsed=0;self.override_step=None;self.timeout=false;
                     self.speed=if feedback{i.actual_speed}else{0.};
                     self.torque=if feedback{i.actual_torque}else{0.};
-                    self.recover=true;self.state=PREP;self.kind=0;
+                    self.recover=false;self.state=PREP;self.kind=0;
                 }
                 2 if matches!(self.state,PREP|INTERLOCK|DRIVE|UNLOAD|SHIFT_SPEED|OFF|SHIFT|RAMP|DWELL|PAUSED)=>{self.state=STOPPED;self.kind=0;}
                 3 if matches!(self.state,DWELL|RAMP)=>{self.state=PAUSED;self.kind=0;}
@@ -412,7 +412,7 @@ impl Profile{
                 SHIFT if self.ack(&i,ACK_SHIFT)&&i.actual_gear==s.gear&&i.shift_safe==1=>{
                     self.state=DRIVE;self.after_drive=RAMP;self.req(ACK_DRIVE);
                 }
-                RAMP if self.ack(&i,ACK_RAMP)&&i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear=>{
+                RAMP if self.ack(&i,ACK_RAMP)&&feedback&&i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear=>{
                     self.state=DWELL;self.kind=0;self.recover=false;
                 }
                 DWELL if i.drive_ready==1&&i.drive_permit==1&&i.actual_gear==s.gear&&!gap&&i.dwell_hold==0=>{

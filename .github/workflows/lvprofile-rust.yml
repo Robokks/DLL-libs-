@@ -57,6 +57,18 @@ jobs:
       - name: Smoke test packaged Windows EXE
         if: matrix.target == 'x86_64-pc-windows-msvc'
         run: python simulator/smoke_exe.py dist/LVProfileSimulator.exe
+      - name: Install browser QA dependencies
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install chromium
+      - name: Browser interaction regression and screenshots
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: python simulator/test_browser.py dist/LVProfileSimulator.exe
+      - name: Package GUI screenshots
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: Compress-Archive -Path dist/screenshots/* -DestinationPath dist/GUI-Screenshots.zip -Force
       - name: Publish verified portable EXE
         if: matrix.target == 'x86_64-pc-windows-msvc' && github.ref == 'refs/heads/main'
         shell: bash
@@ -68,4 +80,4 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "LVProfile Simulator engineering preview ${GITHUB_SHA:0:12}" --notes "Portable Windows x64 simulator; native Rust DLL, local web UI and spreadsheet dependencies bundled. No installation or LabVIEW required. Simulation only; not hardware-qualified. Published after native tests and packaged executable smoke tests."
           fi
-          gh release upload "$tag" dist/LVProfileSimulator.exe --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" dist/LVProfileSimulator.exe dist/GUI-Screenshots.zip --repo "$GITHUB_REPOSITORY" --clobber

@@ -107,7 +107,7 @@ class Sim:
                 digest=r.pop("sha256");d={k:int(v) for k,v in r.items()}
                 if hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest()!=digest:continue
                 c=st(Checkpoint,d)
-                if self.l.LVP_RestoreCheckpoint(self.p,C.byref(c))==0:self.checkpoint_status="restored "+p.name;self.event("restore");return
+                if self.l.LVP_RestoreCheckpoint(self.p,C.byref(c))==0:self.checkpoint_status="restored "+p.name;self.o.state=11;self.o.step_id=c.step_id;self.o.profile_cycle=c.cycle;self.o.block_cycle=c.block_cycle;self.o.dwell_ms=c.dwell_ms;self.o.total_dwell_ms=c.total_dwell_ms;self.event("restore");return
             except (OSError,KeyError,ValueError,TypeError):pass
         raise ValueError("No matching checkpoint")
     @staticmethod
@@ -148,38 +148,54 @@ class Sim:
             if self.sd.drive_off:self.drive=0
             si=ShutdownIn(now_ms=self.now,start_id=1,current_speed=self.speed,actual_speed=self.speed,actual_torque=self.torque,feedback_valid=int(self.inject!="feedback"),drive_permit=1,drive_off=1-self.drive,emergency=int(self.inject=="fault"))
             if self.l.LVP_ExecuteShutdown(self.s,C.byref(si),C.byref(self.sd)):raise RuntimeError("Shutdown call rejected")
-        if old!=(p.state,p.step_id,p.block_cycle,p.profile_cycle):self.event("state:"+str(p.state))
+        if old!=(p.state,p.step_id,p.block_cycle,p.profile_cycle):
+            self.event("state:"+str(p.state))
+            if p.state==12:
+                self.checkpoint_status="completed"
+                if self.folder:
+                    for name in ("Tracker.csv","Tracker.bak","Tracker.tmp"):
+                        (self.folder/name).unlink(missing_ok=True)
         if cmd:self.event("command:"+str(cmd)+" result:"+str(p.command_result))
         if p.log_trigger:self.logs.append(dict(time_ms=self.now,step=p.step_id,speed=self.speed,torque=self.torque,target_speed=p.speed,target_torque=p.torque,log_id=p.log_id))
         if self.folder and (p.checkpoint_request or self.now-self.saved>=1000) and p.state not in (0,12,13):self.checkpoint()
         return p
+    def checked_command(self,cmd,**kw):
+        self.tick(cmd,**kw)
+        if self.o.command_ack!=self.cid or self.o.command_result!=0:
+            raise ValueError("Command rejected (state "+str(self.o.state)+", code "+str(self.o.command_result)+")")
     def stop(self):
-        self.tick(2);self.new_shutdown();self.shutdown=True;self.sd=ShutdownOut();self.ramp=None;self.event("shutdown requested")
+        if self.shutdown and self.sd.stage not in (4,5):return
+        if self.o.state not in (0,11,12,13):self.checked_command(2)
+        self.new_shutdown();self.shutdown=True;self.sd=ShutdownOut();self.ramp=None;self.event("shutdown requested")
     def measure(self):
         n=len(self.rig);ri=(RatioIn*n)();ro=(RatioOut*n)();pp=(PowerPoint*(n+1))();q=(BoundaryPort*(2*n+2))();b=(Boundary*(n+1))();o=(PowerOut*(n+1))()
-        rpm=self.speed;tq=self.torque;pp[0]=PowerPoint(rpm=rpm,torque=tq,direction=1,valid=1)
+        rpm=self.speed;tq=self.torque;valid=int(self.inject!="feedback");pp[0]=PowerPoint(rpm=rpm,torque=tq,direction=1,valid=valid)
         for k,g in enumerate(self.rig):
             r=float(g.get("gears",{}).get(str(self.gear),g["ratio"]));e=float(g["efficiency"]);ar,ae=self.model.gearbox(r,e,k==self.fault_gb);nr=rpm/ar;nt=tq*ar*ae
             if self.model.fault=="gear_jam" and k==self.fault_gb:nr=0.;nt=0.
-            ri[k]=RatioIn(input_rpm=rpm,output_rpm=nr,expected=r,tolerance_pct=2,min_rpm=1,enabled=1,valid=1,shifting=int(self.o.state in (4,5,6,7)))
-            pp[k+1]=PowerPoint(rpm=nr,torque=nt,direction=1,valid=1);q[2*k]=BoundaryPort(point=k,direction=1);q[2*k+1]=BoundaryPort(point=k+1,direction=-1);b[k]=Boundary(first=2*k,count=2,min_kw=.01);rpm,tq=nr,nt
+            ri[k]=RatioIn(input_rpm=rpm,output_rpm=nr,expected=r,tolerance_pct=2,min_rpm=1,enabled=1,valid=valid,shifting=int(self.o.state in (4,5,6,7)))
+            pp[k+1]=PowerPoint(rpm=nr,torque=nt,direction=1,valid=valid);q[2*k]=BoundaryPort(point=k,direction=1);q[2*k+1]=BoundaryPort(point=k+1,direction=-1);b[k]=Boundary(first=2*k,count=2,min_kw=.01);rpm,tq=nr,nt
         q[2*n]=BoundaryPort(point=0,direction=1);q[2*n+1]=BoundaryPort(point=n,direction=-1);b[n]=Boundary(first=2*n,count=2,min_kw=.01)
         self.l.LVP_MonitorGearRatio(ri,ro,n);self.l.LVP_CalculatePowerEfficiency(pp,n+1,q,2*n+2,b,o,n+1)
         return [dict(name=g["name"],**obj(ro[k])) for k,g in enumerate(self.rig)],[dict(name=self.rig[k]["name"] if k<n else "Overall",**obj(o[k])) for k in range(n+1)]
     def status(self):
         r,p=self.measure();ts=sorted(self.lat)
         def pct(x):return ts[int(x*(len(ts)-1))] if ts else 0
-        return dict(plant=self.model.status(),now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
+        return dict(plant=self.model.status(),shutdown_active=self.shutdown,hold=self.hold,internal=self.internal,scurve=self.scurve,injection=self.inject,now_ms=self.now,calls=self.calls,profile=obj(self.o),shutdown=obj(self.sd),speed=self.speed,torque=self.torque,gear=self.gear,drive=self.drive,checkpoint=self.checkpoint_status,ratios=r,powers=p,history=list(self.history)[-50:],logs=list(self.logs)[-200:],performance=dict(p50_us=pct(.5),p95_us=pct(.95),p99_us=pct(.99),max_us=max(ts,default=0)))
     def action(self,d):
         a=d["action"]
         if a in ("fresh","continue"):
             if self.shutdown and not self.sd.completed:raise ValueError("Shutdown not completed")
-            self.shutdown=False;self.tick(1 if a=="fresh" else 4)
+            self.shutdown=False;self.checked_command(1 if a=="fresh" else 4)
+            if a=="fresh":
+                self.logs.clear();self.lat.clear();self.checkpoint_status="new run"
         elif a=="stop":self.stop()
-        elif a in ("pause","skip","repeat","clear_override"):self.tick({"pause":3,"skip":5,"repeat":10,"clear_override":9}[a])
-        elif a=="jump":self.tick(6,jump_step=int(d["step"]))
-        elif a=="override":self.tick(8,override_speed=float(d["speed"]),override_torque=float(d["torque"]),override_dwell_ms=int(d["dwell_ms"]),override_speed_ramp=float(d["speed_ramp"]),override_torque_ramp=float(d["torque_ramp"]))
-        elif a=="checkpoint":self.tick(7);self.checkpoint()
+        elif a in ("pause","skip","repeat","clear_override"):self.checked_command({"pause":3,"skip":5,"repeat":10,"clear_override":9}[a])
+        elif a=="jump":self.checked_command(6,jump_step=int(d["step"]))
+        elif a=="override":self.checked_command(8,override_speed=float(d["speed"]),override_torque=float(d["torque"]),override_dwell_ms=int(d["dwell_ms"]),override_speed_ramp=float(d["speed_ramp"]),override_torque_ramp=float(d["torque_ramp"]))
+        elif a=="checkpoint":
+            self.checked_command(7);self.checkpoint()
+            if self.checkpoint_status!="saved":raise ValueError("Checkpoint unavailable in this state")
         elif a=="hold":self.hold=bool(d["enabled"])
         elif a=="internal":self.internal=bool(d["enabled"]);self.scurve=bool(d.get("scurve"))
         elif a=="plant_fault":
@@ -214,7 +230,7 @@ def main():
                     import openpyxl
                     w=openpyxl.Workbook();sheet=w.active;sheet.title="Steps";keys=[k for k,_ in Step._fields_];sheet.append(keys)
                     for row in sim.settings["steps"]:sheet.append([row.get(k,0) for k in keys])
-                    out=io.BytesIO();w.save(out);self.reply(out.getvalue(),typ="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    cfg=w.create_sheet("Profile");cfg.append(["parameter","value"]);cfg.append(["cycles",sim.settings["config"]["cycles"]]);out=io.BytesIO();w.save(out);self.reply(out.getvalue(),typ="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 except ImportError:self.reply({"error":"Install openpyxl for XLSX export"},400)
             elif self.path in ("/api/history.csv","/api/log.csv"):
                 r=list(sim.history if self.path.endswith("history.csv") else sim.logs);f=io.StringIO()
@@ -223,6 +239,7 @@ def main():
             else:self.reply({"error":"not found"},404)
         def do_POST(self):
             nonlocal sim
+            if self.headers.get("Content-Type","").split(";")[0]!="application/json":self.reply({"error":"JSON required"},415);return
             if self.headers.get("Origin") not in (None,f"http://127.0.0.1:{a.port}",f"http://localhost:{a.port}"):self.reply({"error":"origin rejected"},403);return
             try:
                 n=int(self.headers.get("Content-Length","0"))

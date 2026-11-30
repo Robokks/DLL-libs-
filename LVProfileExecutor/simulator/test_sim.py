@@ -92,6 +92,18 @@ class Tests(unittest.TestCase):
                 if n.o.state==9:break
             self.assertEqual(n.o.state,9)
         finally:n.close()
+    def test_rejected_ui_command(self):
+        with self.assertRaises(ValueError):self.s.action({"action":"pause"})
+        self.start()
+        with self.assertRaises(ValueError):self.s.action({"action":"jump","step":9999})
+    def test_shutdown_repeated(self):
+        self.start();self.s.stop();self.s.tick();stage=self.s.sd.stage
+        self.s.stop();self.assertEqual(self.s.sd.stage,stage)
+        self.until(lambda:self.s.sd.completed==1)
+    def test_monitor_invalid(self):
+        self.start();self.s.inject="feedback";self.s.tick()
+        ratios,powers=self.s.measure()
+        self.assertTrue(all(not x["valid"] for x in ratios+powers))
     def test_validation(self):
         d=defaults();d["steps"]=[d["steps"][0]]*2
         with self.assertRaises(ValueError):Sim(LIB,d)
