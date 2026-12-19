@@ -209,9 +209,10 @@ retry delay, retry speed %, manual → auto mode (A / B), homing: home X / Y, ho
 (0 fixed home position / 1 last-range neutral / 2 default neutral), homing speed, default
 neutral N-D: enabled, X, Y, Z (appended at DBL 289–292; all earlier offsets unchanged).
 
-The cluster is **293 DBL** (`RGS_CONFIG_DBL`, offsets in `lvrgs.h`). N-D X / Y / Z must be
-finite; when N-D is enabled it must be inside the software limits. Home mode 2 with N-D
-disabled is invalid (INVALID_CONFIG).
+The cluster is **293 DBL** (`RGS_CONFIG_DBL`, offsets in `lvrgs.h`). N-D X / Y / Z are
+checked like the table positions (gears, N-L, N-H): they must be finite, enabled or not. N-D is
+not checked against the software limits; those only apply to Manual set positions (fault 6).
+Home mode 2 with N-D disabled is invalid (INVALID_CONFIG).
 
 ## 7. Functions (concept)
 

@@ -16,7 +16,7 @@ It does exactly what the LabVIEW host VI must do every cycle (see README "LabVIE
 The DLL is loaded through ``LVRgs/tools/lvrgs_dll.py`` (default: ``LVRgs/target/release/lvrgs.dll``
 when built, else ``LVRgs/labview/lvrgs.dll``; DLL 0.2.0+ needed) and configured with a preset from
 ``LVRgs/labview/Tests/reference_configs.json`` (default ``machine``), as 293 DBL: a 289-value
-entry is padded by ``rgs_info.load_config``. ``machine`` gets the PLACEHOLDER default neutral N-D
+entry is padded by ``rgs_info.load_config``. ``machine`` gets the default neutral N-D
 (``rgs_info.MACHINE_NEUTRAL_DEFAULT``, enabled) and home mode 2, so homing ends at N-D.
 """
 

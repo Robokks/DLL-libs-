@@ -32,12 +32,11 @@ def test_hmi_layout_matches_inputs_header():
     assert rgs_info.OUTPUT_FIELDS[23] == "phase" and rgs_info.OUTPUT_FIELDS[3] == "pos_x"
 
 
-def test_machine_default_neutral_placeholder():
-    """289-DBL machine entry padded to 293: placeholder N-D enabled, home mode 2."""
+def test_machine_default_neutral():
+    """289-DBL machine entry padded to 293: N-D (67.5, 140, 85) enabled, home mode 2."""
     cfg = rgs_info.load_config()
     assert len(cfg) == rgs_info.CONFIG_DBL == 293
     assert cfg[289:293] == [1.0, *rgs_info.MACHINE_NEUTRAL_DEFAULT] and cfg[285] == 2
-    assert cfg[263] >= cfg[292]  # N-D Z inside the Z software limit, else RGS_Configure rejects it
     nd = rgs_info.position_table(cfg)[-1]
     assert (nd["name"], nd["row"], nd["range"], nd["gear_id"], nd["neutral"]) == ("N-D", 17, 2, 0, True)
 

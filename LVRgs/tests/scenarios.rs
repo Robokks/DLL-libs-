@@ -411,6 +411,23 @@ fn home_mode_1_with_n_d_enabled_still_ends_at_the_range_neutral() {
 }
 
 #[test]
+fn n_d_beyond_the_software_limits_configures_and_homes_there() {
+    // Like the machine: Z maximum below the engaged Z of the table rows and of N-D.
+    let mut raw = nd_pattern();
+    raw.limit_max[2] = 5.0;
+    assert!(ND[2] > raw.limit_max[2]);
+    let mut rig = Rig::with(raw);
+    rig.home();
+    assert_eq!((rig.out.homed, rig.out.current_gear, rig.out.current_range), (1.0, 0.0, 2.0));
+    assert!(at(&rig, ND));
+    rig.shift(7.0, 1.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear), (0.0, 7.0));
+    rig.shift(0.0, 2.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 0.0, 2.0));
+    assert!(at(&rig, ND));
+}
+
+#[test]
 fn default_neutral_configuration_is_checked() {
     assert!(Config::from_raw(&nd_pattern()).is_ok());
     let mut raw = nd_pattern();
@@ -421,11 +438,13 @@ fn default_neutral_configuration_is_checked() {
     raw.neutral_default_x = f64::NAN;
     assert!(Config::from_raw(&raw).is_err(), "not finite");
     let mut raw = nd_pattern();
-    raw.neutral_default_y = 250.0; // limits ±200
-    assert!(Config::from_raw(&raw).is_err(), "outside the software limits");
+    raw.neutral_default_y = 250.0; // limits ±200: N-D is not checked against them
+    assert!(Config::from_raw(&raw).is_ok(), "N-D outside the software limits is allowed");
+    raw.neutral_default_z = f64::INFINITY;
+    assert!(Config::from_raw(&raw).is_err(), "not finite");
     raw.neutral_default_enabled = 0.0;
     raw.home_mode = 0.0;
-    assert!(Config::from_raw(&raw).is_ok(), "limits only checked when enabled");
+    assert!(Config::from_raw(&raw).is_err(), "finite even when disabled, like the table rows");
     let mut raw = nd_pattern();
     raw.neutral_default_enabled = 0.5;
     assert!(Config::from_raw(&raw).is_err());

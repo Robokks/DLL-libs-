@@ -192,7 +192,7 @@ table.cfgTable input.curve { width: 170px; }
   <section class="panel"><h2>Configuration (RGS_Configure) <span class="row"><span id="cfgStatus" class="hint"></span>
     <button type="button" class="primary" id="applyCfg">Apply to DLL</button></span></h2>
     <div class="body">
-      <p class="hint">A preset (top right) fills these fields. Change any value, then <b>Apply to DLL</b>: the block is configured again and needs homing. Positions in mm, speeds in mm/s, times in ms. The last table row, <b>N-D</b>, is the default neutral (config 289–292): the lever rests there after homing with home mode 2; when enabled it must lie inside the software limits (X / Y −250…250, Z −10…60 here).</p>
+      <p class="hint">A preset (top right) fills these fields. Change any value, then <b>Apply to DLL</b>: the block is configured again and needs homing. Positions in mm, speeds in mm/s, times in ms. The last table row, <b>N-D</b>, is the default neutral (config 289–292): the lever rests there after homing with home mode 2. Like the other table rows it may be any finite position; the software limits only apply to Manual set positions.</p>
       <div class="cfgGrid">
         <label class="f">Shift axis<select id="cf_shiftY"><option value="1">Y = shift, X = select (type A)</option><option value="0">X = shift, Y = select (type B)</option></select></label>
         <label class="f">Disengage speed<input id="cf_dis" type="number" step="any"></label>
@@ -251,11 +251,10 @@ const PRESETS = {
             4: row(50, 268, 130, 1), 5: row(50, -5, 75, 1), 6: row(5, 268, 130, 1), 7: row(-15, -5, 75, 1),
             12: row(138, 268, 130, 0, [], 30), 13: row(138, -20, 175, 0, [], 30),
             14: row(115, 140, 85), 15: row(20, 140, 85, 1) },
-    // PLACEHOLDER default neutral N-D: NOT a measured machine value. X / Y halfway between N-L and
-    // N-H; Z 60 = the Z software limit (the DLL rejects an enabled N-D outside the limits, and this
-    // configuration's Z maximum is 60). Replace with the measured N-D position; a Z of 85 like
-    // N-L / N-H needs a Z software limit maximum of at least 85.
-    nd: { enabled: 1, x: 67.5, y: 140, z: 60 }, homeMode: 2 },
+    // Default neutral N-D as entered by the user (X / Y between N-L and N-H, Z 85 like N-L / N-H);
+    // change it to the measured N-D position if needed. Like the table rows, N-D is not checked
+    // against the software limits (those apply to Manual set positions only).
+    nd: { enabled: 1, x: 67.5, y: 140, z: 85 }, homeMode: 2 },
   "6-speed + R, type A (Y = shift)": {
     shiftY: 1, neutralCurve: [],
     rows: { 0: row(-40, 20, 10), 1: row(-40, -50, 10), 2: row(0, 50, 10), 3: row(0, -50, 10), 4: row(40, 50, 10, 0, [[42, 25]]), 5: row(40, -50, 10),

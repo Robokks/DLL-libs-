@@ -322,10 +322,8 @@ impl Config {
             home_xy: (raw.home_x, raw.home_y),
             homing_speed: raw.homing_speed,
         };
-        // The default neutral must be reachable: inside the software limits.
-        if default_enabled && !config.inside_limits(neutral_default) {
-            return invalid;
-        }
+        // N-D is checked like the table positions (finite X / Y / Z, above); the software
+        // limits only apply to Manual set positions (fault 6), not to N-D.
         Ok(config)
     }
 

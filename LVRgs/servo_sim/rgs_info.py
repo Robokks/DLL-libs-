@@ -50,11 +50,10 @@ CONFIG_DBL_V1 = 289      # RgsConfig before the default neutral (offsets 0..288 
 OFS_HOME_MODE, OFS_NEUTRAL_DEFAULT = 285, 289
 HOME_MODE_DEFAULT_NEUTRAL = 2
 
-# PLACEHOLDER default neutral N-D of the "machine" reference configuration: NOT a measured value.
-# X / Y halfway between N-L (115, 140) and N-H (20, 140); Z 60 = the Z software limit maximum of
-# that configuration (the DLL rejects an enabled N-D outside the limits). Replace with the measured
-# N-D position; a Z of 85 like N-L / N-H needs a Z limit maximum (offset 263) of at least 85.
-MACHINE_NEUTRAL_DEFAULT = (67.5, 140.0, 60.0)
+# Default neutral N-D of the "machine" reference configuration, as entered by the user: X / Y
+# between N-L (115, 140) and N-H (20, 140), Z 85 like N-L / N-H. Change it to the measured N-D
+# position if needed. Like the table rows, N-D is not checked against the software limits.
+MACHINE_NEUTRAL_DEFAULT = (67.5, 140.0, 85.0)
 
 
 class RgsTexts:
@@ -105,7 +104,7 @@ def load_config(path: Path = DEFAULT_CONFIGS, key: str = "machine") -> List[floa
     """293-DBL RgsConfig array from the reference configuration file.
 
     A 293-value entry is used as it is. A 289-value entry (before the default neutral) is padded:
-    ``machine`` gets the placeholder N-D ``MACHINE_NEUTRAL_DEFAULT``, enabled, with home mode 2
+    ``machine`` gets the N-D ``MACHINE_NEUTRAL_DEFAULT``, enabled, with home mode 2
     (homing ends at N-D); every other key gets N-D disabled and keeps its home mode."""
     values = [float(v) for v in json.loads(Path(path).read_text())[key]]
     if len(values) == CONFIG_DBL_V1:

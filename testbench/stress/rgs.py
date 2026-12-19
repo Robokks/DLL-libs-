@@ -27,7 +27,7 @@ def main():
     r = s.random
     rgs = Rgs(s.library)
     config = h_pattern_config()
-    # Default neutral N-D between N-L (0, 0, 10) and N-H (0, 5, 12), inside the +-200 limits.
+    # Default neutral N-D between N-L (0, 0, 10) and N-H (0, 5, 12).
     config.neutral_default_enabled, config.neutral_default_x = 1, -20
     config.neutral_default_y, config.neutral_default_z = 2.5, 10
     config.home_mode = 2

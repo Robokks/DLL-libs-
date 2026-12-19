@@ -129,7 +129,7 @@ typedef struct {
     double home_y;                /* 287  mm                                                  */
     double homing_speed;          /* 288  mm/s                                                */
     double neutral_default_enabled; /* 289  1 = default neutral N-D exists (gear 0 + range 2)  */
-    double neutral_default_x;     /* 290  N-D X, mm (finite; inside the soft limits if enabled) */
+    double neutral_default_x;     /* 290  N-D X, mm (finite, like the table rows; no soft-limit check) */
     double neutral_default_y;     /* 291  N-D Y, mm                                           */
     double neutral_default_z;     /* 292  N-D Z, gripper engaged, mm                          */
 } RgsConfig;

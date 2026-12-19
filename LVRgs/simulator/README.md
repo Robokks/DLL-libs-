@@ -23,9 +23,9 @@ WebAssembly from the same Rust source as the DLL, driving a simulated 3-axis rob
   (Y = shift), 12-speed with two ranges and curves, 6-speed type B (X = shift); the last three
   have N-D disabled (N without Low / High then gives fault 2).
 
-**Machine preset N-D is a placeholder** (X 67.5, Y 140, Z 60: halfway between N-L and N-H, Z at
-the Z software limit 60). Replace it with the measured position. The DLL rejects an enabled N-D
-outside the software limits, so a Z of 85 (like N-L / N-H) needs a Z limit maximum ≥ 85.
+**Machine preset N-D** is X 67.5, Y 140, Z 85 (as entered by the user: between N-L and N-H, Z
+like N-L / N-H); change it to the measured position if needed. Like the table rows, N-D may be
+any finite position: the software limits only apply to Manual set positions (fault 6).
 
 Rebuild after a code change (from `LVRgs/`):
 

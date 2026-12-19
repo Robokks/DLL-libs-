@@ -252,14 +252,25 @@ class DefaultNeutralTests(unittest.TestCase):
         self.assertEqual((b.rgs.out.homed, b.rgs.out.current_gear), (0, -99))
         self.assertIn(83, [int(e[2]) for e in b.rgs.trace()])
 
+    def test_n_d_beyond_the_software_limits_homes_there(self):
+        c = nd_config()
+        c.limit_max[2] = 5  # like the machine: Z maximum below the engaged Z of rows and N-D
+        b = Bench(c)
+        b.home()
+        self.assertEqual((b.rgs.out.fault_code, b.rgs.out.current_gear, b.rgs.out.current_range), (0, 0, 2))
+        self.at_nd(b)
+
     def test_invalid_configs_and_disabled_n_d(self):
         r = Rgs(LIBRARY)
         c = nd_config()
         c.neutral_default_enabled = 0
         self.assertEqual(r.start(c), INVALID_CONFIG, "home mode 2 needs N-D")
         c = nd_config()
+        c.neutral_default_z = math.inf
+        self.assertEqual(r.start(c), INVALID_CONFIG, "N-D not finite")
+        c = nd_config()
         c.neutral_default_z = 300
-        self.assertEqual(r.start(c), INVALID_CONFIG, "N-D outside the software limits")
+        self.assertEqual(r.start(c), OK, "N-D is not checked against the software limits")
         r.lib.RGS_Close()
         b = Bench()  # N-D disabled
         b.home()

@@ -14,10 +14,10 @@ Browser  <-HTTP/SSE->  Python: servo sim + web server  <-DataSocket (cwdss)->  L
   N + High = N-H (1); with a gear the toggles show its table range and are locked. Status shows
   `N (default) · default range` at N-D (current range 2). N-D is drawn in the views and named in the
   planned path (row 17). `reference_configs.json` still holds 289 DBL: `rgs_info.load_config` pads
-  it to 293. `machine` gets the **placeholder** N-D `MACHINE_NEUTRAL_DEFAULT` = (67.5, 140, 60),
-  enabled, and home mode 2 (homing ends at N-D); other keys get N-D disabled. Replace the
-  placeholder with the measured position; a Z above 60 also needs the Z software limit (offset 263,
-  60 in that file) raised, else `RGS_Configure` returns INVALID_CONFIG.
+  it to 293. `machine` gets the N-D `MACHINE_NEUTRAL_DEFAULT` = (67.5, 140, 85) entered by the user,
+  enabled, and home mode 2 (homing ends at N-D); other keys get N-D disabled. Change it to the
+  measured position if needed. Like the table rows, N-D is only checked for finite values, not
+  against the software limits (the Z maximum in that file is 60, below N-D Z 85: accepted).
 * **DLL**: `rgs_info.DEFAULT_DLL` = `LVRgs/target/release/lvrgs.dll` when built (0.2.0), else
   `LVRgs/labview/lvrgs.dll`. The stand-in needs 0.2.0+ for home mode 2 (`--dll` to choose).
 * **Web console** (`--web PORT`): a 3D view and X–Y / Y–Z views of the gear table (Machine preset)
