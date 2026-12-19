@@ -1,7 +1,7 @@
 //! Scenario tests: the block with a simulated robot that follows the commanded
 //! position at the commanded velocity (SPEC.md sections 5–5.9, 11).
 
-use lvrgs::config::{Config, RgsConfig, RgsRow, ROWS};
+use lvrgs::config::{Config, RgsConfig, RgsRow, ROWS, ROW_NEUTRAL_DEFAULT};
 use lvrgs::machine::{Machine, RgsInputs, RgsOutputs};
 
 const CYCLE_MS: u32 = 10;
@@ -73,6 +73,10 @@ fn h_pattern() -> RgsConfig {
         home_x: 0.0,
         home_y: 0.0,
         homing_speed: 30.0,
+        neutral_default_enabled: 0.0,
+        neutral_default_x: 0.0,
+        neutral_default_y: 0.0,
+        neutral_default_z: 0.0,
     }
 }
 
@@ -88,13 +92,17 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
+        Rig::with(h_pattern())
+    }
+
+    fn with(raw: RgsConfig) -> Rig {
         let mut input = RgsInputs {
             tolerance: [0.2; 3],
             ..RgsInputs::default()
         };
         input.actual = [0.0, 0.0, 10.0];
         Rig {
-            machine: Machine::new(Config::from_raw(&h_pattern()).unwrap()),
+            machine: Machine::new(Config::from_raw(&raw).unwrap()),
             now: 0,
             input,
             out: RgsOutputs::default(),
@@ -220,4 +228,223 @@ fn lever_moved_by_hand_needs_homing() {
         assert_eq!(rig.out.homed, 0.0, "during fault {during_fault}");
         assert_eq!(rig.out.interlock, 20.0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Default neutral N-D (third neutral, gear 0 + range 2)
+// ---------------------------------------------------------------------------
+
+/// Default neutral of `nd_pattern`.
+const ND: [f64; 3] = [0.0, 2.5, 11.0];
+
+/// `h_pattern` + gear 7 in the high range (X 80, Y +50) + N-D enabled, home mode 2.
+fn nd_pattern() -> RgsConfig {
+    let mut raw = h_pattern();
+    raw.rows[6] = RgsRow {
+        enabled: 1.0,
+        range: 1.0,
+        x: 80.0,
+        y: 50.0,
+        z: 12.0,
+        ..RgsRow::default()
+    };
+    raw.neutral_default_enabled = 1.0;
+    raw.neutral_default_x = ND[0];
+    raw.neutral_default_y = ND[1];
+    raw.neutral_default_z = ND[2];
+    raw.home_mode = 2.0;
+    raw
+}
+
+fn at(rig: &Rig, point: [f64; 3]) -> bool {
+    (0..3).all(|a| (rig.input.actual[a] - point[a]).abs() <= 0.2)
+}
+
+/// Starts a shift and returns the planned rows (table row 1.., 0 intermediate) and phases.
+fn start_and_plan(rig: &mut Rig, gear: f64, range: f64) -> Vec<(usize, u32)> {
+    rig.input.target_gear = gear;
+    rig.input.target_range = range;
+    rig.pulse(|i, v| i.start = v);
+    let (_, steps) = rig.machine.path();
+    steps
+        .iter()
+        .map(|s| (s.row.map_or(0, |r| r + 1), s.phase.map_or(0, |p| p as u32 + 1)))
+        .collect()
+}
+
+#[test]
+fn home_mode_2_ends_engaged_at_the_default_neutral() {
+    let mut rig = Rig::with(nd_pattern());
+    rig.pulse(|i, v| i.home = v);
+    rig.run_until(|o| o.home_done == 1.0, 20);
+    assert!((rig.input.actual[0] - ND[0]).abs() <= 0.2 && (rig.input.actual[1] - ND[1]).abs() <= 0.2);
+    assert!(rig.input.actual[2].abs() <= 0.2, "Z lifted");
+    rig.pulse(|i, v| i.operator_ack = v);
+    let mut locations = Vec::new();
+    for _ in 0..2000 {
+        rig.cycle();
+        locations.push(rig.out.location);
+        if rig.out.homed == 1.0 {
+            break;
+        }
+    }
+    assert_eq!(rig.out.homed, 1.0);
+    assert!(locations.contains(&1115.0), "own location while engaging at N-D");
+    assert!(!locations.contains(&1105.0));
+    assert_eq!((rig.out.current_gear, rig.out.current_range), (0.0, 2.0));
+    assert!(at(&rig, ND), "engaged at N-D: {:?}", rig.input.actual);
+    assert_eq!(rig.out.state, 4.0);
+}
+
+#[test]
+fn default_neutral_to_gears_goes_via_the_range_neutral() {
+    // N-D → gear 1 (low): first move N-D → N-L (row 15), select phase.
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    let plan = start_and_plan(&mut rig, 1.0, 0.0);
+    assert_eq!(plan.first(), Some(&(15, 2)), "N-D → N-L first: {plan:?}");
+    assert_eq!(plan.last(), Some(&(1, 3)), "{plan:?}");
+    rig.run_until(|o| o.busy == 0.0, 30);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 1.0, 0.0));
+    assert!(at(&rig, [-40.0, 20.0, 10.0]));
+
+    // N-D → gear 7 (high): N-D → N-H (row 16).
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    let plan = start_and_plan(&mut rig, 7.0, 1.0);
+    assert_eq!(plan.first(), Some(&(16, 2)), "N-D → N-H first: {plan:?}");
+    assert!(!plan.iter().any(|&(row, _)| row == 15), "not via N-L: {plan:?}");
+    rig.run_until(|o| o.busy == 0.0, 30);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 7.0, 1.0));
+    assert!(at(&rig, [80.0, 50.0, 12.0]));
+
+    // N-D → N-H (gear 0 + high): one select step.
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    assert_eq!(start_and_plan(&mut rig, 0.0, 1.0), vec![(16, 2)]);
+    rig.run_until(|o| o.busy == 0.0, 30);
+    assert_eq!((rig.out.current_gear, rig.out.current_range), (0.0, 1.0));
+}
+
+#[test]
+fn gear_to_default_neutral_goes_via_its_range_neutral() {
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    rig.shift(7.0, 1.0);
+    assert_eq!(rig.out.current_gear, 7.0);
+    let plan = start_and_plan(&mut rig, 0.0, 2.0);
+    assert_eq!(plan.first().map(|p| p.1), Some(1), "disengage first: {plan:?}");
+    let tail: Vec<_> = plan.iter().rev().take(2).rev().copied().collect();
+    assert_eq!(tail, vec![(16, 2), (ROW_NEUTRAL_DEFAULT + 1, 2)], "N-H then N-D: {plan:?}");
+    rig.run_until(|o| o.busy == 0.0, 30);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 0.0, 2.0));
+    assert!(at(&rig, ND));
+    // Already there.
+    rig.shift(0.0, 2.0);
+    assert_eq!((rig.out.done, rig.out.current_range), (1.0, 2.0));
+}
+
+#[test]
+fn range_2_selects_n_d_only_for_gear_0() {
+    // A gear with range 2 takes its range from the table.
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    rig.shift(7.0, 2.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 7.0, 1.0));
+    rig.shift(3.0, 2.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 3.0, 0.0));
+    // N-D disabled: gear 0 + range 2 is rejected with "gear not enabled".
+    let mut rig = Rig::new();
+    rig.home();
+    rig.shift(0.0, 2.0);
+    assert_eq!(rig.out.fault_code, 2.0);
+}
+
+#[test]
+fn fault_reset_at_the_default_neutral_is_ready() {
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    rig.shift(3.0, 1.0); // gear 3 is low: range mismatch, lever stays at N-D
+    assert_eq!(rig.out.fault_code, 3.0);
+    rig.pulse(|i, v| i.fault_reset = v);
+    assert_eq!((rig.out.state, rig.out.homed, rig.out.interlock), (4.0, 1.0, 0.0));
+    assert_eq!((rig.out.current_gear, rig.out.current_range), (0.0, 2.0));
+    rig.shift(1.0, 0.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear), (0.0, 1.0));
+}
+
+#[test]
+fn lever_moved_by_hand_at_the_default_neutral_needs_homing() {
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    rig.input.actual[0] += 5.0;
+    rig.cycle();
+    assert_eq!((rig.out.homed, rig.out.last_event), (0.0, 83.0));
+    assert_eq!((rig.out.current_gear, rig.out.current_range), (-99.0, -1.0));
+    assert_eq!(rig.out.interlock, 20.0);
+}
+
+#[test]
+fn manual_to_auto_matches_the_default_neutral() {
+    let mut raw = nd_pattern();
+    raw.manual_to_auto = 1.0;
+    let mut rig = Rig::with(raw);
+    rig.home();
+    rig.shift(1.0, 0.0);
+    rig.input.mode = 1.0;
+    rig.input.set_position = ND;
+    rig.pulse(|i, v| i.start = v);
+    rig.run_until(|o| o.busy == 0.0, 30);
+    rig.input.mode = 0.0;
+    rig.cycle();
+    assert_eq!((rig.out.homed, rig.out.current_gear, rig.out.current_range), (1.0, 0.0, 2.0));
+}
+
+#[test]
+fn home_mode_1_with_n_d_enabled_still_ends_at_the_range_neutral() {
+    let mut raw = nd_pattern();
+    raw.home_mode = 1.0;
+    let mut rig = Rig::with(raw);
+    rig.home();
+    assert_eq!((rig.out.current_gear, rig.out.current_range), (0.0, 0.0));
+    assert!(at(&rig, [0.0, 0.0, 10.0]));
+}
+
+#[test]
+fn default_neutral_configuration_is_checked() {
+    assert!(Config::from_raw(&nd_pattern()).is_ok());
+    let mut raw = nd_pattern();
+    raw.neutral_default_enabled = 0.0;
+    assert!(Config::from_raw(&raw).is_err(), "home mode 2 needs N-D");
+    raw.home_mode = 1.0;
+    assert!(Config::from_raw(&raw).is_ok());
+    raw.neutral_default_x = f64::NAN;
+    assert!(Config::from_raw(&raw).is_err(), "not finite");
+    let mut raw = nd_pattern();
+    raw.neutral_default_y = 250.0; // limits ±200
+    assert!(Config::from_raw(&raw).is_err(), "outside the software limits");
+    raw.neutral_default_enabled = 0.0;
+    raw.home_mode = 0.0;
+    assert!(Config::from_raw(&raw).is_ok(), "limits only checked when enabled");
+    let mut raw = nd_pattern();
+    raw.neutral_default_enabled = 0.5;
+    assert!(Config::from_raw(&raw).is_err());
+    raw.neutral_default_enabled = 1.0;
+    raw.home_mode = 3.0;
+    assert!(Config::from_raw(&raw).is_err());
+}
+
+#[test]
+fn blocked_engage_from_the_default_neutral_recovers_back_to_it() {
+    let mut rig = Rig::with(nd_pattern());
+    rig.home();
+    rig.block_engage = 1;
+    rig.shift(3.0, 0.0);
+    assert_eq!(rig.out.fault_code, 9.0, "engage failed");
+    rig.block_engage = 0;
+    rig.pulse(|i, v| i.fault_reset = v);
+    assert_eq!((rig.out.homed, rig.out.state), (1.0, 4.0));
+    rig.shift(0.0, 2.0);
+    assert_eq!((rig.out.fault_code, rig.out.current_gear, rig.out.current_range), (0.0, 0.0, 2.0));
+    assert!(at(&rig, ND));
 }

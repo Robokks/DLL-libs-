@@ -20,7 +20,8 @@ class Config(C.Structure):
         ("limit_min", C.c_double * 3), ("limit_max", C.c_double * 3), ("torque_limit", C.c_double * 15)] + [
         (n, C.c_double) for n in ("torque_filter_ms", "torque_unit", "retry_count", "retry_delay_ms",
                                    "retry_speed_pct", "manual_to_auto", "home_mode", "home_x", "home_y",
-                                   "homing_speed")]
+                                   "homing_speed", "neutral_default_enabled", "neutral_default_x",
+                                   "neutral_default_y", "neutral_default_z")]
 
 
 class Inputs(C.Structure):
@@ -50,7 +51,8 @@ def row(x, y, z, high=0, curve=(), engage=0.0):
 
 
 def h_pattern_config():
-    """6-speed + R1, shift = Y, neutral at Y 0, gear 1 short (20 mm), others 50 mm."""
+    """6-speed + R1, shift = Y, neutral at Y 0, gear 1 short (20 mm), others 50 mm.
+    Default neutral N-D disabled (neutral_default_enabled = 0)."""
     c = Config(shift_axis=SHAFT_Y, speed_disengage=100, speed_select=150, speed_engage=80,
                step_timeout_ms=1500, manual_speed=50, torque_filter_ms=50, retry_count=3,
                retry_delay_ms=300, retry_speed_pct=50, home_mode=1, homing_speed=40)
@@ -105,6 +107,12 @@ class Rgs:
         self.now = (self.now + ms) & 0xFFFFFFFF
         code = self.lib.RGS_Execute(self.now, C.byref(self.inputs), C.byref(self.out))
         return code
+
+    def path(self):
+        """RGS_GetPath rows (x, y, z, phase, table row 1..16, 17 = N-D, 0); [] when idle."""
+        buf, n = (C.c_double * (32 * 5))(), C.c_uint32()
+        self.lib.RGS_GetPath(buf, 32, C.byref(n))
+        return [tuple(buf[i * 5:i * 5 + 5]) for i in range(n.value)]
 
     def trace(self):
         buf, n = (C.c_double * (256 * 4))(), C.c_uint32()

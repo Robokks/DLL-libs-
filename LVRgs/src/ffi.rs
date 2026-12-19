@@ -46,7 +46,7 @@ pub extern "C" fn RGS_Close() -> i32 {
     })
 }
 
-/// Checks and applies the configuration (289 DBL). Motion stops; homing is needed again.
+/// Checks and applies the configuration (293 DBL). Motion stops; homing is needed again.
 ///
 /// # Safety
 /// `config` must point to a readable `RgsConfig`.
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn RGS_GetTrace(buffer: *mut f64, rows: u32, count: *mut u
 }
 
 /// Copies the planned path of the running motion as rows of 5 DBL (x, y, z, phase
-/// 1..5, table row 1..16 or 0) into `buffer` (`rows` rows). Row 0 is the start point
+/// 1..5, table row 1..16, 17 = default neutral N-D, or 0) into `buffer` (`rows` rows). Row 0 is the start point
 /// (phase 0). `count` receives the rows written (0 when idle).
 ///
 /// # Safety

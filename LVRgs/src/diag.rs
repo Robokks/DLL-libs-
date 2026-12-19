@@ -16,7 +16,8 @@ pub const LOC_READY_MANUAL: u32 = 21;
 pub const LOC_FAULT: u32 = 30;
 /// Location: stop active.
 pub const LOC_STOPPED: u32 = 40;
-/// Location: homing step 1, Z to 0 (1102 = step 2 ... 1105 = step 5).
+/// Location: homing step 1, Z to 0 (1102 = step 2 ... 1105 = step 5; home mode 2
+/// engages at the default neutral: 1114 / 1115 instead of 1104 / 1105).
 pub const LOC_HOMING: u32 = 1100;
 /// Location: auto shift, + phase × 100 + step (2101 = disengage step 1).
 pub const LOC_SHIFT: u32 = 2000;
@@ -183,6 +184,8 @@ pub fn location_text(id: u32) -> String {
         1103 => "Homing 3: waiting for operator (lever to neutral + ack)".into(),
         1104 => "Homing 4: X / Y to neutral of the last range".into(),
         1105 => "Homing 5: Z down, engaging the lever".into(),
+        1114 => "Homing 4: X / Y to the default neutral".into(),
+        1115 => "Homing 5: Z down, engaging the lever at the default neutral".into(),
         LOC_RETRY_RETURN => "Retry: returning to the phase start point".into(),
         LOC_RETRY_WAIT => "Retry: waiting for the retry delay".into(),
         LOC_MANUAL => "Manual move".into(),

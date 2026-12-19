@@ -3,7 +3,7 @@
 //! The path is a fixed-size list of steps (no allocation). Each step is a target
 //! point with its phase, table row (if the point is a table position) and speed.
 
-use crate::config::{Config, Phase, Point, MAX_CURVE};
+use crate::config::{Config, Phase, Point, MAX_CURVE, ROW_NEUTRAL_DEFAULT};
 
 /// Maximum steps of one path.
 pub const MAX_STEPS: usize = 2 * (MAX_CURVE + 1) + MAX_CURVE + 4;
@@ -63,8 +63,48 @@ impl Path {
     }
 }
 
-/// Plans the path from table row `from` (lever at `start`) to table row `to`.
+/// Plans the path from position `from` (lever at `start`) to position `to`.
+///
+/// The default neutral N-D is joined to the table by a straight select move to /
+/// from the neutral of a range (SPEC.md 5.1):
+/// - from N-D: N-D → neutral of the target's range → normal path from that neutral;
+/// - to N-D: normal path to the neutral of the start's range → N-D.
 pub fn plan(config: &Config, from: usize, start: Point, to: usize) -> Path {
+    let to_default = to == ROW_NEUTRAL_DEFAULT;
+    if from != ROW_NEUTRAL_DEFAULT && !to_default {
+        return plan_rows(config, from, start, to);
+    }
+    let mut path = Path::default();
+    if from == ROW_NEUTRAL_DEFAULT && !to_default {
+        let neutral = Config::neutral_row(config.rows[to].high);
+        path.push(start, neutral_step(config, neutral));
+        let point = config.rows[neutral].point;
+        for &step in plan_rows(config, neutral, point, to).steps() {
+            path.push(start, step);
+        }
+    } else {
+        if from != ROW_NEUTRAL_DEFAULT {
+            let neutral = Config::neutral_row(config.rows[from].high);
+            path = plan_rows(config, from, start, neutral);
+        }
+        // N-D → N-D only happens when recovering (lever on the way to / from N-D).
+        path.push(start, neutral_step(config, ROW_NEUTRAL_DEFAULT));
+    }
+    path
+}
+
+/// Straight select move to a neutral position (N-L, N-H or N-D).
+fn neutral_step(config: &Config, row: usize) -> Step {
+    Step {
+        target: config.rows[row].point,
+        phase: Some(Phase::Select),
+        row: Some(row),
+        speed: config.speed[1],
+    }
+}
+
+/// Path between two table rows (never the default neutral).
+fn plan_rows(config: &Config, from: usize, start: Point, to: usize) -> Path {
     let mut path = Path::default();
     let from_row = config.rows[from];
     let to_row = config.rows[to];

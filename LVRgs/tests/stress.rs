@@ -180,6 +180,10 @@ fn random_config(random: &mut Random) -> RgsConfig {
         home_x: random.range(-20.0, 20.0),
         home_y: random.range(-20.0, 20.0),
         homing_speed: random.range(10.0, 60.0),
+        neutral_default_enabled: 0.0,
+        neutral_default_x: 0.0,
+        neutral_default_y: 0.0,
+        neutral_default_z: 0.0,
     }
 }
 

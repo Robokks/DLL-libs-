@@ -62,7 +62,7 @@ class RgsApiTests(unittest.TestCase):
         Rgs(LIBRARY).lib.RGS_Close()
 
     def test_layouts_and_version(self):
-        self.assertEqual(C.sizeof(Config), 289 * 8)
+        self.assertEqual(C.sizeof(Config), 293 * 8)
         self.assertEqual(C.sizeof(Inputs), 21 * 8)
         self.assertEqual(C.sizeof(Outputs), 28 * 8)
         self.assertEqual(Rgs(LIBRARY).version()[0], 0)
@@ -189,6 +189,82 @@ class RgsApiTests(unittest.TestCase):
         self.assertEqual(r.start(c), INVALID_CONFIG)
         self.assertEqual(r.lib.RGS_Configure(0, None), NULL_POINTER)
         self.assertTrue(all(math.isfinite(v) for v in [r.out.state]))
+
+
+def nd_config(home_mode=2):
+    """h_pattern_config() with the default neutral N-D at (0, 2.5, 11) enabled."""
+    c = h_pattern_config()
+    c.neutral_default_enabled, c.home_mode = 1, home_mode
+    c.neutral_default_x, c.neutral_default_y, c.neutral_default_z = 0, 2.5, 11
+    return c
+
+
+class DefaultNeutralTests(unittest.TestCase):
+    """Third neutral N-D: gear 0 + range 2 (separate class: not replayed by the LabVIEW Unit Test)."""
+
+    def tearDown(self):
+        Rgs(LIBRARY).lib.RGS_Close()
+
+    def at_nd(self, b):
+        for a, v in enumerate((0, 2.5, 11)):
+            self.assertAlmostEqual(b.robot.pos[a], v, delta=0.2)
+
+    def start_and_path(self, b, gear, rng):
+        b.rgs.inputs.target_gear, b.rgs.inputs.target_range = gear, rng
+        b.pulse("start", 1)
+        path = b.rgs.path()
+        self.assertTrue(b.wait(lambda o: o.busy == 0))
+        return [(int(r[3]), int(r[4])) for r in path[1:]]  # (phase, row) after the start row
+
+    def test_home_mode_2_ends_at_default_neutral(self):
+        b = Bench(nd_config())
+        b.home(last_range=1)
+        self.assertEqual((b.rgs.out.current_gear, b.rgs.out.current_range, b.rgs.out.state), (0, 2, 4))
+        self.at_nd(b)
+        self.assertEqual(b.rgs.text("RGS_GetLocationText", 1115),
+                         "Homing 5: Z down, engaging the lever at the default neutral")
+
+    def test_paths_via_range_neutrals(self):
+        b = Bench(nd_config())
+        b.home()
+        path = self.start_and_path(b, 1, 0)
+        self.assertEqual(path[0], (2, 15), f"N-D -> N-L first: {path}")
+        self.assertEqual((b.rgs.out.current_gear, b.rgs.out.current_range), (1, 0))
+        path = self.start_and_path(b, 0, 2)
+        self.assertEqual(path[-2:], [(2, 15), (2, 17)], f"N-L then N-D: {path}")
+        self.assertEqual((b.rgs.out.current_gear, b.rgs.out.current_range), (0, 2))
+        self.at_nd(b)
+        path = self.start_and_path(b, 7, 1)
+        self.assertEqual(path[0], (2, 16), f"N-D -> N-H first: {path}")
+        self.assertNotIn((2, 15), path)
+        self.assertEqual((b.rgs.out.fault_code, b.rgs.out.current_gear, b.rgs.out.current_range), (0, 7, 1))
+
+    def test_fault_reset_and_position_watch_at_default_neutral(self):
+        b = Bench(nd_config())
+        b.home()
+        b.shift(3, high=1)
+        self.assertEqual(b.rgs.out.fault_code, 3, "range mismatch, lever stays at N-D")
+        b.pulse("fault_reset")
+        self.assertEqual((b.rgs.out.state, b.rgs.out.homed, b.rgs.out.current_range), (4, 1, 2))
+        b.robot.pos[0] += 5  # moved by hand
+        b.cycle()
+        b.cycle()
+        self.assertEqual((b.rgs.out.homed, b.rgs.out.current_gear), (0, -99))
+        self.assertIn(83, [int(e[2]) for e in b.rgs.trace()])
+
+    def test_invalid_configs_and_disabled_n_d(self):
+        r = Rgs(LIBRARY)
+        c = nd_config()
+        c.neutral_default_enabled = 0
+        self.assertEqual(r.start(c), INVALID_CONFIG, "home mode 2 needs N-D")
+        c = nd_config()
+        c.neutral_default_z = 300
+        self.assertEqual(r.start(c), INVALID_CONFIG, "N-D outside the software limits")
+        r.lib.RGS_Close()
+        b = Bench()  # N-D disabled
+        b.home()
+        b.shift(0, high=2)
+        self.assertEqual(b.rgs.out.fault_code, 2, "gear not enabled")
 
 
 if __name__ == "__main__":

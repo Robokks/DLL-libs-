@@ -57,7 +57,9 @@ extern "C" {
 #define RGS_PHASE_HOMING    4
 #define RGS_PHASE_MANUAL    5
 
-/* Position table: 16 rows in this order. Gear IDs (input target_gear): 1..12, -1 R1, -2 R2, 0 neutral. */
+/* Position table: 16 rows in this order. Gear IDs (input target_gear): 1..12, -1 R1, -2 R2, 0 neutral.
+ * Neutral 0 + target_range picks the neutral: RGS_RANGE_LOW = N-L, RGS_RANGE_HIGH = N-H,
+ * RGS_RANGE_DEFAULT = default neutral N-D (third neutral, not a table row: config 289..292). */
 #define RGS_ROWS               16
 #define RGS_ROW_R1             12   /* zero-based row index */
 #define RGS_ROW_R2             13
@@ -65,14 +67,28 @@ extern "C" {
 #define RGS_ROW_NEUTRAL_HIGH   15
 #define RGS_MAX_CURVE          4    /* curve points per gear and between the neutrals */
 #define RGS_PHASES             5    /* torque limit phases: disengage, select, engage, homing, manual */
+#define RGS_POSITION_NEUTRAL_DEFAULT 17 /* position_index / GetPath row value of N-D (rows are 1..16) */
+
+/* Range (input target_range, output current_range). */
+#define RGS_RANGE_UNKNOWN  (-1)  /* output only: position unknown (current_gear -99)                */
+#define RGS_RANGE_LOW      0
+#define RGS_RANGE_HIGH     1
+#define RGS_RANGE_DEFAULT  2     /* input: gear 0 -> N-D, a gear -> its table range;
+                                    output: at N-D (current_gear 0). Not for last_range (0 / 1). */
+#define RGS_GEAR_UNKNOWN   (-99) /* output current_gear: position unknown                          */
+
+/* Home mode (config home_mode). */
+#define RGS_HOME_MODE_HOME_XY          0  /* X / Y to home X / Y, engage at the last range's neutral */
+#define RGS_HOME_MODE_RANGE_NEUTRAL    1  /* X / Y to and engage at the last range's neutral         */
+#define RGS_HOME_MODE_DEFAULT_NEUTRAL  2  /* X / Y to and engage at N-D (needs N-D enabled)          */
 
 /* Flat sizes in DBL. */
 #define RGS_ROW_DBL       15
-#define RGS_CONFIG_DBL    289
+#define RGS_CONFIG_DBL    293
 #define RGS_INPUTS_DBL    21
 #define RGS_OUTPUTS_DBL   28
 #define RGS_TRACE_COLS    4    /* GetTrace row: time ms, location, event, value       */
-#define RGS_PATH_COLS     5    /* GetPath row: x, y, z, phase 1..5 (0 start), row 1..16 or 0 */
+#define RGS_PATH_COLS     5    /* GetPath row: x, y, z, phase 1..5 (0 start), row 1..16, 17 = N-D, or 0 */
 #define RGS_TEXT_SIZE     512  /* recommended text buffer size                         */
 
 /* One position table row: 15 DBL. */
@@ -85,7 +101,7 @@ typedef struct {
     double engage_speed;     /* mm/s, 0 = common engage speed                           */
 } RgsRow;
 
-/* Configuration: 289 DBL (2312 bytes). */
+/* Configuration: 293 DBL (2344 bytes). Offsets 0..288 are unchanged from version 0.1. */
 typedef struct {
     double shift_axis;            /*   0  0 = X (select = Y), 1 = Y (select = X)             */
     RgsRow rows[16];              /*   1  rows 1..12, R1, R2, N-L, N-H; 15 DBL each (1..240)  */
@@ -107,17 +123,22 @@ typedef struct {
     double retry_delay_ms;        /* 282  ms                                                  */
     double retry_speed_pct;       /* 283  % of the phase speed, 1..100                        */
     double manual_to_auto;        /* 284  0 = homing required, 1 = continue from a matched row */
-    double home_mode;             /* 285  0 = home X / Y, 1 = neutral of the last range       */
+    double home_mode;             /* 285  RGS_HOME_MODE_*: 0 home X / Y, 1 last range's neutral,
+                                          2 default neutral N-D                              */
     double home_x;                /* 286  mm                                                  */
     double home_y;                /* 287  mm                                                  */
     double homing_speed;          /* 288  mm/s                                                */
+    double neutral_default_enabled; /* 289  1 = default neutral N-D exists (gear 0 + range 2)  */
+    double neutral_default_x;     /* 290  N-D X, mm (finite; inside the soft limits if enabled) */
+    double neutral_default_y;     /* 291  N-D Y, mm                                           */
+    double neutral_default_z;     /* 292  N-D Z, gripper engaged, mm                          */
 } RgsConfig;
 
 /* Inputs every cycle: 21 DBL. Edges are detected by the DLL: pass levels (0 / 1). */
 typedef struct {
     double mode;              /*  0  0 Auto, 1 Manual                                    */
     double target_gear;       /*  1  Auto: 1..12, -1 R1, -2 R2, 0 neutral                 */
-    double target_range;      /*  2  0 low, 1 high                                        */
+    double target_range;      /*  2  RGS_RANGE_*: 0 low, 1 high, 2 default (gear 0 -> N-D) */
     double set_position[3];   /*  3  Manual: set position X, Y, Z, mm                     */
     double start;             /*  6  rising edge starts a shift (Auto) or a move (Manual) */
     double stop;              /*  7  1 = stop (abort motion, velocity 0)                  */
@@ -132,14 +153,14 @@ typedef struct {
 
 /* Outputs every cycle: 28 DBL (flags 0 / 1). */
 typedef struct {
-    double position_index;    /*  0  table row 1..16 being approached, 0 = intermediate  */
+    double position_index;    /*  0  table row 1..16 (17 = N-D) approached, 0 = intermediate */
     double step;              /*  1  current step 1.., 0 = idle                          */
     double step_count;        /*  2  steps of the current motion                         */
     double position[3];       /*  3  commanded position X, Y, Z, mm                      */
     double velocity[3];       /*  6  velocity X, Y, Z, mm/s                              */
     double torque_limit[3];   /*  9  torque limit X, Y, Z for the drives                 */
-    double current_gear;      /* 12  gear ID, -99 = unknown                              */
-    double current_range;     /* 13  0 low, 1 high, -1 = unknown                         */
+    double current_gear;      /* 12  gear ID (0 at any neutral), -99 = unknown           */
+    double current_range;     /* 13  0 low, 1 high, 2 = at N-D, -1 = unknown              */
     double busy;              /* 14  motion active                                       */
     double in_position;       /* 15  actual within tolerance of commanded                */
     double done;              /* 16  last shift / move finished                          */

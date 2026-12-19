@@ -19,6 +19,25 @@ pub const ROW_NEUTRAL_LOW: usize = 14;
 pub const ROW_NEUTRAL_HIGH: usize = 15;
 /// Torque limit phases: disengage, select, engage, homing, manual.
 pub const PHASES: usize = 5;
+/// Positions known to the validated configuration: the 16 table rows plus the
+/// default neutral N-D (from the `neutral_default_*` settings, not a table row).
+pub const POSITIONS: usize = ROWS + 1;
+/// Position index of the default neutral N-D (output `position_index` / GetPath row = 17).
+pub const ROW_NEUTRAL_DEFAULT: usize = ROWS;
+/// Range value "default / none": input `target_range` with gear 0 selects N-D;
+/// output `current_range` while at N-D.
+pub const RANGE_DEFAULT: f64 = 2.0;
+
+/// Homing X / Y target and end position (setting `home_mode`, SPEC.md 5.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomeMode {
+    /// 0: X / Y to home X / Y, then engage at the neutral of the last range.
+    HomeXy = 0,
+    /// 1: X / Y to the neutral of the last range, engage there.
+    LastRangeNeutral = 1,
+    /// 2: X / Y to the default neutral N-D, engage there (needs N-D enabled).
+    DefaultNeutral = 2,
+}
 
 /// Movement phase (index into the torque limit table).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +111,7 @@ pub struct RgsRow {
     pub engage_speed: f64,
 }
 
-/// Configuration cluster: 289 DBL.
+/// Configuration cluster: 293 DBL.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct RgsConfig {
@@ -134,7 +153,8 @@ pub struct RgsConfig {
     pub retry_speed_pct: f64,
     /// Manual → Auto: 0 = homing required, 1 = continue from a matched table position.
     pub manual_to_auto: f64,
-    /// Homing X / Y target: 0 = home X / Y below, 1 = neutral of the last range.
+    /// Homing: 0 = X / Y to home X / Y below, 1 = neutral of the last range,
+    /// 2 = default neutral N-D (needs `neutral_default_enabled` = 1).
     pub home_mode: f64,
     /// Home position X, mm.
     pub home_x: f64,
@@ -142,6 +162,14 @@ pub struct RgsConfig {
     pub home_y: f64,
     /// Homing speed, mm/s.
     pub homing_speed: f64,
+    /// 1 = the default neutral N-D exists (gear 0 + range 2), 0 = not used.
+    pub neutral_default_enabled: f64,
+    /// Default neutral N-D position X, mm.
+    pub neutral_default_x: f64,
+    /// Default neutral N-D position Y, mm.
+    pub neutral_default_y: f64,
+    /// Default neutral N-D position Z (gripper engaged), mm.
+    pub neutral_default_z: f64,
 }
 
 /// One validated table row.
@@ -166,8 +194,9 @@ pub struct Row {
 pub struct Config {
     /// Shift axis is Y (else X).
     pub shift_is_y: bool,
-    /// Position table.
-    pub rows: [Row; ROWS],
+    /// Position table, plus the default neutral N-D at `ROW_NEUTRAL_DEFAULT`
+    /// (enabled only when configured; no range, never has curve points).
+    pub rows: [Row; POSITIONS],
     /// Points from N-L towards N-H.
     pub neutral_curve: [(f64, f64); MAX_CURVE],
     /// Neutral curve points used.
@@ -196,8 +225,8 @@ pub struct Config {
     pub retry_factor: f64,
     /// Manual → Auto continues from a matched position (else homing required).
     pub manual_to_auto_match: bool,
-    /// Homing goes to the neutral of the last range (else home X / Y).
-    pub home_to_neutral: bool,
+    /// Homing X / Y target and end position.
+    pub home_mode: HomeMode,
     /// Home X / Y.
     pub home_xy: (f64, f64),
     /// Homing speed, mm/s.
@@ -211,7 +240,7 @@ impl Config {
         let positive = |v: f64| v.is_finite() && v > 0.0;
         let non_negative = |v: f64| v.is_finite() && v >= 0.0;
 
-        let mut rows = [Row::default(); ROWS];
+        let mut rows = [Row::default(); POSITIONS];
         for (index, (row, raw_row)) in rows.iter_mut().zip(&raw.rows).enumerate() {
             *row = Row::from_raw(raw_row)?;
             // The neutrals always exist and belong to their own range.
@@ -223,6 +252,19 @@ impl Config {
         }
         let (neutral_curve, neutral_curve_count) =
             curve_points(&raw.neutral_curve, raw.neutral_curve_count)?;
+        let neutral_default = Point {
+            x: raw.neutral_default_x,
+            y: raw.neutral_default_y,
+            z: raw.neutral_default_z,
+        };
+        if !neutral_default.to_array().iter().all(|v| v.is_finite()) {
+            return invalid;
+        }
+        rows[ROW_NEUTRAL_DEFAULT] = Row {
+            enabled: flag(raw.neutral_default_enabled)?,
+            point: neutral_default,
+            ..Row::default()
+        };
 
         let speed = [raw.speed_disengage, raw.speed_select, raw.speed_engage];
         let limits_ok = (0..3).all(|axis| {
@@ -250,7 +292,16 @@ impl Config {
             limits.copy_from_slice(&raw.torque_limit[phase * 3..phase * 3 + 3]);
         }
         flag(raw.torque_unit)?;
-        Ok(Config {
+        let home_mode = match whole(raw.home_mode, 0, 2)? {
+            0 => HomeMode::HomeXy,
+            1 => HomeMode::LastRangeNeutral,
+            _ => HomeMode::DefaultNeutral,
+        };
+        let default_enabled = rows[ROW_NEUTRAL_DEFAULT].enabled;
+        if home_mode == HomeMode::DefaultNeutral && !default_enabled {
+            return invalid;
+        }
+        let config = Config {
             shift_is_y: flag(raw.shift_axis)?,
             rows,
             neutral_curve,
@@ -267,10 +318,15 @@ impl Config {
             retry_delay_ms: milliseconds(raw.retry_delay_ms),
             retry_factor: raw.retry_speed_pct / 100.0,
             manual_to_auto_match: flag(raw.manual_to_auto)?,
-            home_to_neutral: flag(raw.home_mode)?,
+            home_mode,
             home_xy: (raw.home_x, raw.home_y),
             homing_speed: raw.homing_speed,
-        })
+        };
+        // The default neutral must be reachable: inside the software limits.
+        if default_enabled && !config.inside_limits(neutral_default) {
+            return invalid;
+        }
+        Ok(config)
     }
 
     /// Shift and select coordinates of a point.
@@ -340,12 +396,13 @@ impl Config {
         match row {
             ROW_R1 => -1.0,
             ROW_R2 => -2.0,
-            ROW_NEUTRAL_LOW | ROW_NEUTRAL_HIGH => 0.0,
+            ROW_NEUTRAL_LOW | ROW_NEUTRAL_HIGH | ROW_NEUTRAL_DEFAULT => 0.0,
             gear => gear as f64 + 1.0,
         }
     }
 
-    /// Enabled table row whose position matches `point` within `tolerance` per axis.
+    /// Enabled position (table row or N-D) whose point matches `point` within
+    /// `tolerance` per axis; the table rows come first.
     pub fn match_row(&self, point: Point, tolerance: [f64; 3]) -> Option<usize> {
         self.rows.iter().position(|row| {
             row.enabled

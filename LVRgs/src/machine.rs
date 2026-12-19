@@ -3,7 +3,7 @@
 //! `Machine::execute` takes the input cluster and fills the output cluster. It does
 //! not allocate. Timers use the LabVIEW ms tick and are roll-over safe.
 
-use crate::config::{Config, Phase, Point};
+use crate::config::{Config, HomeMode, Phase, Point, RANGE_DEFAULT, ROW_NEUTRAL_DEFAULT};
 use crate::diag::{self, Event, Trace};
 use crate::error::Fault;
 use crate::planner::{axis_velocity, plan, Path, Step};
@@ -19,7 +19,8 @@ pub struct RgsInputs {
     pub mode: f64,
     /// Auto: target gear ID (1..12, -1 R1, -2 R2, 0 neutral).
     pub target_gear: f64,
-    /// Target range: 0 low, 1 high.
+    /// Target range: 0 low, 1 high, 2 default (gear 0 + 2 = default neutral N-D;
+    /// a gear with 2 takes its range from the table).
     pub target_range: f64,
     /// Manual: set position X, Y, Z, mm.
     pub set_position: [f64; 3],
@@ -47,7 +48,8 @@ pub struct RgsInputs {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RgsOutputs {
-    /// Table row (1..16) of the position being approached, 0 = intermediate point.
+    /// Table row (1..16, 17 = default neutral N-D) of the position being approached,
+    /// 0 = intermediate point.
     pub position_index: f64,
     /// Current step (1..), 0 = idle.
     pub step: f64,
@@ -61,7 +63,7 @@ pub struct RgsOutputs {
     pub torque_limit: [f64; 3],
     /// Current gear ID (-99 = unknown).
     pub current_gear: f64,
-    /// Current range: 0 low, 1 high (-1 = unknown).
+    /// Current range: 0 low, 1 high, 2 = at the default neutral N-D (-1 = unknown).
     pub current_range: f64,
     /// Motion active.
     pub busy: f64,
@@ -316,12 +318,16 @@ impl Machine {
             Some(Phase::Disengage) => from,
             Some(Phase::Engage) => to,
             _ => {
-                // Neutral of the last neutral passed, else of the start range.
-                let high = m.path.steps()[..index]
+                // Neutral of the last neutral passed, else of the start range
+                // (N-D itself when starting from N-D: it has no range).
+                let passed = m.path.steps()[..index]
                     .iter()
                     .rev()
-                    .find_map(|s| s.row.filter(|&r| is_neutral_row(r)))
-                    .map_or(self.config.rows[from].high, |r| self.config.rows[r].high);
+                    .find_map(|s| s.row.filter(|&r| is_neutral_row(r)));
+                if passed.is_none() && from == ROW_NEUTRAL_DEFAULT {
+                    return ROW_NEUTRAL_DEFAULT;
+                }
+                let high = passed.map_or(self.config.rows[from].high, |r| self.config.rows[r].high);
                 Config::neutral_row(high)
             }
         }
@@ -532,11 +538,12 @@ impl Machine {
         self.homed = false;
         self.current = None;
         self.recover = None;
-        let (x, y) = if self.config.home_to_neutral {
-            let neutral = self.config.rows[Config::neutral_row(self.last_range_high)].point;
-            (neutral.x, neutral.y)
-        } else {
-            self.config.home_xy
+        let (x, y) = match self.config.home_mode {
+            HomeMode::HomeXy => self.config.home_xy,
+            HomeMode::LastRangeNeutral | HomeMode::DefaultNeutral => {
+                let neutral = self.config.rows[self.home_row()].point;
+                (neutral.x, neutral.y)
+            }
         };
         let mut path = Path::default();
         let speed = self.config.homing_speed;
@@ -547,8 +554,17 @@ impl Machine {
         self.event(now, Event::HomingStarted, 0.0);
     }
 
+    /// Position homing engages at: N-D in home mode 2, else the neutral of the last range.
+    fn home_row(&self) -> usize {
+        if self.config.home_mode == HomeMode::DefaultNeutral {
+            ROW_NEUTRAL_DEFAULT
+        } else {
+            Config::neutral_row(self.last_range_high)
+        }
+    }
+
     fn start_home_engage(&mut self, now: u32, actual: Point) {
-        let neutral = self.config.rows[Config::neutral_row(self.last_range_high)].point;
+        let neutral = self.config.rows[self.home_row()].point;
         let mut path = Path::default();
         let speed = self.config.homing_speed;
         for target in [Point { z: 0.0, ..neutral }, neutral] {
@@ -574,12 +590,24 @@ impl Machine {
     }
 
     fn start_shift(&mut self, now: u32, input: &RgsInputs, actual: Point) {
-        let high = input.target_range >= 0.5;
+        // Range exactly 2 = default: gear 0 → N-D, a gear → its range from the table.
+        // Every other value keeps its old meaning (≥ 0.5 = high).
+        let default_range = input.target_range == RANGE_DEFAULT;
+        let high = input.target_range >= 0.5 && !default_range;
         let checked = match Config::row_of(input.target_gear, high) {
             _ if !self.homed => Err(Fault::HomingRequired),
             None => Err(Fault::InvalidGear),
+            Some(row) if default_range && is_neutral_row(row) => {
+                if self.config.rows[ROW_NEUTRAL_DEFAULT].enabled {
+                    Ok(ROW_NEUTRAL_DEFAULT)
+                } else {
+                    Err(Fault::GearDisabled)
+                }
+            }
             Some(row) if !self.config.rows[row].enabled => Err(Fault::GearDisabled),
-            Some(row) if self.config.rows[row].high != high => Err(Fault::RangeMismatch),
+            Some(row) if !default_range && self.config.rows[row].high != high => {
+                Err(Fault::RangeMismatch)
+            }
             Some(row) => Ok(row),
         };
         let (to, from) = match (checked, self.current.or(self.recover)) {
@@ -838,7 +866,7 @@ impl Machine {
             Kind::HomeEngage => {
                 self.homed = true;
                 self.manual_moved = false;
-                self.current = Some(Config::neutral_row(self.last_range_high));
+                self.current = Some(self.home_row());
                 self.state = State::Ready;
                 self.event(now, Event::Homed, 0.0);
             }
@@ -871,7 +899,11 @@ impl Machine {
                 // Each homing move has 2 steps; a step already done at the start (e.g. Z
                 // already 0) is left out of the path, so count from the end.
                 (Retry::Off, Kind::HomeToHome) => diag::LOC_HOMING + 3 - m.remaining_steps(),
-                (Retry::Off, Kind::HomeEngage) => diag::LOC_HOMING + 6 - m.remaining_steps(),
+                (Retry::Off, Kind::HomeEngage) => {
+                    // Home mode 2 engages at N-D: own IDs 1114 / 1115.
+                    let default = self.config.home_mode == HomeMode::DefaultNeutral;
+                    diag::LOC_HOMING + 6 - m.remaining_steps() + if default { 10 } else { 0 }
+                }
                 (Retry::Off, Kind::Manual) => diag::LOC_MANUAL,
                 (Retry::Off, Kind::Shift { .. }) => {
                     let phase = m.phase() as u32 + 1;
@@ -925,6 +957,7 @@ impl Machine {
             (0..3).all(|a| (actual.to_array()[a] - position.to_array()[a]).abs() <= tolerance[a]);
         let flag = |b: bool| f64::from(u8::from(b));
         let (gear, range) = match self.current.filter(|_| self.homed) {
+            Some(ROW_NEUTRAL_DEFAULT) => (0.0, RANGE_DEFAULT),
             Some(r) => (Config::gear_id(r), flag(self.config.rows[r].high)),
             None => (UNKNOWN_GEAR, -1.0),
         };
