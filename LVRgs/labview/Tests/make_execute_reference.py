@@ -27,7 +27,7 @@ def main():
     rgs = L.Rgs(os.path.join(LVRGS, "labview", "lvrgs.dll"))
     execute = rgs.lib.RGS_Execute
     execute.argtypes = [C.c_uint32, C.POINTER(C.c_double), C.POINTER(C.c_double)]
-    cfg = (C.c_double * 289)(*config)
+    cfg = (C.c_double * 293)(*config)
     assert rgs.lib.RGS_Init() == 0
     assert rgs.lib.RGS_Configure(0, C.cast(cfg, C.POINTER(L.Config))) == 0
 

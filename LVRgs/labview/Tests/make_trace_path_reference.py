@@ -43,7 +43,7 @@ def main():
     lib.RGS_Execute.argtypes = [C.c_uint32, C.POINTER(C.c_double), C.POINTER(C.c_double)]
     for name in ("RGS_GetPath", "RGS_GetTrace"):
         getattr(lib, name).argtypes = [C.POINTER(C.c_double), C.c_uint32, C.POINTER(C.c_uint32)]
-    cfg = (C.c_double * 289)(*config)
+    cfg = (C.c_double * 293)(*config)
     assert lib.RGS_Init() == 0
     assert lib.RGS_Configure(0, C.cast(cfg, C.POINTER(L.Config))) == 0
 

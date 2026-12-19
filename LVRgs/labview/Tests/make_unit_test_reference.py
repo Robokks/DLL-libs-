@@ -20,7 +20,8 @@ Per case that runs the block (key = test method name):
   was made (assertions lists them as text);
 - pulse_cycles / pulse_names: for each Bench.pulse, the index of its first cycle and the input;
 - trace: RGS_GetTrace (rows 256) after the last cycle.
-All replayed cases use tools/lvrgs_dll.py h_pattern_config() (checked here).
+All replayed cases use tools/lvrgs_dll.py h_pattern_config() (293 DBL, default neutral N-D
+disabled; checked here). Only the 13 step-9 cases (STEP9_CASES) are run.
 test_layouts_and_version and test_errors do not run the block cyclically and are not recorded.
 """
 import ctypes as C
@@ -39,6 +40,12 @@ import lvrgs_dll as L  # noqa: E402
 import test_api as T  # noqa: E402
 
 NOT_RECORDED = ("test_layouts_and_version", "test_errors")
+STEP9_CASES = ("test_layouts_and_version", "test_not_homed_rejects_auto", "test_homing_location_when_z_already_up",
+               "test_homing_sequence", "test_shifts_with_different_lengths",
+               "test_range_change_passes_both_neutrals", "test_range_mismatch_and_invalid_gear",
+               "test_blocked_engage_retries_then_faults", "test_short_block_recovers_with_retry",
+               "test_stop_aborts_and_keeps_outputs_still", "test_manual_move_limits_and_return_to_auto",
+               "test_texts_and_trace", "test_errors")
 ASSERTS = ("assertEqual", "assertTrue", "assertAlmostEqual", "assertIn", "assertGreaterEqual")
 
 
@@ -48,7 +55,7 @@ class Recorder:
 
     def new(self, rgs, config):
         self.rgs = rgs
-        self.session = {"config": list((C.c_double * 289).from_buffer(config)), "time_ms": [],
+        self.session = {"config": list((C.c_double * 293).from_buffer(config)), "time_ms": [],
                         "inputs": [], "outputs": [], "robot_position": [], "blocked": [],
                         "checkpoints": [], "assertions": [], "pulse_cycles": [], "pulse_names": []}
 
@@ -122,8 +129,10 @@ def main():
     L.Rgs.start, L.Rgs.cycle, L.Robot.step, T.Bench.pulse = start, cycle, step, pulse
     for name in ASSERTS:
         hook_assert(name)
-    h_pattern = list((C.c_double * 289).from_buffer(L.h_pattern_config()))
-    names = sorted(n for n in dir(T.RgsApiTests) if n.startswith("test_"))
+    h_pattern = list((C.c_double * 293).from_buffer(L.h_pattern_config()))
+    # The 13 cases of build guide step 9 (RGS Unit Test.vi), in sorted order; the default-neutral
+    # tests added to test_api.py with DLL 0.2.0 are covered by RGS Default Neutral Test.vi instead.
+    names = sorted(STEP9_CASES)
     cases = {}
     for name in names:
         REC.session, REC.rgs = None, None
