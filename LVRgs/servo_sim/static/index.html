@@ -28,7 +28,8 @@
           <div class="row"><div class="seg" id="mode"><button type="button" data-m="0" class="on">Auto</button><button type="button" data-m="1">Manual</button></div></div>
           <div id="autoBox" class="body flat">
             <div class="gears" id="gears"></div>
-            <p class="hint">Pick a gear, then Start. Green = low range, orange = high, violet = neutral.</p>
+            <p class="hint">Pick a gear, then Start. Green = low range, orange = high, violet = neutral. Neutral: <b>N</b> alone = default neutral N-D, <b>N</b> + <b>Low</b> = N-L, <b>N</b> + <b>High</b> = N-H.</p>
+            <p class="hint warn" id="ndHint" hidden>The default neutral N-D is disabled in this configuration: N without Low / High gives fault 2.</p>
             <div class="kv"><span>Target</span><b id="target">–</b></div>
           </div>
           <div id="manBox" class="body flat" hidden>

@@ -126,9 +126,9 @@ let texts = {};
 const text = (fn, id) => texts[fn + id] ?? "";
 
 // ------------------------------------------------------------ configuration
-let table; // [{enabled, high, x, y, z, curve, engage}] x16
+let table; // [{enabled, high, x, y, z, curve, engage}] x17: 16 rows + default neutral N-D
 async function configure() {
-  table = model.rows.map(t => ({ ...t }));
+  table = tableFrom(model); target = defaultTarget(model);
   const n = table[14];
   const r = await api("configure", { config: Array.from(buildConfig(model)), start: [n.x + 7, n.y + 5, 0] }); // unknown start position
   cfgStatus(r.code, r.error);
@@ -139,7 +139,7 @@ async function configure() {
 }
 
 // ------------------------------------------------------------ state from the test bench
-let cycle = 0, robot = { pos: [0, 0, 0], trail: [] }, out = new Array(OUT).fill(0), path = [], target = 15, traceRows = [], traceCount = 0;
+let cycle = 0, robot = { pos: [0, 0, 0], trail: [] }, out = new Array(OUT).fill(0), path = [], target = ND, traceRows = [], traceCount = 0;
 let manual = 0, stopHeld = false;
 async function poll() {
   const s = await api("inputs", {

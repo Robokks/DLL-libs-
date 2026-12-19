@@ -18,28 +18,50 @@ const hmiSet = fields => post("/api/hmi", { set: fields });
 const press = button => post("/api/hmi", { press: button });
 
 // ------------------------------------------------------------ controls
+// Gear 0 is a neutral; range 0 = N-L, 1 = N-H, 2 = default neutral N-D (no range button).
+const NEUTRAL_NAMES = { 0: "N-L", 1: "N-H", 2: "N (default)" };
 function gearLabel(gear, range) {
   if (gear === -99) return "unknown";
-  if (gear === 0) return range ? "N-H" : "N-L";
+  if (gear === 0) return NEUTRAL_NAMES[range] || "N ?";
   return gear < 0 ? "R" + -gear : String(gear);
+}
+const RANGE_TEXT = { 0: "low", 1: "high", 2: "default" };
+// Buttons: every gear of the table, ONE "N", and the range toggles Low / High (both may be off).
+// N alone = default neutral N-D (range 2), N + Low = N-L (0), N + High = N-H (1). With a gear the
+// toggles show the gear's table range and are locked, so the range sent matches the table.
+function selectTarget(gear, range, name) {
+  target = { gear, range, name };
+  hmiSet({ target_gear: gear, target_range: range });
+  renderTarget();
 }
 function buildGears() {
   const box = $("gears"); box.innerHTML = "";
-  for (const t of cfg.table) {
+  const add = (text, cls, onClick, data = {}) => {
     const b = document.createElement("button");
-    b.type = "button"; b.textContent = t.name;
-    b.className = t.neutral ? "neutral" : t.range ? "high" : "low";
-    b.dataset.gear = t.gear_id; b.dataset.range = t.range;
-    b.addEventListener("click", () => {
-      target = { gear: t.gear_id, range: t.range, name: t.name };
-      hmiSet({ target_gear: t.gear_id, target_range: t.range });
-      renderTarget();
-    });
-    box.appendChild(b);
-  }
+    b.type = "button"; b.textContent = text; b.className = cls;
+    Object.assign(b.dataset, data); b.addEventListener("click", onClick); box.appendChild(b); return b;
+  };
+  for (const t of cfg.table.filter(t => !t.neutral))
+    add(t.name, t.range ? "high" : "low", () => selectTarget(t.gear_id, t.range, t.name), { gear: t.gear_id });
+  const hasDefault = cfg.table.some(t => t.name === "N-D");
+  add("N", "neutral", () => { if (!target || target.gear !== 0) selectTarget(0, 2, NEUTRAL_NAMES[2]); }, { gear: 0 })
+    .title = "Neutral: alone = default neutral N-D, with Low = N-L, with High = N-H";
+  for (const [r, label] of [[0, "Low"], [1, "High"]])
+    add(label, "range", () => {
+      if (!target || target.gear !== 0) return;
+      const range = target.range === r ? 2 : r;
+      selectTarget(0, range, NEUTRAL_NAMES[range]);
+    }, { toggle: r });
+  $("ndHint").hidden = hasDefault;
 }
 function renderTarget() {
-  for (const b of $("gears").children) b.classList.toggle("sel", !!target && +b.dataset.gear === target.gear && +b.dataset.range === target.range);
+  const neutral = !!target && target.gear === 0;
+  for (const b of $("gears").children) {
+    if (b.dataset.toggle !== undefined) {
+      const on = !!target && target.range === +b.dataset.toggle;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.disabled = !neutral;
+    } else b.classList.toggle("sel", !!target && +b.dataset.gear === target.gear);
+  }
   $("target").textContent = target ? `${target.name} (gear ID ${target.gear}, range ${target.range})` : "–";
 }
 $("mode").addEventListener("click", e => {
@@ -82,7 +104,7 @@ function render() {
   if (s) {
     const fault = s.fault_code !== 0, cls = fault ? "bad" : s.busy ? "warn" : s.homed ? "good" : "idle";
     $("statePill").textContent = s.state_text; $("statePill").className = "pill " + cls;
-    $("gearBig").textContent = `Gear ${gearLabel(s.current_gear, s.current_range)} · ${s.current_range === 1 ? "high" : s.current_range === 0 ? "low" : "?"} range`;
+    $("gearBig").textContent = `Gear ${gearLabel(s.current_gear, s.current_range)} · ${RANGE_TEXT[s.current_range] || "?"} range`;
     $("locText").textContent = `${s.location}: ${s.location_text || ""}`;
     const flag = (n, on, c = "good") => `<span class="pill ${on ? c : "idle"}">${n}</span>`;
     $("flags").innerHTML = flag("busy", s.busy, "warn") + flag("in position", s.in_position) + flag("done", s.done) + flag("home done", s.home_done) + flag("homed", s.homed) + flag("fault", fault, "bad");
@@ -92,7 +114,7 @@ function render() {
       ["Location", `${s.location} · ${fmt(s.location_time_ms / 1000, 1)} s`, s.location_text], ["Last event", s.last_event, s.event_text],
       ["Retries (shift / total)", `${s.retry_count} / ${s.total_retries}`],
     ]);
-    for (const b of $("gears").children) b.classList.toggle("cur", +b.dataset.gear === s.current_gear && (s.current_gear !== 0 || +b.dataset.range === s.current_range));
+    for (const b of $("gears").children) b.classList.toggle("cur", b.dataset.gear !== undefined && +b.dataset.gear === s.current_gear);
   } else {
     $("statePill").textContent = "no status"; $("statePill").className = "pill idle";
     $("kvStatus").innerHTML = kv([["LabVIEW", "no status received on " + (cfg ? cfg.items.status : "")]]);
@@ -238,8 +260,11 @@ async function init() {
   st = first;
   if (first.link) {
     const h = first.link.hmi; $("lastRange").value = String(h.last_range);
-    const t = cfg.table.find(t => t.gear_id === h.target_gear && t.range === h.target_range);
-    if (t && (h.target_gear !== 0 || h.target_range !== 0)) { target = { gear: t.gear_id, range: t.range, name: t.name }; renderTarget(); }
+    if (h.target_gear === 0 && h.target_range !== 0) { target = { gear: 0, range: h.target_range, name: NEUTRAL_NAMES[h.target_range] || "N" }; renderTarget(); }
+    else {
+      const t = cfg.table.find(t => !t.neutral && t.gear_id === h.target_gear);
+      if (t) { target = { gear: t.gear_id, range: t.range, name: t.name }; renderTarget(); }
+    }
     if (h.mode === 1) $("mode").children[1].click();
   }
   trail = (first.sim.trail || []).slice();

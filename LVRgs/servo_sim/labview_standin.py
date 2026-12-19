@@ -13,8 +13,11 @@ It does exactly what the LabVIEW host VI must do every cycle (see README "LabVIE
    = [count, x0, y0, z0, phase0, row0, x1, ...] (1 + 5 * count DBL; [0] when no move is planned)
 7. wait for the next period (10 ms)
 
-The DLL is loaded through ``LVRgs/tools/lvrgs_dll.py`` and configured with a preset from
-``LVRgs/labview/Tests/reference_configs.json`` (default ``machine``).
+The DLL is loaded through ``LVRgs/tools/lvrgs_dll.py`` (default: ``LVRgs/target/release/lvrgs.dll``
+when built, else ``LVRgs/labview/lvrgs.dll``; DLL 0.2.0+ needed) and configured with a preset from
+``LVRgs/labview/Tests/reference_configs.json`` (default ``machine``), as 293 DBL: a 289-value
+entry is padded by ``rgs_info.load_config``. ``machine`` gets the PLACEHOLDER default neutral N-D
+(``rgs_info.MACHINE_NEUTRAL_DEFAULT``, enabled) and home mode 2, so homing ends at N-D.
 """
 
 from __future__ import annotations
@@ -83,7 +86,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cfg = lvrgs_dll.Config.from_buffer_copy((C.c_double * len(values))(*values))
     code = rgs.start(cfg)
     if code != 0:
-        raise SystemExit(f"RGS_Configure returned {code}")
+        hint = " (the default neutral needs DLL 0.2.0+: --dll LVRgs/target/release/lvrgs.dll)" if rgs.version() < (0, 2, 0) else ""
+        raise SystemExit(f"RGS_Configure returned {code}{hint}")
     inp = rgs.inputs
     for i in range(3):
         inp.tolerance[i] = a.tolerance
@@ -96,7 +100,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     path = None if a.path_item.lower() == "none" else ds.open(a.path_item, mode=ds.MODE_WRITE)
     time.sleep(0.05)
     ds.drain(hmi)  # stale value from an earlier run: wait for a fresh one
-    print(f"stand-in: RGS {'.'.join(map(str, rgs.version()))}, config '{a.config_key}', "
+    nd = f"N-D at {values[290]:g}/{values[291]:g}/{values[292]:g}" if values[289] else "N-D disabled"
+    print(f"stand-in: RGS {'.'.join(map(str, rgs.version()))}, config '{a.config_key}' ({nd}, home mode {values[285]:g}), "
           f"{a.period_ms} ms, DataSocket {a.host}:{a.port}", flush=True)
 
     _enable_fine_timer()

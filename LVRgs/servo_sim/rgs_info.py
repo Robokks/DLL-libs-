@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 LVRGS = Path(__file__).resolve().parents[1]
-DEFAULT_DLL = LVRGS / "labview" / "lvrgs.dll"
+# The DLL built from this source tree (cargo build --release, 0.2.0+: default neutral N-D) when
+# present, else the copy next to the LabVIEW code.
+_BUILT_DLL = LVRGS / "target" / "release" / "lvrgs.dll"
+DEFAULT_DLL = _BUILT_DLL if _BUILT_DLL.exists() else LVRGS / "labview" / "lvrgs.dll"
 DEFAULT_CONFIGS = LVRGS / "labview" / "Tests" / "reference_configs.json"
 
 # RgsOutputs, lvrgs.h order (28 DBL)
@@ -32,12 +35,26 @@ HMI_FIELDS: List[str] = ["mode", "target_gear", "target_range", "set_x", "set_y"
 HMI_LEN = len(HMI_FIELDS)
 HMI_BUTTONS = ("start", "stop", "fault_reset", "home", "operator_ack")
 
+RANGE_NAMES = {0: "low", 1: "high", 2: "default"}   # current_range 2 = at the default neutral N-D
 STATE_NAMES = {0: "not homed", 1: "homing", 2: "wait operator", 3: "engaging Z", 4: "ready",
                5: "moving", 6: "fault"}
 PHASE_NAMES = {0: "none", 1: "disengage", 2: "select", 3: "engage", 4: "homing", 5: "manual"}
 ROW_NAMES = [str(i) for i in range(1, 13)] + ["R1", "R2", "N-L", "N-H"]
+# Position index / path row 17 = the default neutral N-D (not a table row, config 289..292).
+ROW_NEUTRAL_DEFAULT = 17
+POSITION_NAMES = ROW_NAMES + ["N-D"]
 
 ROW_DBL, ROWS = 15, 16
+CONFIG_DBL = 293         # RgsConfig, DLL 0.2.0+
+CONFIG_DBL_V1 = 289      # RgsConfig before the default neutral (offsets 0..288 unchanged)
+OFS_HOME_MODE, OFS_NEUTRAL_DEFAULT = 285, 289
+HOME_MODE_DEFAULT_NEUTRAL = 2
+
+# PLACEHOLDER default neutral N-D of the "machine" reference configuration: NOT a measured value.
+# X / Y halfway between N-L (115, 140) and N-H (20, 140); Z 60 = the Z software limit maximum of
+# that configuration (the DLL rejects an enabled N-D outside the limits). Replace with the measured
+# N-D position; a Z of 85 like N-L / N-H needs a Z limit maximum (offset 263) of at least 85.
+MACHINE_NEUTRAL_DEFAULT = (67.5, 140.0, 60.0)
 
 
 class RgsTexts:
@@ -85,15 +102,27 @@ class RgsTexts:
 
 
 def load_config(path: Path = DEFAULT_CONFIGS, key: str = "machine") -> List[float]:
-    """289-DBL RgsConfig array from the reference configuration file."""
-    values = json.loads(Path(path).read_text())[key]
-    if len(values) != 289:
-        raise ValueError(f"{path} [{key}]: expected 289 values, got {len(values)}")
-    return [float(v) for v in values]
+    """293-DBL RgsConfig array from the reference configuration file.
+
+    A 293-value entry is used as it is. A 289-value entry (before the default neutral) is padded:
+    ``machine`` gets the placeholder N-D ``MACHINE_NEUTRAL_DEFAULT``, enabled, with home mode 2
+    (homing ends at N-D); every other key gets N-D disabled and keeps its home mode."""
+    values = [float(v) for v in json.loads(Path(path).read_text())[key]]
+    if len(values) == CONFIG_DBL_V1:
+        if key == "machine":
+            values += [1.0, *MACHINE_NEUTRAL_DEFAULT]
+            values[OFS_HOME_MODE] = float(HOME_MODE_DEFAULT_NEUTRAL)
+        else:
+            values += [0.0, 0.0, 0.0, 0.0]
+    if len(values) != CONFIG_DBL:
+        raise ValueError(f"{path} [{key}]: expected {CONFIG_DBL} (or {CONFIG_DBL_V1}) values, got {len(values)}")
+    return values
 
 
 def position_table(config: Sequence[float]) -> List[dict]:
-    """Enabled table rows of an RgsConfig array: name, row (1..16), range, x, y, z, curve."""
+    """Enabled positions of an RgsConfig array: name, row (1..16, 17 = N-D), range, x, y, z, curve.
+
+    The default neutral N-D (config 289..292) is listed last when enabled: row 17, range 2."""
     rows = []
     for r in range(ROWS):
         b = 1 + r * ROW_DBL
@@ -104,6 +133,10 @@ def position_table(config: Sequence[float]) -> List[dict]:
         curve = [[config[b + 6 + 2 * k], config[b + 7 + 2 * k]] for k in range(n)]
         rows.append({"name": ROW_NAMES[r], "row": r + 1, "range": int(rng), "x": x, "y": y, "z": z,
                      "curve": curve, "neutral": r >= 14, "gear_id": gear_id(r)})
+    if len(config) >= CONFIG_DBL and config[OFS_NEUTRAL_DEFAULT]:
+        x, y, z = config[OFS_NEUTRAL_DEFAULT + 1:OFS_NEUTRAL_DEFAULT + 4]
+        rows.append({"name": "N-D", "row": ROW_NEUTRAL_DEFAULT, "range": 2, "x": x, "y": y, "z": z,
+                     "curve": [], "neutral": True, "gear_id": 0})
     return rows
 
 
@@ -118,6 +151,7 @@ def decode_status(values: Sequence[float], texts: Optional[RgsTexts] = None) -> 
     """28-DBL RgsOutputs array as a dict, with names/texts for the IDs."""
     d = {name: float(v) for name, v in zip(OUTPUT_FIELDS, values)}
     d["state_text"] = STATE_NAMES.get(int(d["state"]), str(d["state"]))
+    d["range_text"] = RANGE_NAMES.get(int(d["current_range"]), "unknown")
     d["phase_text"] = PHASE_NAMES.get(int(d["phase"]), str(d["phase"]))
     if texts is not None:
         d["fault_text"] = texts.text("fault", d["fault_code"])
@@ -161,9 +195,9 @@ def parse_path(values: object) -> Optional[List[List[float]]]:
 
 
 def path_position_name(row: float) -> str:
-    """Table row number 1..16 as its name (1..12, R1, R2, N-L, N-H); "–" for 0 / unknown."""
+    """Position number 1..17 as its name (1..12, R1, R2, N-L, N-H, 17 N-D); "–" for 0 / unknown."""
     r = int(row)
-    return ROW_NAMES[r - 1] if 1 <= r <= ROWS else "–"
+    return POSITION_NAMES[r - 1] if 1 <= r <= ROW_NEUTRAL_DEFAULT else "–"
 
 
 def fmt1(v: float) -> str:

@@ -50,7 +50,7 @@ def test_phase_names(phase, text):
 
 
 @pytest.mark.parametrize("row,name", [(0, "–"), (1, "1"), (12, "12"), (13, "R1"), (14, "R2"),
-                                      (15, "N-L"), (16, "N-H"), (17, "–")])
+                                      (15, "N-L"), (16, "N-H"), (17, "N-D"), (18, "–")])
 def test_position_names(row, name):
     assert rgs_info.path_position_name(row) == name
 

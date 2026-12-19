@@ -1,6 +1,7 @@
 """Gear shifter simulator: the real LVRgs DLL runs every 10 ms in the test bench with a
 3-axis robot model (like the LabVIEW loop). The page sends the configuration (gearbox
-preset, 289 DBL) and the operator inputs, and draws what this module returns."""
+preset, 293 DBL incl. the default neutral N-D at 289..292) and the operator inputs (target
+range 0 low / 1 high / 2 default: gear 0 + range 2 = N-D), and draws what this module returns."""
 
 import ctypes as C
 import math
@@ -9,7 +10,7 @@ import random
 from . import Loop
 
 PAGE = "sim_rgs.html"
-CFG, IN, OUT = 289, 21, 28
+CFG, IN, OUT = 293, 21, 28
 O_POS, O_VEL, O_PHASE, O_LOC, O_IL, O_FAULT, O_EV = 3, 6, 23, 24, 25, 20, 27
 TEXT_FUNCTIONS = ("RGS_GetLocationText", "RGS_GetInterlockText", "RGS_GetEventText", "RGS_GetFaultText")
 

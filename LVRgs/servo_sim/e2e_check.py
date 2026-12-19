@@ -6,7 +6,8 @@ server, then drives everything through the web API like a browser would:
     HTTP -> web server -> rgs/hmi -> stand-in (RGS_Execute) -> rgs/command -> servo sim
          -> rgs/feedback -> stand-in -> rgs/status -> web server -> HTTP
 
-Scenario: home -> operator ack -> shift 1 -> 7 -> R1 without fault; then a blocked engage
+Scenario: home -> operator ack (Machine: ends at the default neutral N-D, gear 0 range 2) ->
+shift 1 -> 7 -> R1 -> N (default, range 2) -> N-L without fault; then a blocked engage
 (simulator block injection) -> fault 9 "engage failed" after the retries -> clear the block ->
 fault reset (SPEC.md 8: position known, next shift via neutral) -> shift 3 succeeds.
 
@@ -109,14 +110,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         api.wait("home done", lambda s: s["home_done"] == 1, 30)
         api.post("/api/hmi", {"press": "operator_ack"})
         api.wait("homed", lambda s: s["homed"] == 1, 30)
-        print(f"homed after {time.perf_counter() - t:.2f} s")
+        s = api.status() or {}
+        has_nd = any(r["name"] == "N-D" for r in api.get("/api/config")["table"])
+        good = not has_nd or (s["current_gear"] == 0 and s["current_range"] == 2)
+        ok &= good
+        print(f"homed after {time.perf_counter() - t:.2f} s, gear {s['current_gear']:g} range {s['current_range']:g}"
+              f" {'(N-D expected) ' if has_nd else ''}-> {'ok' if good else 'FAIL'}")
 
-        for gear, rng, name in [(1, 0, "1"), (7, 1, "7"), (-1, 0, "R1")]:
+        moves = [(1, 0, "1"), (7, 1, "7"), (-1, 0, "R1")]
+        if has_nd:
+            moves += [(0, 2, "N-D"), (0, 0, "N-L")]
+        for gear, rng, name in moves:
             t = time.perf_counter()
             s = shift(api, gear, rng, press_lat)
             good = s["fault_code"] == 0 and s["current_gear"] == gear and s["current_range"] == rng
             ok &= good
-            print(f"shift {name:>2}: {time.perf_counter() - t:5.2f} s, gear {s['current_gear']:g} range "
+            print(f"shift {name:>3}: {time.perf_counter() - t:5.2f} s, gear {s['current_gear']:g} range "
                   f"{s['current_range']:g}, fault {s['fault_code']:g}, retries {s['total_retries']:g} "
                   f"-> {'ok' if good else 'FAIL'}")
 

@@ -8,7 +8,7 @@ LabVIEW uses. Standard Python only: no install, no internet.
 | LVActuator | `LVActuator/tests/test_api.py` | `stress/actuator.py`: 32 actuators, plant, random commands / interlock / health / stuck valves | — (own Python dashboard in `LVActuator/simulator`) |
 | LVDrive (ramp) | `LVDrive/tests/test_api.py` | `stress/drive.py`: 64 channels, all ramp modes, NaN set points, sync, fly catch | — |
 | LVRigCalc | `LVRigCalc/tests/test_api.py` | `stress/rigcalc.py`: 16 stations, all 15 rig types, SGB, NaN / Inf measurements | ✓ |
-| LVRgs (gear shifter) | `LVRgs/tests/test_api.py` | `stress/rgs.py`: robot + random operator, blocking, manual, stop, homing | ✓ (2D / 3D) |
+| LVRgs (gear shifter) | `LVRgs/tests/test_api.py` | `stress/rgs.py`: robot + random operator, blocking, manual, stop, homing to the default neutral N-D, target range 0 / 1 / 2 | ✓ (2D / 3D, N + Low / High) |
 | LVFilter_V2 | `LVFilter_V2/tests/test_api.py` | `stress/filter.py`: 64 IDs, all filter types, bad inputs, reconfiguration | — |
 
 ## Simulators (all five, on the real DLL)

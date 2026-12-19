@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>RGS Gear Shifter Simulator</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -57,6 +58,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .gears button.neutral { border-left-color: var(--neutral); }
 .gears button.sel { background: var(--accent-soft); border-color: var(--accent); }
 .gears button.cur { box-shadow: inset 0 0 0 2px var(--good); }
+.gears button[data-r="N"] { grid-column-start: 1; }
+.gears button.range { border-left-width: 1px; font-family: var(--font-ui); }
+.gears button.range.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.gears button:disabled { cursor: default; opacity: 0.75; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: var(--sunk); font-weight: 500; }
 .seg button.on { background: var(--accent); color: var(--on-accent); }
@@ -114,7 +119,8 @@ table.cfgTable input.curve { width: 170px; }
           <div class="row"><div class="seg" id="mode"><button type="button" data-m="0" class="on">Auto</button><button type="button" data-m="1">Manual</button></div></div>
           <div id="autoBox" class="body" style="padding:0">
             <div class="gears" id="gears"></div>
-            <p class="hint">Select a gear, then Start. Green = low range, orange = high, violet = neutral.</p>
+            <p class="hint">Select a gear, then Start. Green = low range, orange = high, violet = neutral. Neutral: <b>N</b> alone = default neutral N-D, <b>N</b> + <b>Low</b> = N-L, <b>N</b> + <b>High</b> = N-H.</p>
+            <p class="hint" id="ndHint" hidden style="color:var(--warn)">Default neutral N-D is disabled in this configuration: N without Low / High gives fault 2.</p>
           </div>
           <div id="manBox" class="body" style="padding:0" hidden>
             <div class="grid3">
@@ -186,7 +192,7 @@ table.cfgTable input.curve { width: 170px; }
   <section class="panel"><h2>Configuration (RGS_Configure) <span class="row"><span id="cfgStatus" class="hint"></span>
     <button type="button" class="primary" id="applyCfg">Apply to DLL</button></span></h2>
     <div class="body">
-      <p class="hint">A preset (top right) fills these fields. Change any value, then <b>Apply to DLL</b>: the block is configured again and needs homing. Positions in mm, speeds in mm/s, times in ms.</p>
+      <p class="hint">A preset (top right) fills these fields. Change any value, then <b>Apply to DLL</b>: the block is configured again and needs homing. Positions in mm, speeds in mm/s, times in ms. The last table row, <b>N-D</b>, is the default neutral (config 289–292): the lever rests there after homing with home mode 2; when enabled it must lie inside the software limits (X / Y −250…250, Z −10…60 here).</p>
       <div class="cfgGrid">
         <label class="f">Shift axis<select id="cf_shiftY"><option value="1">Y = shift, X = select (type A)</option><option value="0">X = shift, Y = select (type B)</option></select></label>
         <label class="f">Disengage speed<input id="cf_dis" type="number" step="any"></label>
@@ -203,7 +209,7 @@ table.cfgTable input.curve { width: 170px; }
         <label class="f">Retry speed, %<input id="cf_retryPct" type="number" step="any" min="1" max="100"></label>
         <label class="f">Torque limit (all axes / phases)<input id="cf_tq" type="number" step="any"></label>
         <label class="f">Torque filter, ms<input id="cf_filter" type="number" step="any"></label>
-        <label class="f">Home mode<select id="cf_homeMode"><option value="1">Neutral of the last range</option><option value="0">Home X / Y below</option></select></label>
+        <label class="f">Home mode<select id="cf_homeMode"><option value="1">Neutral of the last range</option><option value="0">Home X / Y below</option><option value="2">Default neutral N-D (needs N-D enabled)</option></select></label>
         <label class="f">Home X<input id="cf_homeX" type="number" step="any"></label>
         <label class="f">Home Y<input id="cf_homeY" type="number" step="any"></label>
         <label class="f wide">Neutral-to-neutral curve points (x, y; x, y …)<input id="cf_neutralCurve" placeholder="none"></label>
@@ -220,12 +226,20 @@ table.cfgTable input.curve { width: 170px; }
 <script>
 "use strict";
 // ------------------------------------------------------------ layouts (SPEC.md, src/*.rs)
-const CFG = 289, ROW = 15, IN = 21, OUT = 28;
+const CFG = 293, ROW = 15, IN = 21, OUT = 28;
 const O = { index: 0, step: 1, steps: 2, pos: 3, vel: 6, tq: 9, gear: 12, range: 13, busy: 14, inpos: 15, done: 16, homeDone: 17, homed: 18, state: 19, fault: 20, retry: 21, total: 22, phase: 23, loc: 24, il: 25, locMs: 26, ev: 27 };
 const STATES = ["Not homed", "Homing", "Waiting for operator", "Engaging Z", "Ready", "Moving", "Fault"];
 const PHASES = ["–", "Disengage", "Select", "Engage", "Homing", "Manual"];
-const NAMES = ["1","2","3","4","5","6","7","8","9","10","11","12","R1","R2","N-L","N-H"];
+// `table` index: 0..15 = table rows (position index 1..16), 16 = default neutral N-D (position index 17).
+const NAMES = ["1","2","3","4","5","6","7","8","9","10","11","12","R1","R2","N-L","N-H","N-D"];
+const ND = 16;
 const GEAR_ID = r => r < 12 ? r + 1 : r === 12 ? -1 : r === 13 ? -2 : 0;
+/** Current gear / range outputs as text: gear 0 is a neutral, range 0 N-L, 1 N-H, 2 N-D. */
+function gearText(gear, range) {
+  if (gear === -99) return "unknown";
+  if (gear === 0) return range === 2 ? "N (default)" : range === 1 ? "N-H" : range === 0 ? "N-L" : "N ?";
+  return gear < 0 ? "R" + -gear : String(gear);
+}
 
 // ------------------------------------------------------------ gearbox presets
 function row(x, y, z, high = 0, curve = [], engage = 0) { return { enabled: 1, high, x, y, z, curve, engage }; }
@@ -236,7 +250,12 @@ const PRESETS = {
     rows: { 0: row(100, 268, 130), 1: row(100, -5, 75), 2: row(70, 268, 130), 3: row(70, -5, 75),
             4: row(50, 268, 130, 1), 5: row(50, -5, 75, 1), 6: row(5, 268, 130, 1), 7: row(-15, -5, 75, 1),
             12: row(138, 268, 130, 0, [], 30), 13: row(138, -20, 175, 0, [], 30),
-            14: row(115, 140, 85), 15: row(20, 140, 85, 1) } },
+            14: row(115, 140, 85), 15: row(20, 140, 85, 1) },
+    // PLACEHOLDER default neutral N-D: NOT a measured machine value. X / Y halfway between N-L and
+    // N-H; Z 60 = the Z software limit (the DLL rejects an enabled N-D outside the limits, and this
+    // configuration's Z maximum is 60). Replace with the measured N-D position; a Z of 85 like
+    // N-L / N-H needs a Z software limit maximum of at least 85.
+    nd: { enabled: 1, x: 67.5, y: 140, z: 60 }, homeMode: 2 },
   "6-speed + R, type A (Y = shift)": {
     shiftY: 1, neutralCurve: [],
     rows: { 0: row(-40, 20, 10), 1: row(-40, -50, 10), 2: row(0, 50, 10), 3: row(0, -50, 10), 4: row(40, 50, 10, 0, [[42, 25]]), 5: row(40, -50, 10),
@@ -263,10 +282,18 @@ function presetModel(name) {
     shiftY: p.shiftY, neutralCurve: p.neutralCurve.map(c => [...c]),
     rows: Array.from({ length: 16 }, (_, r) => p.rows[r] ? { ...p.rows[r], curve: p.rows[r].curve.map(c => [...c]) }
       : { enabled: 0, high: r === 15 ? 1 : 0, x: 0, y: 0, z: 0, curve: [], engage: 0 }),
-    s: { ...SETTINGS, vmax: [...SETTINGS.vmax], homeMode: 1, homeX: 0, homeY: 0 },
+    nd: p.nd ? { ...p.nd } : { enabled: 0, x: 0, y: 0, z: 0 },   // default neutral N-D (config 289..292)
+    s: { ...SETTINGS, vmax: [...SETTINGS.vmax], homeMode: p.homeMode ?? 1, homeX: 0, homeY: 0 },
   };
 }
-/** The 289-DBL configuration cluster (lvrgs.h / SPEC.md section 6) from the model. */
+/** Display table: the 16 rows plus N-D at index 16 (range 2 = default). */
+const tableFrom = m => [...m.rows.map(t => ({ ...t, curve: t.curve.map(c => [...c]) })),
+  { enabled: m.nd.enabled, high: 2, x: m.nd.x, y: m.nd.y, z: m.nd.z, curve: [], engage: 0 }];
+/** Target after (re)configuration: N-D when enabled, else N-L. */
+const defaultTarget = m => (m.nd.enabled ? ND : 14);
+// Neutral selection: target 14 = N + Low, 15 = N + High, 16 = N alone (N-D). The input
+// target_range is table[target].high: 0 / 1 for N-L / N-H and a gear (its table range), 2 for N-D.
+/** The 293-DBL configuration cluster (lvrgs.h / SPEC.md section 6) from the model. */
 function buildConfig(m) {
   const c = new Float64Array(CFG), s = m.s;
   c[0] = m.shiftY;
@@ -281,6 +308,7 @@ function buildConfig(m) {
   c.set([s.dis, s.sel, s.eng, ...s.vmax, s.timeout, s.manual, -250, -250, -10, 250, 250, 60], 250);
   for (let i = 0; i < 15; i++) c[264 + i] = s.tq;
   c.set([s.filter, 0, s.retries, s.delay, s.retryPct, 0, s.homeMode, s.homeX, s.homeY, s.homeSpeed], 279);
+  c.set([m.nd.enabled ? 1 : 0, m.nd.x, m.nd.y, m.nd.z], 289);
   return c;
 }
 const pointsText = pts => pts.map(([x, y]) => `${x}, ${y}`).join("; ");
@@ -296,7 +324,13 @@ function renderConfig() {
     <td><input type="checkbox" data-row="${r}" data-f="enabled" ${t.enabled ? "checked" : ""} ${r >= 14 ? "disabled" : ""}></td>
     <td><select data-row="${r}" data-f="high" ${r >= 14 ? "disabled" : ""}><option value="0" ${t.high ? "" : "selected"}>Low</option><option value="1" ${t.high ? "selected" : ""}>High</option></select></td>
     ${["x", "y", "z", "engage"].map(f => `<td><input type="number" step="any" data-row="${r}" data-f="${f}" value="${t[f]}" ${f === "engage" && r >= 14 ? "disabled" : ""}></td>`).join("")}
-    <td><input class="curve" data-row="${r}" data-f="curve" value="${pointsText(t.curve)}" placeholder="none" ${r >= 14 ? "disabled" : ""}></td></tr>`).join("")}</tbody>`;
+    <td><input class="curve" data-row="${r}" data-f="curve" value="${pointsText(t.curve)}" placeholder="none" ${r >= 14 ? "disabled" : ""}></td></tr>`).join("")}
+    <tr title="Default neutral N-D (config 289..292): gear 0 with no range button; home mode 2 ends here">
+    <td class="shaft">N-D</td>
+    <td><input type="checkbox" data-nd="enabled" ${model.nd.enabled ? "checked" : ""}></td>
+    <td><select disabled><option>Default</option></select></td>
+    ${["x", "y", "z"].map(f => `<td><input type="number" step="any" data-nd="${f}" value="${model.nd[f]}"></td>`).join("")}
+    <td><input type="number" disabled></td><td><input class="curve" disabled placeholder="none"></td></tr></tbody>`;
 }
 function readConfig() {
   model.shiftY = +document.getElementById("cf_shiftY").value;
@@ -310,6 +344,9 @@ function readConfig() {
     else t[f] = +el.value;
   });
   model.rows[14].enabled = model.rows[15].enabled = 1;
+  document.querySelectorAll("#cfgTable [data-nd]").forEach(el => {
+    model.nd[el.dataset.nd] = el.dataset.nd === "enabled" ? (el.checked ? 1 : 0) : +el.value;
+  });
 }
 
 // ------------------------------------------------------------ real DLL in the test bench
@@ -330,9 +367,9 @@ let texts = {};
 const text = (fn, id) => texts[fn + id] ?? "";
 
 // ------------------------------------------------------------ configuration
-let table; // [{enabled, high, x, y, z, curve, engage}] x16
+let table; // [{enabled, high, x, y, z, curve, engage}] x17: 16 rows + default neutral N-D
 async function configure() {
-  table = model.rows.map(t => ({ ...t }));
+  table = tableFrom(model); target = defaultTarget(model);
   const n = table[14];
   const r = await api("configure", { config: Array.from(buildConfig(model)), start: [n.x + 7, n.y + 5, 0] }); // unknown start position
   cfgStatus(r.code, r.error);
@@ -343,7 +380,7 @@ async function configure() {
 }
 
 // ------------------------------------------------------------ state from the test bench
-let cycle = 0, robot = { pos: [0, 0, 0], trail: [] }, out = new Array(OUT).fill(0), path = [], target = 15, traceRows = [], traceCount = 0;
+let cycle = 0, robot = { pos: [0, 0, 0], trail: [] }, out = new Array(OUT).fill(0), path = [], target = ND, traceRows = [], traceCount = 0;
 let manual = 0, stopHeld = false;
 async function poll() {
   const s = await api("inputs", {
@@ -383,6 +420,13 @@ function draw2d() {
     g.strokeStyle = css("--line"); g.lineWidth = 6;
     for (const t of gates) { const s = shiftSelect([t.x, t.y]); g.beginPath(); g.moveTo(X(s.se), Y(ns)); for (const c of t.curve) { const q = P2(c); g.lineTo(q[0], q[1]); } g.lineTo(X(s.se), Y(s.sh)); g.stroke(); }
   }
+  // Default neutral N-D: joined to N-L and N-H by straight select moves.
+  if (table[ND].enabled) {
+    const d = P2([table[ND].x, table[ND].y]);
+    g.strokeStyle = css("--neutral"); g.lineWidth = 1.5; g.setLineDash([3, 4]);
+    for (const nr of [14, 15]) { const q = P2([table[nr].x, table[nr].y]); g.beginPath(); g.moveTo(d[0], d[1]); g.lineTo(q[0], q[1]); g.stroke(); }
+    g.setLineDash([]);
+  }
   // Planned path
   if (path.length) {
     g.strokeStyle = css("--path"); g.lineWidth = 3; g.beginPath();
@@ -397,7 +441,7 @@ function draw2d() {
     if (r === target) { g.strokeStyle = css("--text"); g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 17, 0, 7); g.stroke(); }
     g.fillStyle = css("--panel"); g.textAlign = "center"; g.textBaseline = "middle"; g.font = "600 12px IBM Plex Mono, monospace";
     g.fillText(r >= 14 ? "" : NAMES[r], q[0], q[1] + 1);
-    if (r >= 14) { g.fillStyle = color; g.fillText(NAMES[r], q[0], q[1] - 18); }
+    if (r >= 14) { g.fillStyle = color; g.fillText(NAMES[r], q[0], q[1] + (r === ND ? 20 : -18)); }
   });
   // Trail, commanded target, robot
   g.strokeStyle = css("--muted"); g.lineWidth = 1.5; g.globalAlpha = 0.6; g.beginPath();
@@ -487,7 +531,7 @@ function draw3d() {
   const t = P(cmd); g.strokeStyle = css("--target"); g.lineWidth = 2.5; g.beginPath(); g.arc(t[0], t[1], 10, 0, 7); g.stroke();
   // Position panel.
   const f = v => (Number.isFinite(v) ? v.toFixed(1) : "–");
-  const gearNow = out[O.gear] === -99 ? "unknown" : out[O.gear] === 0 ? (out[O.range] ? "N-H" : "N-L") : out[O.gear] < 0 ? "R" + -out[O.gear] : out[O.gear];
+  const gearNow = gearText(out[O.gear], out[O.range]);
   const moving = out[O.busy] === 1;
   document.getElementById("v3panel").innerHTML = `<span class="t">${moving ? PHASES[out[O.phase]] : "Idle"}${out[O.steps] ? ` · step ${out[O.step]} / ${out[O.steps]}` : ""} · current gear ${gearNow}${moving && out[O.phase] <= 3 ? ` → target ${NAMES[target]}` : ""}</span>
     <span class="h"></span><span class="h">X</span><span class="h">Y</span><span class="h">Z</span>
@@ -534,9 +578,29 @@ function draw3d() {
 })();
 
 // ------------------------------------------------------------ panels
+// Gear buttons: gears 1..12, R1, R2, one N, and the range toggles Low / High (both may be off).
+// With N: Low = N-L, High = N-H, neither = default neutral N-D. With a gear the toggles show the
+// gear's table range and are locked, so the range sent always matches the table.
 function renderGears() {
-  document.getElementById("gears").innerHTML = table.map((t, r) => t.enabled ?
-    `<button type="button" data-r="${r}" class="${r >= 14 ? "neutral" : t.high ? "high" : "low"}">${NAMES[r]}</button>` : "").join("");
+  document.getElementById("gears").innerHTML = table.map((t, r) => t.enabled && r < 14 ?
+    `<button type="button" data-r="${r}" class="${t.high ? "high" : "low"}">${NAMES[r]}</button>` : "").join("") +
+    `<button type="button" data-r="N" class="neutral" title="Neutral: with Low = N-L, with High = N-H, alone = default neutral N-D">N</button>` +
+    `<button type="button" data-range="0" class="range" aria-pressed="false" title="Low range neutral N-L">Low</button>` +
+    `<button type="button" data-range="1" class="range" aria-pressed="false" title="High range neutral N-H">High</button>`;
+  document.getElementById("ndHint").hidden = !!table[ND].enabled;
+}
+function renderTarget() {
+  const neutral = target >= 14, range = table[target].high;
+  document.querySelectorAll("#gears button").forEach(b => {
+    if (b.dataset.range !== undefined) {
+      const on = range === +b.dataset.range;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.disabled = !neutral;
+      return;
+    }
+    const r = b.dataset.r === "N" ? -1 : +b.dataset.r;
+    b.classList.toggle("sel", r === -1 ? neutral : r === target);
+    b.classList.toggle("cur", !!out[O.homed] && (r === -1 ? out[O.gear] === 0 : GEAR_ID(r) === out[O.gear]));
+  });
 }
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const fmt = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : "NaN";
@@ -547,9 +611,9 @@ function renderPanels() {
   document.getElementById("stateName").innerHTML = `${STATES[st] ?? "?"} ${fault ? `<span class="pill bad">${text("RGS_GetFaultText", fault)}</span>` : out[O.done] ? '<span class="pill good">done</span>' : ""}`;
   document.getElementById("location").textContent = `${String(out[O.loc]).padStart(4, "0")} · ${text("RGS_GetLocationText", out[O.loc])} · ${(out[O.locMs] / 1000).toFixed(1)} s`;
   document.getElementById("interlock").textContent = out[O.il] ? `Interlock ${out[O.il]}: ${text("RGS_GetInterlockText", out[O.il])}` : "No interlock";
-  const gear = out[O.gear] === -99 ? "unknown" : out[O.gear] === 0 ? (out[O.range] ? "N-H" : "N-L") : out[O.gear] < 0 ? "R" + -out[O.gear] : out[O.gear];
+  const gear = gearText(out[O.gear], out[O.range]);
   const rows = [
-    ["Current gear", gear], ["Homed", out[O.homed] ? "yes" : "no"], ["Phase", PHASES[out[O.phase]]],
+    ["Current gear", gear], ["Target", `${target >= 14 ? "N" + (target === 14 ? " + Low → N-L" : target === 15 ? " + High → N-H" : " → N-D (default)") : NAMES[target]} · gear ${GEAR_ID(target)}, range ${table[target].high}`], ["Homed", out[O.homed] ? "yes" : "no"], ["Phase", PHASES[out[O.phase]]],
     ["Step", out[O.steps] ? `${out[O.step]} / ${out[O.steps]}` : "–"], ["Position index", out[O.index] ? NAMES[out[O.index] - 1] : "–"],
     ["Command X / Y / Z", `${fmt(out[O.pos])} / ${fmt(out[O.pos + 1])} / ${fmt(out[O.pos + 2])}`],
     ["Actual X / Y / Z", `${fmt(robot.pos[0])} / ${fmt(robot.pos[1])} / ${fmt(robot.pos[2])}`],
@@ -558,7 +622,7 @@ function renderPanels() {
     ["Retries (shift / total)", `${out[O.retry]} / ${out[O.total]}`], ["Last event", text("RGS_GetEventText", out[O.ev])],
   ];
   document.getElementById("kv").innerHTML = rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("");
-  document.querySelectorAll("#gears button").forEach(b => { const r = +b.dataset.r; b.classList.toggle("sel", r === target); b.classList.toggle("cur", out[O.homed] && GEAR_ID(r) === out[O.gear] && (r < 14 || (r === 15) === !!out[O.range])); });
+  renderTarget();
   document.getElementById("pathInfo").textContent = path.length ? `${path.length - 1} steps` : "idle";
   document.getElementById("path").innerHTML = path.length ? `<thead><tr><th>#</th><th>Phase</th><th>Position</th><th class="n">X</th><th class="n">Y</th><th class="n">Z</th></tr></thead><tbody>${path.map((p, i) =>
     `<tr style="${i === out[O.step] ? "background:var(--accent-soft)" : ""}"><td>${i || "start"}</td><td>${PHASES[p[3]]}</td><td>${p[4] ? NAMES[p[4] - 1] : "–"}</td><td class="n">${fmt(p[0])}</td><td class="n">${fmt(p[1])}</td><td class="n">${fmt(p[2])}</td></tr>`).join("")}</tbody>` : "";
@@ -572,7 +636,14 @@ function renderPanels() {
 }
 
 // ------------------------------------------------------------ controls
-document.getElementById("gears").addEventListener("click", e => { const b = e.target.closest("button"); if (b) target = +b.dataset.r; });
+document.getElementById("gears").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  if (b.dataset.range !== undefined) {               // Low / High toggle (only with N)
+    const nr = 14 + +b.dataset.range; target = target === nr ? ND : nr;
+  } else if (b.dataset.r === "N") { if (target < 14) target = ND; }
+  else target = +b.dataset.r;
+  renderTarget();
+});
 document.getElementById("mode").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; manual = +b.dataset.m;
   document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b));
@@ -596,8 +667,8 @@ function cfgStatus(code, error) {
   el.textContent = code === 0 ? "Applied: RGS_Configure returned 0 (OK). Home the robot." : `RGS_Configure returned ${code}${code === 4 ? " (INVALID_CONFIG): check the values" : ""}${error && !error.includes("returned") ? " · " + error : ""}`;
   el.style.color = code === 0 ? "var(--good)" : "var(--bad)";
 }
-document.getElementById("preset").addEventListener("change", e => { preset = e.target.value; model = presetModel(preset); renderConfig(); path = []; target = 15; configure(); });
-document.getElementById("applyCfg").addEventListener("click", () => { readConfig(); path = []; target = 15; configure(); });
+document.getElementById("preset").addEventListener("change", e => { preset = e.target.value; model = presetModel(preset); renderConfig(); path = []; configure(); });
+document.getElementById("applyCfg").addEventListener("click", () => { readConfig(); path = []; configure(); });
 
 // ------------------------------------------------------------ start
 function frame() { draw2d(); draw3d(); renderPanels(); requestAnimationFrame(frame); }

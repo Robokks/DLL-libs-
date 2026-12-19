@@ -9,6 +9,17 @@ Browser  <-HTTP/SSE->  Python: servo sim + web server  <-DataSocket (cwdss)->  L
 
 * **Servo simulator** (`rgs_servo_sim.py`, model in `servo_model.py`): reads the RGS command and
   moves three simulated axes. It reports actual position and torque back.
+* **Three neutrals** (DLL 0.2.0+): the gear buttons have one **N** and the toggles **Low** / **High**
+  (both may be off): N alone sends target range 2 = default neutral **N-D**, N + Low = N-L (0),
+  N + High = N-H (1); with a gear the toggles show its table range and are locked. Status shows
+  `N (default) · default range` at N-D (current range 2). N-D is drawn in the views and named in the
+  planned path (row 17). `reference_configs.json` still holds 289 DBL: `rgs_info.load_config` pads
+  it to 293. `machine` gets the **placeholder** N-D `MACHINE_NEUTRAL_DEFAULT` = (67.5, 140, 60),
+  enabled, and home mode 2 (homing ends at N-D); other keys get N-D disabled. Replace the
+  placeholder with the measured position; a Z above 60 also needs the Z software limit (offset 263,
+  60 in that file) raised, else `RGS_Configure` returns INVALID_CONFIG.
+* **DLL**: `rgs_info.DEFAULT_DLL` = `LVRgs/target/release/lvrgs.dll` when built (0.2.0), else
+  `LVRgs/labview/lvrgs.dll`. The stand-in needs 0.2.0+ for home mode 2 (`--dll` to choose).
 * **Web console** (`--web PORT`): a 3D view and X–Y / Y–Z views of the gear table (Machine preset)
   with commanded vs actual position and the trail. It has the RGS controls (mode, gear, Start, Stop,
   Home, Operator ack, Fault reset, manual set position), the simulator controls (speed %, blocked
@@ -19,7 +30,7 @@ Browser  <-HTTP/SSE->  Python: servo sim + web server  <-DataSocket (cwdss)->  L
   * **Planned path** (under the 3D view): the path of `RGS_GetPath` from `rgs/path`, as in the DLL
     Test Bench. Badge `N STEPS` (start row not counted, `· LAST` once the move has ended, `IDLE`
     before any path). Columns `#` (`start`, 1..N), Phase (Disengage, Select, Engage, Homing, Manual;
-    `–` for the start), Position (table row 1..12, R1, R2, N-L, N-H; `–` for none), X / Y / Z mm with
+    `–` for the start), Position (table row 1..12, R1, R2, N-L, N-H, 17 N-D; `–` for none), X / Y / Z mm with
     1 decimal. The row of the current step (RgsOutputs[1] `step`) is highlighted while the move runs.
     The last path stays shown after the move until a different one arrives.
   * **Axes**: per axis Cmd (commanded position), **Actual** (feedback position), Vel (commanded
@@ -47,9 +58,9 @@ never blocks a writer.
 |---|---|---|---|
 | `dstp://localhost/rgs/command` | LabVIEW → sim | 10 | 0–2 commanded position X/Y/Z mm (RgsOutputs 3–5), 3–5 velocity X/Y/Z mm/s (6–8), 6–8 torque limit X/Y/Z (9–11), 9 phase (23: 0 none, 1 disengage, 2 select, 3 engage, 4 homing, 5 manual) |
 | `dstp://localhost/rgs/feedback` | sim → LabVIEW | 7 | 0–2 actual position X/Y/Z mm (→ RgsInputs 12–14), 3–5 actual torque X/Y/Z (→ RgsInputs 18–20), 6 simulated time ms |
-| `dstp://localhost/rgs/hmi` | web (Python) → LabVIEW | 12 | RgsInputs 0–11 in `lvrgs.h` order: mode (0 auto, 1 manual), target gear ID (1..12, −1 R1, −2 R2, 0 N), target range (0/1), manual set X, Y, Z, start, stop, fault reset, home, operator ack, last range |
+| `dstp://localhost/rgs/hmi` | web (Python) → LabVIEW | 12 | RgsInputs 0–11 in `lvrgs.h` order: mode (0 auto, 1 manual), target gear ID (1..12, −1 R1, −2 R2, 0 N), target range (0 low / 1 high / 2 default: gear 0 + 2 = N-D), manual set X, Y, Z, start, stop, fault reset, home, operator ack, last range |
 | `dstp://localhost/rgs/status` | LabVIEW → web (Python) | 28 | the complete RgsOutputs, `lvrgs.h` order |
-| `dstp://localhost/rgs/path` | LabVIEW → web (Python) | 1 + 5·count (≤ 96) | planned path from `RGS_GetPath` (buffer 19 rows × 5 DBL = start + 18 steps), written every 10th cycle: 0 count (rows incl. the start row), then per row X, Y, Z mm, phase (0 for the start row, 1 disengage … 5 manual), table row (1..16, 0 none). `[0]` when no move is planned. The web side discards the value pushed right after open (possibly from an earlier run) and ignores malformed arrays |
+| `dstp://localhost/rgs/path` | LabVIEW → web (Python) | 1 + 5·count (≤ 96) | planned path from `RGS_GetPath` (buffer 19 rows × 5 DBL = start + 18 steps), written every 10th cycle: 0 count (rows incl. the start row), then per row X, Y, Z mm, phase (0 for the start row, 1 disengage … 5 manual), table row (1..16, 17 = N-D, 0 none). `[0]` when no move is planned. The web side discards the value pushed right after open (possibly from an earlier run) and ignores malformed arrays |
 | `dstp://localhost/rgs/sim_control` (optional) | HMI / CLI → sim | 1–6 | 0 drive speed % (100 = as commanded), 1 block engage N steps, 2 reset (rising edge), 3–5 start X/Y/Z for the reset. Missing trailing elements take defaults |
 
 `hmi` buttons (start, stop, fault reset, home, operator ack) are **levels**. A web button press holds
@@ -176,7 +187,7 @@ do the same, or start the simulator first, which publishes feedback immediately.
 |---|---|
 | `pytest` | Model bit-identical to `lvrgs_dll.Robot` over 3000 scripted commands at 100 %, 50 % and 37 % speed with two injected blocks (≤ 1e-9; actually 0). Also stall torque 95, speed factor, start/reset, array layouts, sim_control edges, Machine table, DLL texts, `rgs/path` parser + PLANNED PATH row formatting + keep-last, actual-velocity estimator, `--item-prefix` |
 | `loopback_check.py` | Python "fake LabVIEW" ↔ simulator through the real cwdss: lockstep data path exact plus round-trip time; free-mode rate, jitter and command-to-effect latency |
-| `e2e_check.py` | Stand-in (real DLL, Machine preset) + simulator + web server, driven only through the HTTP API: home → ack → 1 → 7 → R1 without fault; blocked engage → fault 9 → clear → fault reset → shift 3 |
+| `e2e_check.py` | Stand-in (real DLL, Machine preset) + simulator + web server, driven only through the HTTP API: home (ends at N-D: gear 0, range 2) → ack → 1 → 7 → R1 → N-D → N-L without fault; blocked engage → fault 9 → clear → fault reset → shift 3 |
 
 Measured on this PC (2026-11-29, Windows 10, Python 3.12, cwdss local):
 

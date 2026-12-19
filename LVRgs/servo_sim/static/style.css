@@ -54,6 +54,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .gears button.neutral { border-left-color: var(--neutral); }
 .gears button.sel { background: var(--accent-soft); border-color: var(--accent); }
 .gears button.cur { box-shadow: inset 0 0 0 2px var(--good); }
+.gears button.neutral { grid-column-start: 1; }
+.gears button.range { border-left-width: 1px; font-family: inherit; }
+.gears button.range.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.gears button:disabled { cursor: default; opacity: 0.75; }
+.hint.warn { color: var(--warn); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: var(--sunk); font-weight: 500; padding: 5px 10px; font-size: 12px; }
 .seg button.on { background: var(--accent); color: var(--on-accent); }
