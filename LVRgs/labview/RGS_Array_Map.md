@@ -1,4 +1,4 @@
-# RGS array map: Inputs (21 DBL), Outputs (28 DBL), Config (289 DBL)
+# RGS array map: Inputs (21 DBL), Outputs (28 DBL), Config (293 DBL)
 
 Index definitions of the flat DBL arrays that `RGS Execute Arrays.vi` and `RGS Configure.vi`
 pass to the DLL. Source of truth: `LVRgs/lvrgs.h` (`RgsInputs`, `RgsOutputs`, `RgsConfig`).
@@ -14,7 +14,7 @@ between the typedefs and these arrays.
 |---|---|---|---|---|
 | 0 | `mode` | Mode | 0 Auto, 1 Manual | |
 | 1 | `target_gear` | Target Gear | 1..12, -1 R1, -2 R2, 0 neutral | enum index mapped by Pack Inputs |
-| 2 | `target_range` | Target Range | 0 Low, 1 High | must match the gear's range in the table |
+| 2 | `target_range` | Target Range | 0 Low, 1 High, 2 Default | `RGS Target Range.ctl`. Gear N (0): 0 = N-L, 1 = N-H, 2 = default neutral N-D (fault 2 when N-D is disabled). A gear: 0 / 1 must match its table range (else fault 3), 2 = take the table range |
 | 3 | `set_position[0]` | Manual Set Position X | mm | Manual mode only |
 | 4 | `set_position[1]` | Manual Set Position Y | mm | Manual mode only |
 | 5 | `set_position[2]` | Manual Set Position Z | mm | Manual mode only |
@@ -23,7 +23,7 @@ between the typedefs and these arrays.
 | 8 | `fault_reset` | Fault Reset | 0 / 1 level | rising edge clears a latched fault |
 | 9 | `home` | Home | 0 / 1 level | rising edge starts homing |
 | 10 | `operator_ack` | Operator Ack | 0 / 1 level | rising edge: operator confirms lever in neutral |
-| 11 | `last_range` | Last Range Before Power Down | 0 Low, 1 High | used by homing mode "last-range neutral" |
+| 11 | `last_range` | Last Range Before Power Down | 0 Low, 1 High (never 2) | used by homing mode "last-range neutral" |
 | 12 | `actual[0]` | Actual Position X | mm | from the X servo drive |
 | 13 | `actual[1]` | Actual Position Y | mm | from the Y servo drive |
 | 14 | `actual[2]` | Actual Position Z | mm | from the Z servo drive |
@@ -40,7 +40,7 @@ Pass **levels** on 6..10. The DLL detects the edges itself, so do not add edge d
 
 | Index | Field (C) | Typedef element | Unit / values | Note |
 |---|---|---|---|---|
-| 0 | `position_index` | Position Index | 1..16 table row being approached, 0 intermediate point | |
+| 0 | `position_index` | Position Index | 1..16 table row being approached, 17 = default neutral N-D, 0 intermediate point | |
 | 1 | `step` | Step | 1.. current step, 0 idle | highlight row of the planned path |
 | 2 | `step_count` | Step Count | steps of the current motion | |
 | 3 | `position[0]` | Commanded Position X | mm | target for the X drive |
@@ -52,8 +52,8 @@ Pass **levels** on 6..10. The DLL detects the edges itself, so do not add edge d
 | 9 | `torque_limit[0]` | Torque Limit X | % or Nm | for the X drive |
 | 10 | `torque_limit[1]` | Torque Limit Y | % or Nm | |
 | 11 | `torque_limit[2]` | Torque Limit Z | % or Nm | |
-| 12 | `current_gear` | Current Gear | 1..12, -1 R1, -2 R2, 0 N, **-99 unknown** | |
-| 13 | `current_range` | Current Range | 0 Low, 1 High, **-1 unknown** | |
+| 12 | `current_gear` | Current Gear | 1..12, -1 R1, -2 R2, 0 N (any neutral), **-99 unknown** | |
+| 13 | `current_range` | Current Range | 0 Low, 1 High, 2 at the default neutral N-D (gear 0), **-1 unknown** | with gear 0: 0 = N-L, 1 = N-H, 2 = N-D |
 | 14 | `busy` | Busy | 0 / 1 | motion active |
 | 15 | `in_position` | In Position | 0 / 1 | actual within tolerance of commanded |
 | 16 | `done` | Done | 0 / 1 | last shift / move finished |
@@ -77,7 +77,7 @@ Faults and interlocks are **outputs**, never LabVIEW errors.
 |---|---|
 | 0 | No fault |
 | 1 | Invalid gear ID |
-| 2 | Gear not enabled in the table |
+| 2 | Gear not enabled in the table (also N + range 2 with the default neutral N-D disabled) |
 | 3 | Target range does not match the gear's range |
 | 4 | Homing required |
 | 5 | Step not reached within the step timeout |
@@ -87,7 +87,9 @@ Faults and interlocks are **outputs**, never LabVIEW errors.
 | 9 | Engage failed after all retries |
 | 10 | Torque above the limit |
 
-## Config array: 289 DBL (`RgsConfig`, passed once by `RGS Configure.vi`)
+## Config array: 293 DBL (`RgsConfig`, passed once by `RGS Configure.vi`)
+
+DLL 0.2.0 appended the default neutral N-D at 289..292; offsets 0..288 are unchanged from the 289-DBL version 0.1.
 
 | Index | Field | Unit / values |
 |---|---|---|
@@ -110,10 +112,14 @@ Faults and interlocks are **outputs**, never LabVIEW errors.
 | 282 | `retry_delay_ms` | ms |
 | 283 | `retry_speed_pct` | 1..100 % |
 | 284 | `manual_to_auto` | 0 homing required, 1 continue from a matched row |
-| 285 | `home_mode` | 0 home X / Y, 1 neutral of the last range |
+| 285 | `home_mode` | 0 home X / Y, 1 neutral of the last range, 2 default neutral N-D (needs 289 = 1) |
 | 286 | `home_x` | mm |
 | 287 | `home_y` | mm |
 | 288 | `homing_speed` | mm/s |
+| 289 | `neutral_default_enabled` | 1 = default neutral N-D exists (gear 0 + target range 2) |
+| 290 | `neutral_default_x` | N-D X, mm (any finite value) |
+| 291 | `neutral_default_y` | N-D Y, mm |
+| 292 | `neutral_default_z` | N-D Z, gripper engaged, mm |
 
 ### One gear row: 15 DBL (offset inside the row)
 
@@ -134,7 +140,7 @@ Example: gear 1 X is config[1 + 15·0 + 2] = config[3]; R1 Z is config[1 + 15·1
 | VI | Array | Columns |
 |---|---|---|
 | `RGS Get Trace.vi` | count × 4 | time (ms), location ID, event ID, value (oldest first; max 256 rows) |
-| `RGS Get Path.vi` | count × 5 | x, y, z (mm), phase (0 start point, 1..5 as output 23), table row (1..16 or 0); max 19 rows |
+| `RGS Get Path.vi` | count × 5 | x, y, z (mm), phase (0 start point, 1..5 as output 23), table row (1..16, 17 = default neutral N-D, or 0); max 19 rows |
 
 ## DataSocket items (Host Example and servo simulator)
 

@@ -10,7 +10,7 @@ Target: Windows. NI Linux RT comes later.
 
 | Step | Item | State |
 |---|---|---|
-| 1 | `../lvrgs.h` | done: compiles as C11/C++ (x64, x86), 289 / 21 / 28 DBL |
+| 1 | `../lvrgs.h` | done: compiles as C11/C++ (x64, x86), 293 / 21 / 28 DBL (DLL 0.2.0: 289 + default neutral N-D) |
 | 2 | `RGS Get Version.vi` | done: reads 0.1.0 from the DLL in LabVIEW 2026 x64 |
 | 3 | `RGS Error Converter.vi`, Get Text VIs + polymorphic `RGS Get Text.vi` | done: texts read from the DLL; tested by the user in LabVIEW 2026 |
 | 4 | typedefs + `RGS Pack Config.vi`, `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi`, `RGS Default Config.vi` | done: Pack Config equals the machine preset and `h_pattern_config()` in all 289 elements; IO test passes |
@@ -34,16 +34,18 @@ Target: Windows. NI Linux RT comes later.
 | Private | `RGS Error Converter.vi` | `RGS_GetErrorText` | DLL code to LabVIEW error 5000 + code; source "<calling VI>: <DLL text>" |
 
 | Public | `RGS Init.vi` | `RGS_Init` | creates the block; calling again clears everything |
-| Public | `RGS Configure.vi` | `RGS_Configure` | packs RGS Config to 289 DBL (5008 if not 289), invalid config gives 5004; homing needed afterwards |
+| Public | `RGS Configure.vi` | `RGS_Configure` | packs RGS Config to 293 DBL (5008 if not 293), invalid config gives 5004 (e.g. home mode Default Neutral with N-D disabled); homing needed afterwards |
 | Public | `RGS Close.vi` | `RGS_Close` | runs even on an incoming error; merges errors |
 | Public | `RGS Execute Arrays.vi` | `RGS_Execute` | time-critical core: 21 / 28 DBL, the caller's 28-DBL buffer is written in place (5008 if a size is wrong, no DLL call); preallocated clone |
 | Public | `RGS Execute.vi` | `RGS_Execute` | typed version (RGS Inputs / RGS Outputs) for host and HMI loops; packs and unpacks each cycle; preallocated clone with its own buffer |
 | Public | `RGS Get Trace.vi` | `RGS_GetTrace` | event trace, oldest first: Count x 4 DBL (Time (ms), Location ID, Event ID, Value); Max Rows default 256 = the DLL ring buffer; a smaller Max Rows returns the OLDEST events; HMI loop only (allocates) |
-| Public | `RGS Get Path.vi` | `RGS_GetPath` | planned path of the running motion: Count x 5 DBL (X, Y, Z mm, Phase 0 start / 1 disengage / 2 select / 3 engage / 4 homing / 5 manual, Table Row 1..16 or 0); row 0 = start point; Count 0 when idle; Max Rows default 19 = start + 18 steps (MAX_STEPS); HMI loop only |
-| Public | `RGS Default Config.vi` | - | the "Machine (actual positions)" preset of the web simulator |
-| Private | `RGS Pack Config.vi`, `RGS Pack Gear Row.vi` | - | `RGS Config.ctl` to 289 DBL (lvrgs.h order) |
+| Public | `RGS Get Path.vi` | `RGS_GetPath` | planned path of the running motion: Count x 5 DBL (X, Y, Z mm, Phase 0 start / 1 disengage / 2 select / 3 engage / 4 homing / 5 manual, Table Row 1..16, 17 = default neutral N-D, or 0); row 0 = start point; Count 0 when idle; Max Rows default 19 = start + 18 steps (MAX_STEPS); HMI loop only |
+| Public | `RGS Default Config.vi` | - | the "Machine (actual positions)" preset of the web simulator, with the default neutral N-D enabled at X 67.5 Y 140 Z 85 and home mode Default Neutral (= `machine_nd` in `Tests/reference_configs.json`); the preset is the default value of its front-panel control |
+| Private | `RGS Pack Config.vi`, `RGS Pack Gear Row.vi` | - | `RGS Config.ctl` to 293 DBL (lvrgs.h order; 289..292 = Default Neutral Enabled, X, Y, Z) |
 | Private | `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi` | - | 21 / 28 DBL; wrong length gives error 5008 |
-| Tests | `RGS Pack Config Test.vi`, `RGS Pack IO Test.vi` | - | compare with `Tests/reference_configs.json` and fixed arrays |
+| Tests | `RGS Pack Config Test.vi`, `RGS Pack IO Test.vi` | - | compare with `Tests/reference_configs.json` (`machine_nd` = RGS Default Config.vi, `h_pattern`; 293 DBL) and fixed arrays |
+| Tests | `RGS Test Machine Config.vi` | - | RGS Default Config.vi with N-D disabled and home mode Last-Range Neutral = `machine` of `reference_configs.json`; used by the Execute and Trace Path tests so their references stay as they were |
+| Tests | `RGS Default Neutral Test.vi` | - | default neutral N-D (DLL 0.2.0): Init, Configure (RGS Default Config.vi), then RGS Execute Replay.vi over the five `Tests/default_neutral_reference_<n>.json` segments made by `Tests/make_default_neutral_reference.py` (home + ack ends at N-D: gear 0 / range 2; N + Low = N-L; gear 1; N alone = N-D; gear 7 via N-H); every cycle equal to Python (max difference 0) and gear / range checked after each segment |
 | Tests | `RGS Execute Test.vi`, `RGS Execute Replay.vi` | - | replays `Tests/execute_reference.json` (made by `Tests/make_execute_reference.py` with `tools/lvrgs_dll.py`) and compares all 28 outputs per cycle |
 | Tests | `RGS Trace Path Test.vi`, `RGS Trace Path Replay.vi`, `RGS Test Max Difference.vi` | - | replays `Tests/trace_path_reference.json` (made by `Tests/make_trace_path_reference.py`) and compares Get Path at the mid-shift cycle and Get Trace at the end element by element; idle path and Max Rows 3 cases |
 | Tests | `RGS Unit Test.vi` | - | step 9: runs the 13 cases of `tests/test_api.py` in order (one subVI each, `Tests/Unit Cases/RGS Unit Case NN ....vi`); Passed, Report (one line per case: `NN test_name: PASS/FAIL detail`), Cases Passed / Cases Total; each case does its own Init / Close and reports and clears its own error |
@@ -56,21 +58,25 @@ Target: Windows. NI Linux RT comes later.
 | Examples | `RGS Example Loop Timing.vi` | - | loop period, late iterations (> 15 ms), dt for the model |
 | Examples | `RGS Example Command.vi` | - | rgs/command = RgsOutputs 3-11 + 23 (10 DBL) |
 | Examples | `RGS Example Display.vi` | - | HMI update every 10th cycle: Status Texts, Trail, Get Path while busy, XYZ Plot; returns the path (Path, Count x 5) for the path table and rgs/path |
-| Examples | `RGS Example Path Table.vi` | - | PLANNED PATH table as in the web test bench: header + one row per path row (#, Phase, Position, X/Y/Z mm, 1 decimal; row 0 = start, phases 1..5 Disengage/Select/Engage/Homing/Manual, positions 1..12, R1, R2, N-L, N-H, `–` for 0), Steps Text (`3 STEPS`, `(last)` while kept, `NO PATH`), Highlight Row (Step + 1, -1 if none); keeps the last non-empty path in an uninitialized shift register (not reentrant) until a new path arrives |
+| Examples | `RGS Example Path Table.vi` | - | PLANNED PATH table as in the web test bench: header + one row per path row (#, Phase, Position, X/Y/Z mm, 1 decimal; row 0 = start, phases 1..5 Disengage/Select/Engage/Homing/Manual, positions 1..12, R1, R2, N-L, N-H, N-D (row 17), `–` for 0), Steps Text (`3 STEPS`, `(last)` while kept, `NO PATH`), Highlight Row (Step + 1, -1 if none); keeps the last non-empty path in an uninitialized shift register (not reentrant) until a new path arrives |
 | Examples | `RGS Example Axes Table.vi` | - | AXES table, rows X/Y/Z: Commanded (outputs 3-5, %.2f), Actual (inputs 12-14, %.2f), Velocity (outputs 6-8, %.1f), Torque (inputs 18-20, %.0f), Torque Limit (outputs 9-11, %.0f) |
-| Examples | `RGS Example Status Texts.vi` | - | Unpack Outputs; fault/interlock/location/event texts via RGS Get Text only when the ID changes; gear as text |
-| Examples | `RGS Example Trail.vi`, `RGS Example XYZ Plot.vi` | - | fixed-size circular trail (200 x 3, NaN = empty); X-Y and Y-Z graphs with gear table, planned path, trail, commanded, actual |
+| Examples | `RGS Example Status Texts.vi` | - | Unpack Outputs; fault/interlock/location/event texts via RGS Get Text only when the ID changes; gear as text (gear 0: N-L, N-H or "N (default)" by Current Range) |
+| Examples | `RGS Example Range Buttons.vi` | - | front-panel Low / High toggle buttons: N + Low = N-L (range 0), N + High = N-H (1), N alone = N-D (2); exclusive; N after a gear releases both; a gear sends its table range and greys the buttons; writes HMI element 2 |
+| Examples | `RGS Example Add Default Neutral.vi` | - | appends the default neutral N-D of RGS Config as row 16 of the gear points (NaN when disabled) |
+| Examples | `RGS Example Trail.vi`, `RGS Example XYZ Plot.vi` | - | fixed-size circular trail (200 x 3, NaN = empty); X-Y and Y-Z graphs with gear table, planned path, trail, commanded, actual and the default neutral N-D (plot 5, from row 16 of the gear points) |
 | Controls | `RGS Config.ctl`, `RGS Gear Row.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` and 9 enums | - | every element's description gives its C offset |
 
 The Get Text VIs are for the HMI loop only (string work), not for time-critical loops.
-Enum values equal the DLL values, except `RGS Target Gear` (items 1..12, R1, R2, N): Pack maps it to the IDs 1..12, -1, -2, 0.
+Enum values equal the DLL values, except `RGS Target Gear` (items 1..12, R1, R2, N): Pack maps it to the IDs 1..12, -1, -2, 0. `RGS Target Range.ctl` (Low, High, Default) is the target range of RGS Inputs; `RGS Range.ctl` (Low, High) stays for the gear rows and Last Range Before Power Down; `RGS Home Mode.ctl` has Default Neutral = 2.
 
 ## Host example (`Examples/RGS Host Example.vi`)
 
 Put a copy of `lvrgs.dll` (x64) in `Examples/` too (gitignored).
 
 * **Internal Model** (no Python): set Servo Source = Internal Model and Run. Home, then Operator Ack,
-  then Target Gear / Target Range and Start. Gear 7 and 8 are High range in the Machine preset.
+  then Target Gear and Start. Homing ends at the default neutral N-D (Status Texts "N (default)"). With N, the toggle buttons
+  Low / High beside Target Gear choose N-L / N-H; neither = N-D. With a gear the buttons show its table range (greyed) and
+  that range is sent. Gear 7 and 8 are High range in the Machine preset.
 * **DataSocket (Python servo sim)**: start `cwdss.exe`, then the simulator and web console
   (`LVRgs/servo_sim`: `.venv\Scripts\python rgs_servo_sim.py --web 8780`, http://localhost:8780), then
   run the VI with Servo Source = DataSocket (Python servo sim). HMI Source = Web (rgs/hmi) lets the web
@@ -110,6 +116,7 @@ to **`lvrgs.dll`**. LabVIEW finds it when it sits **next to the VI that contains
 to the top-level VI**. A DLL in a parent folder alone is not found. For testing in the editor,
 put a copy in `Public\`, `Public\Get Text\` and `Private\`. The DLL is gitignored and never committed.
 Use a DLL built from commit 41d8190 or later: older DLLs return "Unknown event" for events 82/83.
+The 293-DBL configuration (default neutral N-D) needs DLL 0.2.0 or later (`LVRgs/target/release/lvrgs.dll`, commit 30a1dc1 and a329fc1); RGS Get Version.vi reads 0.2.0.
 
 ## Errors
 

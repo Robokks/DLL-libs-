@@ -60,7 +60,7 @@ Build each step, hand it to the user, and get their OK before the next one.
 
 | # | Item | Done when |
 |---|---|---|
-| 1 | `LVRgs/lvrgs.h`: C header from `src/ffi.rs`, `src/config.rs` and `src/machine.rs`, written in the style of `lvrigcalc.h` | Compiles as C, and the sizes match: config 289, inputs 21, outputs 28 DBL |
+| 1 | `LVRgs/lvrgs.h`: C header from `src/ffi.rs`, `src/config.rs` and `src/machine.rs`, written in the style of `lvrigcalc.h` | Compiles as C, and the sizes match: config 293 (DLL 0.2.0; 289 before), inputs 21, outputs 28 DBL |
 | 2 | `RGS Get Version.vi` | The user sees v0.1.0 in LabVIEW 2016 (x64 and x86). This proves that the CLFN, the path and the bitness work. |
 | 3 | `RGS Error Converter.vi` + `RGS Get Text.vi` (polymorphic) | Texts appear for error, fault, location, interlock and event IDs |
 | 4 | Typedefs `RGS Gear Row.ctl`, `RGS Config.ctl`, `RGS Inputs.ctl`, `RGS Outputs.ctl` + `RGS Pack Config.vi`, `RGS Pack Inputs.vi`, `RGS Unpack Outputs.vi` | The packed array equals `tools/lvrgs_dll.py` `h_pattern_config()` and the "Machine (actual positions)" preset, element by element |
@@ -76,7 +76,7 @@ Build each step, hand it to the user, and get their OK before the next one.
 | Function | Parameters (CLFN types) |
 |---|---|
 | `RGS_Init()` | none |
-| `RGS_Configure(time_ms, config)` | U32 value; DBL array data pointer [289] |
+| `RGS_Configure(time_ms, config)` | U32 value; DBL array data pointer [293] |
 | `RGS_Execute(time_ms, inputs, outputs)` | U32 value; DBL array [21]; DBL array [28] (preallocated) |
 | `RGS_GetTrace(buffer, rows, count)` | DBL array [rows×4]; U32 value; U32 pointer |
 | `RGS_GetPath(buffer, rows, count)` | DBL array [rows×5]; U32 value; U32 pointer |
@@ -135,7 +135,7 @@ Fault codes:
 | 9 | engage failed |
 | 10 | torque blocked |
 
-### Configuration: 289 DBL
+### Configuration: 293 DBL (DLL 0.2.0; offsets 0–288 as in the 289-DBL version 0.1)
 
 **Gear rows (offsets 0–240):**
 - **0:** shift axis (0 = X, select = Y; 1 = Y, select = X).
@@ -159,8 +159,12 @@ Fault codes:
 **Retry and homing (offsets 281–288):**
 - **281:** retry count; **282:** retry delay (ms); **283:** retry speed (%).
 - **284:** Manual → Auto (0 = homing, 1 = match).
-- **285:** home mode (0 = home XY, 1 = last-range neutral).
+- **285:** home mode (0 = home XY, 1 = last-range neutral, 2 = default neutral N-D).
 - **286:** home X; **287:** home Y; **288:** homing speed.
+
+**Default neutral N-D (offsets 289–292, DLL 0.2.0):**
+- **289:** enabled (1 = N-D exists; selected with target gear 0 + target range 2); **290–292:** N-D X, Y, Z
+  (any finite position). At N-D the outputs read current gear 0, current range 2; position index / Get Path row 17.
 
 Check these offsets against `src/config.rs` (`RgsConfig`) and `tools/lvrgs_dll.py`
 before you use them. If they differ, the code wins: fix this table.
@@ -313,7 +317,7 @@ DBL array. The sizes are:
 
 | Struct | DBL count | Source |
 |---|---|---|
-| RGS config | 289 | `LVRgs/src/config.rs`, `tools/lvrgs_dll.py` |
+| RGS config | 293 | `LVRgs/src/config.rs`, `tools/lvrgs_dll.py` |
 | RGS inputs | 21 | `LVRgs/src/machine.rs` (`RgsInputs`) |
 | RGS outputs | 28 | `RgsOutputs` |
 | LRC station config | 272 | `lvrigcalc.h` |
@@ -399,7 +403,7 @@ error 5008 (section 5) and do not call the DLL.
 - The diagram fits **one screen**. If it does not, make a subVI.
 - There are no wire bends that you can remove, and no crossing wires where you can avoid
   them. Label the long wires.
-- **Free labels** explain the non-obvious parts (e.g. "array size must be 289: C layout").
+- **Free labels** explain the non-obvious parts (e.g. "array size must be 293: C layout").
 - **Execution order comes from data flow only.** Do not use sequence structures (and never
   stacked sequences); use the error wire.
 - There are no local or global variables in the wrappers.

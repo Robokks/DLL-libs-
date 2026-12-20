@@ -18,9 +18,11 @@
 		<Item Name="RGS Shift Axis.ctl" Type="VI" URL="../Controls/Config/RGS Shift Axis.ctl"/>
 		<Item Name="RGS State.ctl" Type="VI" URL="../Controls/IO/RGS State.ctl"/>
 		<Item Name="RGS Target Gear.ctl" Type="VI" URL="../Controls/IO/RGS Target Gear.ctl"/>
+		<Item Name="RGS Target Range.ctl" Type="VI" URL="../Controls/IO/RGS Target Range.ctl"/>
 		<Item Name="RGS Torque Unit.ctl" Type="VI" URL="../Controls/Config/RGS Torque Unit.ctl"/>
 	</Item>
 	<Item Name="Examples" Type="Folder">
+		<Item Name="RGS Example Add Default Neutral.vi" Type="VI" URL="../Examples/RGS Example Add Default Neutral.vi"/>
 		<Item Name="RGS Example Axes Table.vi" Type="VI" URL="../Examples/RGS Example Axes Table.vi"/>
 		<Item Name="RGS Example Build Inputs.vi" Type="VI" URL="../Examples/RGS Example Build Inputs.vi"/>
 		<Item Name="RGS Example Command.vi" Type="VI" URL="../Examples/RGS Example Command.vi"/>
@@ -28,10 +30,12 @@
 		<Item Name="RGS Example Loop Timing.vi" Type="VI" URL="../Examples/RGS Example Loop Timing.vi"/>
 		<Item Name="RGS Example Panel HMI.vi" Type="VI" URL="../Examples/RGS Example Panel HMI.vi"/>
 		<Item Name="RGS Example Path Table.vi" Type="VI" URL="../Examples/RGS Example Path Table.vi"/>
+		<Item Name="RGS Example Range Buttons.vi" Type="VI" URL="../Examples/RGS Example Range Buttons.vi"/>
 		<Item Name="RGS Example Robot Model.vi" Type="VI" URL="../Examples/RGS Example Robot Model.vi"/>
 		<Item Name="RGS Example Status Texts.vi" Type="VI" URL="../Examples/RGS Example Status Texts.vi"/>
 		<Item Name="RGS Example Trail.vi" Type="VI" URL="../Examples/RGS Example Trail.vi"/>
 		<Item Name="RGS Example XYZ Plot.vi" Type="VI" URL="../Examples/RGS Example XYZ Plot.vi"/>
+		<Item Name="RGS Host Example 2.vi" Type="VI" URL="../Examples/RGS Host Example 2.vi"/>
 		<Item Name="RGS Host Example.vi" Type="VI" URL="../Examples/RGS Host Example.vi"/>
 	</Item>
 	<Item Name="Private" Type="Folder">
@@ -69,12 +73,14 @@
 		<Item Name="RGS Init.vi" Type="VI" URL="../Public/RGS Init.vi"/>
 	</Item>
 	<Item Name="Tests" Type="Folder">
+		<Item Name="RGS Default Neutral Test.vi" Type="VI" URL="../Tests/RGS Default Neutral Test.vi"/>
 		<Item Name="RGS Execute Replay.vi" Type="VI" URL="../Tests/RGS Execute Replay.vi"/>
 		<Item Name="RGS Execute Test.vi" Type="VI" URL="../Tests/RGS Execute Test.vi"/>
 		<Item Name="RGS Init Configure Close Test.vi" Type="VI" URL="../Tests/RGS Init Configure Close Test.vi"/>
 		<Item Name="RGS Pack Config Test.vi" Type="VI" URL="../Tests/RGS Pack Config Test.vi"/>
 		<Item Name="RGS Pack IO Test.vi" Type="VI" URL="../Tests/RGS Pack IO Test.vi"/>
 		<Item Name="RGS Test Check Error.vi" Type="VI" URL="../Tests/RGS Test Check Error.vi"/>
+		<Item Name="RGS Test Machine Config.vi" Type="VI" URL="../Tests/RGS Test Machine Config.vi"/>
 		<Item Name="RGS Test Max Difference.vi" Type="VI" URL="../Tests/RGS Test Max Difference.vi"/>
 		<Item Name="RGS Trace Path Replay.vi" Type="VI" URL="../Tests/RGS Trace Path Replay.vi"/>
 		<Item Name="RGS Trace Path Test.vi" Type="VI" URL="../Tests/RGS Trace Path Test.vi"/>
